@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "16bafea7_67783083",
+        "filename": "BUILD.gn",
+        "patchSetId": 3
+      },
+      "lineNbr": 328,
+      "author": {
+        "id": 18051
+      },
+      "writtenOn": "2019-08-19T21:12:56Z",
+      "side": 1,
+      "message": "Is there a reason \"data_deps\" wouldn\u0027t work?",
+      "revId": "59f044e8d0f6e9423aa10d786017b55ae577ff5b",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "ef8737d7_d448cad5",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 3
+      },
+      "lineNbr": 55,
+      "author": {
+        "id": 18051
+      },
+      "writtenOn": "2019-08-19T21:12:56Z",
+      "side": 1,
+      "message": "Are we actually using this? If not, probably best to remove it.",
+      "revId": "59f044e8d0f6e9423aa10d786017b55ae577ff5b",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    }
+  ]
+}
