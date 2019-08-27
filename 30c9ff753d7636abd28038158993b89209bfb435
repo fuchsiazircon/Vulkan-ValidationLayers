@@ -22,6 +22,30 @@
       "revId": "30c9ff753d7636abd28038158993b89209bfb435",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "7ce9f640_61fa43a5",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 4
+      },
+      "lineNbr": 75,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2019-08-27T14:40:41Z",
+      "side": 1,
+      "message": "No, its a meta layer",
+      "parentUuid": "31d28f2a_ccfd257a",
+      "range": {
+        "startLine": 75,
+        "startChar": 0,
+        "endLine": 75,
+        "endChar": 6
+      },
+      "revId": "30c9ff753d7636abd28038158993b89209bfb435",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
     }
   ]
 }
