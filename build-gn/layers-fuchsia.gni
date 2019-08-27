@@ -100,6 +100,10 @@ vulkan_validation_layers = {
       path = rebase_path("$vulkan_data_dir/VkLayer_khronos_validation.json")
       dest = "vulkan/explicit_layer.d/VkLayer_khronos_validation.json"
     },
+    {
+      path = rebase_path("$vulkan_data_dir/VkLayer_standard_validation.json")
+      dest = "vulkan/explicit_layer.d/VkLayer_standard_validation.json"
+    },
   ]
 
   public_deps = [
