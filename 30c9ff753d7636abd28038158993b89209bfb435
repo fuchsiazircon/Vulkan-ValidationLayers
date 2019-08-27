@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "31d28f2a_ccfd257a",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 4
+      },
+      "lineNbr": 75,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2019-08-27T07:44:19Z",
+      "side": 1,
+      "message": "Should we add \"VkLayer_standard_validation.so\" here as well?",
+      "range": {
+        "startLine": 75,
+        "startChar": 0,
+        "endLine": 75,
+        "endChar": 6
+      },
+      "revId": "30c9ff753d7636abd28038158993b89209bfb435",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    }
+  ]
+}
