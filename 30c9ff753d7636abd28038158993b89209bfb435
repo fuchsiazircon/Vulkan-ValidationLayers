@@ -46,6 +46,30 @@
       "revId": "30c9ff753d7636abd28038158993b89209bfb435",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "e1411745_60f07741",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 4
+      },
+      "lineNbr": 75,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2019-08-27T16:10:44Z",
+      "side": 1,
+      "message": "Ack",
+      "parentUuid": "7ce9f640_61fa43a5",
+      "range": {
+        "startLine": 75,
+        "startChar": 0,
+        "endLine": 75,
+        "endChar": 6
+      },
+      "revId": "30c9ff753d7636abd28038158993b89209bfb435",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
     }
   ]
 }
