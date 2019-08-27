@@ -287,8 +287,10 @@ if (is_fuchsia) {
 foreach(layer_info, layers) {
   name = layer_info[0]
   target(library_type, "VkLayer_$name") {
+    ldflags = []
     if (is_fuchsia) {
       configs -= [ "//build/config/fuchsia:thread_safety_annotations" ]
+      ldflags += [ "-static-libstdc++" ]
     } else {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
@@ -307,7 +309,7 @@ foreach(layer_info, layers) {
       sources += [ "layers/VkLayer_$name.def" ]
     }
     if (is_linux || is_android || is_fuchsia) {
-      ldflags = [ "-Wl,-Bsymbolic,--exclude-libs,ALL" ]
+      ldflags += [ "-Wl,-Bsymbolic,--exclude-libs,ALL" ]
     }
     if (is_android) {
       libs = [
