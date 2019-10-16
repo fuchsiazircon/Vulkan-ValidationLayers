@@ -23,6 +23,7 @@
  * Author: Mark Lobodzinski <mark@lunarg.com>
  **************************************************************************/
 #include "vk_layer_config.h"
+
 #include "vulkan/vk_sdk_platform.h"
 #include <fstream>
 #include <iostream>
@@ -40,7 +41,7 @@
 #define MAX_CHARS_PER_LINE 4096
 
 class ConfigFile {
-   public:
+  public:
     ConfigFile();
     ~ConfigFile();
 
@@ -48,7 +49,7 @@ class ConfigFile {
     void setOption(const std::string &_option, const std::string &_val);
     std::string vk_layer_disables_env_var{};
 
-   private:
+  private:
     bool m_fileIsParsed;
     std::map<std::string, std::string> m_valueMap;
 
@@ -362,12 +363,12 @@ VK_LAYER_EXPORT void PrintMessageType(VkFlags vk_flags, char *msg_flags) {
         separator = true;
     }
     if (vk_flags & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) {
+        if (separator) strcat(msg_flags, ",");
         strcat(msg_flags, "SPEC");
         separator = true;
     }
     if (vk_flags & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) {
         if (separator) strcat(msg_flags, ",");
         strcat(msg_flags, "PERF");
-        separator = true;
     }
 }

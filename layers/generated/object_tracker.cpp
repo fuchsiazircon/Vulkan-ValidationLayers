@@ -33,82 +33,88 @@
 
 
 // ObjectTracker undestroyed objects validation function
-bool ObjectLifetimes::ReportUndestroyedObjects(VkDevice device, const std::string& error_code) {
+bool ObjectLifetimes::ReportUndestroyedInstanceObjects(VkInstance instance, const std::string& error_code) {
     bool skip = false;
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeCommandBuffer, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeSemaphore, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeFence, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDeviceMemory, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeBuffer, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeImage, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeEvent, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeQueryPool, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeBufferView, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeImageView, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeShaderModule, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypePipelineCache, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypePipelineLayout, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeRenderPass, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypePipeline, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDescriptorSetLayout, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeSampler, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDescriptorPool, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDescriptorSet, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeFramebuffer, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeCommandPool, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeSamplerYcbcrConversion, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDescriptorUpdateTemplate, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeSurfaceKHR, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeSwapchainKHR, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDisplayKHR, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDisplayModeKHR, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDebugReportCallbackEXT, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeObjectTableNVX, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeIndirectCommandsLayoutNVX, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeDebugUtilsMessengerEXT, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeValidationCacheEXT, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeAccelerationStructureNV, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypePerformanceConfigurationINTEL, error_code);
-    skip |= DeviceReportUndestroyedObjects(device, kVulkanObjectTypeBufferCollectionFUCHSIA, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeSurfaceKHR, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeSwapchainKHR, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeDisplayKHR, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeDisplayModeKHR, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeDebugReportCallbackEXT, error_code);
+    skip |= ReportLeakedInstanceObjects(instance, kVulkanObjectTypeDebugUtilsMessengerEXT, error_code);
+    return skip;
+}
+bool ObjectLifetimes::ReportUndestroyedDeviceObjects(VkDevice device, const std::string& error_code) {
+    bool skip = false;
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeCommandBuffer, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeSemaphore, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeFence, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeDeviceMemory, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeBuffer, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeImage, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeEvent, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeQueryPool, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeBufferView, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeImageView, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeShaderModule, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypePipelineCache, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypePipelineLayout, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeRenderPass, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypePipeline, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeDescriptorSetLayout, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeSampler, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeDescriptorPool, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeDescriptorSet, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeFramebuffer, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeCommandPool, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeSamplerYcbcrConversion, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeDescriptorUpdateTemplate, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeObjectTableNVX, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeIndirectCommandsLayoutNVX, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeValidationCacheEXT, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeAccelerationStructureNV, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypePerformanceConfigurationINTEL, error_code);
+    skip |= ReportLeakedDeviceObjects(device, kVulkanObjectTypeBufferCollectionFUCHSIA, error_code);
     return skip;
 }
 
-void ObjectLifetimes::DestroyUndestroyedObjects(VkDevice device) {
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeCommandBuffer);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeSemaphore);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeFence);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDeviceMemory);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeBuffer);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeImage);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeEvent);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeQueryPool);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeBufferView);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeImageView);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeShaderModule);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypePipelineCache);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypePipelineLayout);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeRenderPass);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypePipeline);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorSetLayout);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeSampler);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorPool);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorSet);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeFramebuffer);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeCommandPool);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeSamplerYcbcrConversion);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorUpdateTemplate);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeSurfaceKHR);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeSwapchainKHR);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDisplayKHR);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDisplayModeKHR);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDebugReportCallbackEXT);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeObjectTableNVX);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeIndirectCommandsLayoutNVX);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeDebugUtilsMessengerEXT);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeValidationCacheEXT);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeAccelerationStructureNV);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypePerformanceConfigurationINTEL);
-    DeviceDestroyUndestroyedObjects(device, kVulkanObjectTypeBufferCollectionFUCHSIA);
+void ObjectLifetimes::DestroyLeakedInstanceObjects(VkInstance instance) {
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeSurfaceKHR);
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeSwapchainKHR);
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeDisplayKHR);
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeDisplayModeKHR);
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeDebugReportCallbackEXT);
+    DestroyUndestroyedObjects(instance, kVulkanObjectTypeDebugUtilsMessengerEXT);
+}
+void ObjectLifetimes::DestroyLeakedDeviceObjects(VkDevice device) {
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeCommandBuffer);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeSemaphore);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeFence);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeDeviceMemory);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeBuffer);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeImage);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeEvent);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeQueryPool);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeBufferView);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeImageView);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeShaderModule);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypePipelineCache);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypePipelineLayout);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeRenderPass);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypePipeline);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorSetLayout);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeSampler);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorPool);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorSet);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeFramebuffer);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeCommandPool);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeSamplerYcbcrConversion);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeDescriptorUpdateTemplate);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeObjectTableNVX);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeIndirectCommandsLayoutNVX);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeValidationCacheEXT);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeAccelerationStructureNV);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypePerformanceConfigurationINTEL);
+    DestroyUndestroyedObjects(device, kVulkanObjectTypeBufferCollectionFUCHSIA);
 }
 
 
@@ -1121,6 +1127,7 @@ bool ObjectLifetimes::PreCallValidateCreateComputePipelines(
     skip |= ValidateObject(device, pipelineCache, kVulkanObjectTypePipelineCache, true, "VUID-vkCreateComputePipelines-pipelineCache-parameter", "VUID-vkCreateComputePipelines-pipelineCache-parent");
     if (pCreateInfos) {
         for (uint32_t index0 = 0; index0 < createInfoCount; ++index0) {
+            skip |= ValidateObject(device, pCreateInfos[index0].stage.module, kVulkanObjectTypeShaderModule, false, "VUID-VkPipelineShaderStageCreateInfo-module-parameter", kVUIDUndefined);
             skip |= ValidateObject(device, pCreateInfos[index0].layout, kVulkanObjectTypePipelineLayout, false, "VUID-VkComputePipelineCreateInfo-layout-parameter", "VUID-VkComputePipelineCreateInfo-commonparent");
             skip |= ValidateObject(device, pCreateInfos[index0].basePipelineHandle, kVulkanObjectTypePipeline, true, kVUIDUndefined, "VUID-VkComputePipelineCreateInfo-commonparent");
         }
@@ -3461,6 +3468,48 @@ bool ObjectLifetimes::PreCallValidateCmdDrawIndexedIndirectCountKHR(
     return skip;
 }
 
+bool ObjectLifetimes::PreCallValidateGetPipelineExecutablePropertiesKHR(
+    VkDevice                                    device,
+    const VkPipelineInfoKHR*                    pPipelineInfo,
+    uint32_t*                                   pExecutableCount,
+    VkPipelineExecutablePropertiesKHR*          pProperties) {
+    bool skip = false;
+    skip |= ValidateObject(device, device, kVulkanObjectTypeDevice, false, "VUID-vkGetPipelineExecutablePropertiesKHR-device-parameter", kVUIDUndefined);
+    if (pPipelineInfo) {
+        skip |= ValidateObject(device, pPipelineInfo->pipeline, kVulkanObjectTypePipeline, false, "VUID-VkPipelineInfoKHR-pipeline-parameter", kVUIDUndefined);
+    }
+
+    return skip;
+}
+
+bool ObjectLifetimes::PreCallValidateGetPipelineExecutableStatisticsKHR(
+    VkDevice                                    device,
+    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
+    uint32_t*                                   pStatisticCount,
+    VkPipelineExecutableStatisticKHR*           pStatistics) {
+    bool skip = false;
+    skip |= ValidateObject(device, device, kVulkanObjectTypeDevice, false, "VUID-vkGetPipelineExecutableStatisticsKHR-device-parameter", kVUIDUndefined);
+    if (pExecutableInfo) {
+        skip |= ValidateObject(device, pExecutableInfo->pipeline, kVulkanObjectTypePipeline, false, "VUID-VkPipelineExecutableInfoKHR-pipeline-parameter", kVUIDUndefined);
+    }
+
+    return skip;
+}
+
+bool ObjectLifetimes::PreCallValidateGetPipelineExecutableInternalRepresentationsKHR(
+    VkDevice                                    device,
+    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
+    uint32_t*                                   pInternalRepresentationCount,
+    VkPipelineExecutableInternalRepresentationKHR* pInternalRepresentations) {
+    bool skip = false;
+    skip |= ValidateObject(device, device, kVulkanObjectTypeDevice, false, "VUID-vkGetPipelineExecutableInternalRepresentationsKHR-device-parameter", kVUIDUndefined);
+    if (pExecutableInfo) {
+        skip |= ValidateObject(device, pExecutableInfo->pipeline, kVulkanObjectTypePipeline, false, "VUID-VkPipelineExecutableInfoKHR-pipeline-parameter", kVUIDUndefined);
+    }
+
+    return skip;
+}
+
 bool ObjectLifetimes::PreCallValidateCreateDebugReportCallbackEXT(
     VkInstance                                  instance,
     const VkDebugReportCallbackCreateInfoEXT*   pCreateInfo,
@@ -4498,6 +4547,14 @@ bool ObjectLifetimes::PreCallValidateCreateAccelerationStructureNV(
     bool skip = false;
     skip |= ValidateObject(device, device, kVulkanObjectTypeDevice, false, "VUID-vkCreateAccelerationStructureNV-device-parameter", kVUIDUndefined);
     if (pCreateInfo) {
+        if (pCreateInfo->info.pGeometries) {
+            for (uint32_t index2 = 0; index2 < pCreateInfo->info.geometryCount; ++index2) {
+                skip |= ValidateObject(device, pCreateInfo->info.pGeometries[index2].geometry.triangles.vertexData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-vertexData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(device, pCreateInfo->info.pGeometries[index2].geometry.triangles.indexData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-indexData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(device, pCreateInfo->info.pGeometries[index2].geometry.triangles.transformData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-transformData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(device, pCreateInfo->info.pGeometries[index2].geometry.aabbs.aabbData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryAABBNV-aabbData-parameter", kVUIDUndefined);
+            }
+        }
     }
 
     return skip;
@@ -4578,6 +4635,10 @@ bool ObjectLifetimes::PreCallValidateCmdBuildAccelerationStructureNV(
     if (pInfo) {
         if (pInfo->pGeometries) {
             for (uint32_t index1 = 0; index1 < pInfo->geometryCount; ++index1) {
+                skip |= ValidateObject(commandBuffer, pInfo->pGeometries[index1].geometry.triangles.vertexData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-vertexData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(commandBuffer, pInfo->pGeometries[index1].geometry.triangles.indexData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-indexData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(commandBuffer, pInfo->pGeometries[index1].geometry.triangles.transformData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryTrianglesNV-transformData-parameter", "VUID-VkGeometryTrianglesNV-commonparent");
+                skip |= ValidateObject(commandBuffer, pInfo->pGeometries[index1].geometry.aabbs.aabbData, kVulkanObjectTypeBuffer, true, "VUID-VkGeometryAABBNV-aabbData-parameter", kVUIDUndefined);
             }
         }
     }
@@ -5065,6 +5126,16 @@ void ObjectLifetimes::PostCallRecordCreateHeadlessSurfaceEXT(
     if (result != VK_SUCCESS) return;
     CreateObject(instance, *pSurface, kVulkanObjectTypeSurfaceKHR, pAllocator);
 
+}
+
+bool ObjectLifetimes::PreCallValidateCmdSetLineStippleEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    lineStippleFactor,
+    uint16_t                                    lineStipplePattern) {
+    bool skip = false;
+    skip |= ValidateObject(commandBuffer, commandBuffer, kVulkanObjectTypeCommandBuffer, false, "VUID-vkCmdSetLineStippleEXT-commandBuffer-parameter", kVUIDUndefined);
+
+    return skip;
 }
 
 bool ObjectLifetimes::PreCallValidateResetQueryPoolEXT(
