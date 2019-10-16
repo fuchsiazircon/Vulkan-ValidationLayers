@@ -26,4 +26,8 @@
  ****************************************************************************/
 #pragma once
 
+<<<<<<< HEAD   (6e2b02 Fix validation errors with external semaphores)
 #define SPIRV_TOOLS_COMMIT_ID "3f7888a58593e74f6429518196ed597dc5775f66"
+=======
+#define SPIRV_TOOLS_COMMIT_ID "34953810a62c5230cc059cfdf42dc44c5aab2246"
+>>>>>>> BRANCH (c39c6b bestprac: Fixed pipeline creation state issue)

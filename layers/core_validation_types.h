@@ -73,7 +73,7 @@ enum CALL_STATE {
 };
 
 class BASE_NODE {
-   public:
+  public:
     // Track when object is being used by an in-flight command buffer
     std::atomic_int in_use;
     // Track command buffers that this object is bound to
@@ -109,14 +109,15 @@ static bool IsAcquireOp(const COMMAND_POOL_STATE *pool, const Barrier *barrier) 
     return (assume_transfer || IsTransferOp(barrier)) && (pool->queueFamilyIndex == barrier->dstQueueFamilyIndex);
 }
 
-inline bool IsSpecial(const uint32_t queue_family_index) {
+static inline bool QueueFamilyIsSpecial(const uint32_t queue_family_index) {
     return (queue_family_index == VK_QUEUE_FAMILY_EXTERNAL_KHR) || (queue_family_index == VK_QUEUE_FAMILY_FOREIGN_EXT);
 }
+
+static inline bool QueueFamilyIsIgnored(uint32_t queue_family_index) { return queue_family_index == VK_QUEUE_FAMILY_IGNORED; }
 
 inline bool operator==(const VulkanTypedHandle &a, const VulkanTypedHandle &b) NOEXCEPT {
     return a.handle == b.handle && a.type == b.type;
 }
-
 namespace std {
 template <>
 struct hash<VulkanTypedHandle> {
@@ -145,6 +146,10 @@ enum descriptor_req {
     DESCRIPTOR_REQ_COMPONENT_TYPE_SINT = DESCRIPTOR_REQ_COMPONENT_TYPE_FLOAT << 1,
     DESCRIPTOR_REQ_COMPONENT_TYPE_UINT = DESCRIPTOR_REQ_COMPONENT_TYPE_SINT << 1,
 };
+
+extern unsigned DescriptorRequirementsBitsFromFormat(VkFormat fmt);
+
+typedef std::map<uint32_t, descriptor_req> BindingReqMap;
 
 struct DESCRIPTOR_POOL_STATE : BASE_NODE {
     VkDescriptorPool pool;
@@ -204,7 +209,7 @@ struct hash<MEM_BINDING> {
 
 // Superclass for bindable object state (currently images and buffers)
 class BINDABLE : public BASE_NODE {
-   public:
+  public:
     bool sparse;  // Is this object being bound with sparse memory or not?
     // Non-sparse binding data
     MEM_BINDING binding;
@@ -241,9 +246,10 @@ class BINDABLE : public BASE_NODE {
 };
 
 class BUFFER_STATE : public BINDABLE {
-   public:
+  public:
     VkBuffer buffer;
     VkBufferCreateInfo createInfo;
+    VkDeviceAddress deviceAddress;
     BUFFER_STATE(VkBuffer buff, const VkBufferCreateInfo *pCreateInfo) : buffer(buff), createInfo(*pCreateInfo) {
         if ((createInfo.sharingMode == VK_SHARING_MODE_CONCURRENT) && (createInfo.queueFamilyIndexCount > 0)) {
             uint32_t *pQueueFamilyIndices = new uint32_t[createInfo.queueFamilyIndexCount];
@@ -269,7 +275,7 @@ class BUFFER_STATE : public BINDABLE {
 };
 
 class BUFFER_VIEW_STATE : public BASE_NODE {
-   public:
+  public:
     VkBufferView buffer_view;
     VkBufferViewCreateInfo create_info;
     BUFFER_VIEW_STATE(VkBufferView bv, const VkBufferViewCreateInfo *ci) : buffer_view(bv), create_info(*ci){};
@@ -288,7 +294,7 @@ struct SAMPLER_STATE : public BASE_NODE {
 };
 
 class IMAGE_STATE : public BINDABLE {
-   public:
+  public:
     VkImage image;
     VkImageCreateInfo createInfo;
     bool valid;               // If this is a swapchain image backing memory track valid here as it doesn't have DEVICE_MEMORY_STATE
@@ -314,6 +320,48 @@ class IMAGE_STATE : public BINDABLE {
     IMAGE_STATE(VkImage img, const VkImageCreateInfo *pCreateInfo);
     IMAGE_STATE(IMAGE_STATE const &rh_obj) = delete;
 
+    std::unordered_set<VkImage> aliasing_images;
+    bool IsCompatibleAliasing(IMAGE_STATE *other_image_state);
+
+    bool IsCreateInfoEqual(const VkImageCreateInfo &other_createInfo) const;
+
+    inline bool IsImageTypeEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.imageType == other_createInfo.imageType;
+    }
+    inline bool IsFormatEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.format == other_createInfo.format;
+    }
+    inline bool IsMipLevelsEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.mipLevels == other_createInfo.mipLevels;
+    }
+    inline bool IsUsageEqual(const VkImageCreateInfo &other_createInfo) const { return createInfo.usage == other_createInfo.usage; }
+    inline bool IsSamplesEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.samples == other_createInfo.samples;
+    }
+    inline bool IsTilingEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.tiling == other_createInfo.tiling;
+    }
+    inline bool IsArrayLayersEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.arrayLayers == other_createInfo.arrayLayers;
+    }
+    inline bool IsInitialLayoutEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.initialLayout == other_createInfo.initialLayout;
+    }
+    inline bool IsSharingModeEqual(const VkImageCreateInfo &other_createInfo) const {
+        return createInfo.sharingMode == other_createInfo.sharingMode;
+    }
+    inline bool IsExtentEqual(const VkImageCreateInfo &other_createInfo) const {
+        return (createInfo.extent.width == other_createInfo.extent.width) &&
+               (createInfo.extent.height == other_createInfo.extent.height) &&
+               (createInfo.extent.depth == other_createInfo.extent.depth);
+    }
+    inline bool IsQueueFamilyIndicesEqual(const VkImageCreateInfo &other_createInfo) const {
+        return (createInfo.queueFamilyIndexCount == other_createInfo.queueFamilyIndexCount) &&
+               (createInfo.queueFamilyIndexCount == 0 ||
+                memcmp(createInfo.pQueueFamilyIndices, other_createInfo.pQueueFamilyIndices,
+                       createInfo.queueFamilyIndexCount * sizeof(createInfo.pQueueFamilyIndices[0])) == 0);
+    }
+
     ~IMAGE_STATE() {
         if ((createInfo.sharingMode == VK_SHARING_MODE_CONCURRENT) && (createInfo.queueFamilyIndexCount > 0)) {
             delete[] createInfo.pQueueFamilyIndices;
@@ -323,17 +371,19 @@ class IMAGE_STATE : public BINDABLE {
 };
 
 class IMAGE_VIEW_STATE : public BASE_NODE {
-   public:
+  public:
     VkImageView image_view;
     VkImageViewCreateInfo create_info;
     VkImageSubresourceRange normalized_subresource_range;
+    VkSampleCountFlagBits samples;
+    unsigned descriptor_format_bits;
     VkSamplerYcbcrConversion samplerConversion;  // Handle of the ycbcr sampler conversion the image was created with, if any
     IMAGE_VIEW_STATE(const IMAGE_STATE *image_state, VkImageView iv, const VkImageViewCreateInfo *ci);
     IMAGE_VIEW_STATE(const IMAGE_VIEW_STATE &rh_obj) = delete;
 };
 
 class ACCELERATION_STRUCTURE_STATE : public BINDABLE {
-   public:
+  public:
     VkAccelerationStructureNV acceleration_structure;
     safe_VkAccelerationStructureCreateInfoNV create_info;
     bool memory_requirements_checked = false;
@@ -354,29 +404,9 @@ class ACCELERATION_STRUCTURE_STATE : public BINDABLE {
 };
 
 struct MemRange {
-    VkDeviceSize offset;
-    VkDeviceSize size;
+    VkDeviceSize offset = 0;
+    VkDeviceSize size = 0;
 };
-
-struct MEMORY_RANGE {
-    uint64_t handle;
-    bool image;   // True for image, false for buffer
-    bool linear;  // True for buffers and linear images
-    VkDeviceMemory memory;
-    VkDeviceSize start;
-    VkDeviceSize size;
-    VkDeviceSize end;  // Store this pre-computed for simplicity
-    // Set of ptrs to every range aliased with this one
-    std::unordered_set<MEMORY_RANGE *> aliases;
-};
-
-static inline VulkanTypedHandle MemoryRangeTypedHandle(const MEMORY_RANGE &range) {
-    // TODO: Convert MEMORY_RANGE to use VulkanTypedHandle internally
-    if (range.image) {
-        return VulkanTypedHandle(CastFromUint64<VkImage>(range.handle), kVulkanObjectTypeImage);
-    }
-    return VulkanTypedHandle(CastFromUint64<VkBuffer>(range.handle), kVulkanObjectTypeBuffer);
-}
 
 // Data struct for tracking memory object
 struct DEVICE_MEMORY_STATE : public BASE_NODE {
@@ -388,14 +418,14 @@ struct DEVICE_MEMORY_STATE : public BASE_NODE {
     VkImage dedicated_image;
     bool is_export;
     VkExternalMemoryHandleTypeFlags export_handle_type_flags;
-    std::unordered_set<VulkanTypedHandle> obj_bindings;       // objects bound to this memory
-    std::unordered_map<uint64_t, MEMORY_RANGE> bound_ranges;  // Map of object to its binding range
+    std::unordered_set<VulkanTypedHandle> obj_bindings;  // objects bound to this memory
     // Convenience vectors of handles to speed up iterating over objects independently
-    std::unordered_set<uint64_t> bound_images;
+    std::unordered_set<VkImage> bound_images;
+    // TODO: Convert the two sets to the correct types.
     std::unordered_set<uint64_t> bound_buffers;
     std::unordered_set<uint64_t> bound_acceleration_structures;
 
-    MemRange mem_range;
+    MemRange mapped_range;
     void *shadow_copy_base;    // Base of layer's allocation for guard band, data, and alignment space
     void *shadow_copy;         // Pointer to start of guard-band data before mapped region
     uint64_t shadow_pad_size;  // Size of the guard-band data before and after actual data. It MUST be a
@@ -411,7 +441,7 @@ struct DEVICE_MEMORY_STATE : public BASE_NODE {
           dedicated_image(VK_NULL_HANDLE),
           is_export(false),
           export_handle_type_flags(0),
-          mem_range{},
+          mapped_range{},
           shadow_copy_base(0),
           shadow_copy(0),
           shadow_pad_size(0),
@@ -419,10 +449,11 @@ struct DEVICE_MEMORY_STATE : public BASE_NODE {
 };
 
 class SWAPCHAIN_NODE {
-   public:
+  public:
     safe_VkSwapchainCreateInfoKHR createInfo;
     VkSwapchainKHR swapchain;
     std::vector<VkImage> images;
+    std::unordered_set<VkImage> bound_images;
     bool retired = false;
     bool shared_presentable = false;
     CALL_STATE vkGetSwapchainImagesKHRState = UNCALLED;
@@ -521,7 +552,7 @@ std::string FormatDebugLabel(const char *prefix, const LoggingLabel &label);
 const static VkImageLayout kInvalidLayout = VK_IMAGE_LAYOUT_MAX_ENUM;
 // Interface class.
 class ImageSubresourceLayoutMap {
-   public:
+  public:
     typedef std::function<bool(const VkImageSubresource &, VkImageLayout, VkImageLayout)> Callback;
     struct InitialLayoutState {
         VkImageView image_view;          // For relaxed matching rule evaluation, else VK_NULL_HANDLE
@@ -542,7 +573,7 @@ class ImageSubresourceLayoutMap {
     };
 
     class ConstIteratorInterface {
-       public:
+      public:
         // Make the value accessor non virtual
         const SubresourceLayout &operator*() const { return value_; }
 
@@ -550,12 +581,12 @@ class ImageSubresourceLayoutMap {
         virtual bool AtEnd() const = 0;
         virtual ~ConstIteratorInterface(){};
 
-       protected:
+      protected:
         SubresourceLayout value_;
     };
 
     class ConstIterator {
-       public:
+      public:
         ConstIterator &operator++() {
             ++(*it_);
             return *this;
@@ -564,7 +595,7 @@ class ImageSubresourceLayoutMap {
         ConstIterator(ConstIteratorInterface *it) : it_(it){};
         bool AtEnd() const { return it_->AtEnd(); }
 
-       protected:
+      protected:
         std::unique_ptr<ConstIteratorInterface> it_;
     };
 
@@ -588,7 +619,7 @@ class ImageSubresourceLayoutMap {
 
 template <typename AspectTraits_, size_t kSparseThreshold = 64U>
 class ImageSubresourceLayoutMapImpl : public ImageSubresourceLayoutMap {
-   public:
+  public:
     typedef ImageSubresourceLayoutMap Base;
     typedef AspectTraits_ AspectTraits;
     typedef Base::SubresourceLayout SubresourceLayout;
@@ -603,7 +634,7 @@ class ImageSubresourceLayoutMapImpl : public ImageSubresourceLayoutMap {
 
     template <typename Container>
     class ConstIteratorImpl : public Base::ConstIteratorInterface {
-       public:
+      public:
         ConstIteratorImpl &operator++() override {
             ++it_;
             UpdateValue();
@@ -618,7 +649,7 @@ class ImageSubresourceLayoutMapImpl : public ImageSubresourceLayoutMap {
         ~ConstIteratorImpl() override {}
         virtual bool AtEnd() const override { return the_end_; }
 
-       protected:
+      protected:
         void UpdateValue() {
             if (it_ != container_->cend()) {
                 value_.subresource = map_->Decode((*it_).first);
@@ -799,7 +830,7 @@ class ImageSubresourceLayoutMapImpl : public ImageSubresourceLayoutMap {
     }
     ~ImageSubresourceLayoutMapImpl() override {}
 
-   protected:
+  protected:
     // This looks a bit ponderous but kAspectCount is a compile time constant
     VkImageSubresource Decode(size_t index) const {
         VkImageSubresource subres;
@@ -829,8 +860,8 @@ class ImageSubresourceLayoutMapImpl : public ImageSubresourceLayoutMap {
         return subres;
     }
 
-    uint32_t LevelLimit(uint32_t level) const { return std::min(image_state_.full_range.levelCount, level); }
-    uint32_t LayerLimit(uint32_t layer) const { return std::min(image_state_.full_range.layerCount, layer); }
+    uint32_t LevelLimit(uint32_t level) const { return (std::min)(image_state_.full_range.levelCount, level); }
+    uint32_t LayerLimit(uint32_t layer) const { return (std::min)(image_state_.full_range.layerCount, layer); }
 
     bool InRange(const VkImageSubresource &subres) const {
         bool in_range = (subres.mipLevel < image_state_.full_range.levelCount) &&
@@ -956,7 +987,9 @@ struct RENDER_PASS_STATE : public BASE_NODE {
     std::unordered_map<uint32_t, bool> attachment_first_read;
 
     RENDER_PASS_STATE(VkRenderPassCreateInfo2KHR const *pCreateInfo) : createInfo(pCreateInfo) {}
-    RENDER_PASS_STATE(VkRenderPassCreateInfo const *pCreateInfo) { ConvertVkRenderPassCreateInfoToV2KHR(pCreateInfo, &createInfo); }
+    RENDER_PASS_STATE(VkRenderPassCreateInfo const *pCreateInfo) {
+        ConvertVkRenderPassCreateInfoToV2KHR(*pCreateInfo, &createInfo);
+    }
 };
 
 // Autogenerated as part of the vk_validation_error_message.h codegen
@@ -987,7 +1020,8 @@ enum CBStatusFlagBits {
     CBSTATUS_INDEX_BUFFER_BOUND     = 0x00000200,   // Index buffer has been set
     CBSTATUS_EXCLUSIVE_SCISSOR_SET  = 0x00000400,
     CBSTATUS_SHADING_RATE_PALETTE_SET = 0x00000800,
-    CBSTATUS_ALL_STATE_SET          = 0x00000DFF,   // All state set (intentionally exclude index buffer)
+    CBSTATUS_LINE_STIPPLE_SET       = 0x00001000,
+    CBSTATUS_ALL_STATE_SET          = 0x00001DFF,   // All state set (intentionally exclude index buffer)
     // clang-format on
 };
 
@@ -1006,6 +1040,7 @@ enum QueryState {
     QUERYSTATE_UNKNOWN,    // Initial state.
     QUERYSTATE_RESET,      // After resetting.
     QUERYSTATE_RUNNING,    // Query running.
+    QUERYSTATE_ENDED,      // Query ended but results may not be available.
     QUERYSTATE_AVAILABLE,  // Results available.
 };
 
@@ -1128,19 +1163,6 @@ struct PIPELINE_LAYOUT_STATE {
         compat_for_set.clear();
     }
 };
-
-static inline bool CompatForSet(uint32_t set, const std::vector<PipelineLayoutCompatId> &a,
-                                const std::vector<PipelineLayoutCompatId> &b) {
-    bool result = (set < a.size()) && (set < b.size()) && (a[set] == b[set]);
-    return result;
-}
-
-static inline bool CompatForSet(uint32_t set, const PIPELINE_LAYOUT_STATE *a, const PIPELINE_LAYOUT_STATE *b) {
-    // Intentionally have a result variable to simplify debugging
-    bool result = a && b && CompatForSet(set, a->compat_for_set, b->compat_for_set);
-    return result;
-}
-
 // Shader typedefs needed to store StageStage below
 struct interface_var {
     uint32_t id;
@@ -1154,7 +1176,7 @@ struct interface_var {
 typedef std::pair<unsigned, unsigned> descriptor_slot_t;
 
 class PIPELINE_STATE : public BASE_NODE {
-   public:
+  public:
     struct StageState {
         std::unordered_set<uint32_t> accessible_ids;
         std::vector<std::pair<descriptor_slot_t, interface_var>> descriptor_uses;
@@ -1171,7 +1193,7 @@ class PIPELINE_STATE : public BASE_NODE {
     uint32_t active_shaders;
     uint32_t duplicate_shaders;
     // Capture which slots (set#->bindings) are actually used by the shaders of this pipeline
-    std::unordered_map<uint32_t, std::map<uint32_t, descriptor_req>> active_slots;
+    std::unordered_map<uint32_t, BindingReqMap> active_slots;
     // Additional metadata needed by pipeline_state initialization and validation
     std::vector<StageState> stage_state;
     // Vtx input info (if any)
@@ -1226,6 +1248,17 @@ class PIPELINE_STATE : public BASE_NODE {
         else
             return VK_PIPELINE_BIND_POINT_MAX_ENUM;
     }
+
+    inline VkPipelineCreateFlags getPipelineCreateFlags() const {
+        if (graphicsPipelineCI.sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO)
+            return graphicsPipelineCI.flags;
+        else if (computePipelineCI.sType == VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO)
+            return computePipelineCI.flags;
+        else if (raytracingPipelineCI.sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV)
+            return raytracingPipelineCI.flags;
+        else
+            return 0;
+    }
 };
 
 // Track last states that are bound per pipeline bind point (Gfx & Compute)
@@ -1233,34 +1266,62 @@ struct LAST_BOUND_STATE {
     LAST_BOUND_STATE() { reset(); }  // must define default constructor for portability reasons
     PIPELINE_STATE *pipeline_state;
     VkPipelineLayout pipeline_layout;
-    // Track each set that has been bound
-    // Ordered bound set tracking where index is set# that given set is bound to
-    std::vector<cvdescriptorset::DescriptorSet *> boundDescriptorSets;
     std::unique_ptr<cvdescriptorset::DescriptorSet> push_descriptor_set;
-    // one dynamic offset per dynamic descriptor bound to this CB
-    std::vector<std::vector<uint32_t>> dynamicOffsets;
-    std::vector<PipelineLayoutCompatId> compat_id_for_set;
+
+    // Ordered bound set tracking where index is set# that given set is bound to
+    struct PER_SET {
+        PER_SET()
+            : bound_descriptor_set(nullptr),
+              compat_id_for_set(0),
+              validated_set(nullptr),
+              validated_set_change_count(~0ULL),
+              validated_set_image_layout_change_count(~0ULL),
+              validated_set_binding_req_map() {}
+
+        cvdescriptorset::DescriptorSet *bound_descriptor_set;
+        // one dynamic offset per dynamic descriptor bound to this CB
+        std::vector<uint32_t> dynamicOffsets;
+        PipelineLayoutCompatId compat_id_for_set;
+
+        // Cache most recently validated descriptor state for ValidateCmdBufDrawState/UpdateDrawState
+        const cvdescriptorset::DescriptorSet *validated_set;
+        uint64_t validated_set_change_count;
+        uint64_t validated_set_image_layout_change_count;
+        BindingReqMap validated_set_binding_req_map;
+    };
+
+    std::vector<PER_SET> per_set;
 
     void reset() {
         pipeline_state = nullptr;
         pipeline_layout = VK_NULL_HANDLE;
-        boundDescriptorSets.clear();
         push_descriptor_set = nullptr;
-        dynamicOffsets.clear();
-        compat_id_for_set.clear();
+        per_set.clear();
     }
 
     void UnbindAndResetPushDescriptorSet(cvdescriptorset::DescriptorSet *ds) {
         if (push_descriptor_set) {
-            for (std::size_t i = 0; i < boundDescriptorSets.size(); i++) {
-                if (boundDescriptorSets[i] == push_descriptor_set.get()) {
-                    boundDescriptorSets[i] = nullptr;
+            for (std::size_t i = 0; i < per_set.size(); i++) {
+                if (per_set[i].bound_descriptor_set == push_descriptor_set.get()) {
+                    per_set[i].bound_descriptor_set = nullptr;
                 }
             }
         }
         push_descriptor_set.reset(ds);
     }
 };
+
+static inline bool CompatForSet(uint32_t set, const LAST_BOUND_STATE &a, const std::vector<PipelineLayoutCompatId> &b) {
+    bool result = (set < a.per_set.size()) && (set < b.size()) && (a.per_set[set].compat_id_for_set == b[set]);
+    return result;
+}
+
+static inline bool CompatForSet(uint32_t set, const PIPELINE_LAYOUT_STATE *a, const PIPELINE_LAYOUT_STATE *b) {
+    // Intentionally have a result variable to simplify debugging
+    bool result = a && b && (set < a->compat_for_set.size()) && (set < b->compat_for_set.size()) &&
+                  (a->compat_for_set[set] == b->compat_for_set[set]);
+    return result;
+}
 
 // Types to store queue family ownership (QFO) Transfers
 
@@ -1399,6 +1460,7 @@ struct CMD_BUFFER_STATE : public BASE_NODE {
     VkDevice device;  // device this CB belongs to
     bool hasDrawCmd;
     bool hasTraceRaysCmd;
+    bool hasDispatchCmd;
     CB_STATE state;        // Track cmd buffer update state
     uint64_t submitCount;  // Number of times CB has been submitted
     typedef uint64_t ImageLayoutUpdateCount;
@@ -1444,16 +1506,13 @@ struct CMD_BUFFER_STATE : public BASE_NODE {
     CBVertexBufferBindingInfo current_vertex_buffer_binding_info;
     bool vertex_buffer_used;  // Track for perf warning to make sure any bound vtx buffer used
     VkCommandBuffer primaryCommandBuffer;
-    // Track images and buffers that are updated by this CB at the point of a draw
-    std::unordered_set<VkImageView> updateImages;
-    std::unordered_set<VkBuffer> updateBuffers;
     // If primary, the secondary command buffers we will call.
     // If secondary, the primary command buffers we will be called by.
     std::unordered_set<CMD_BUFFER_STATE *> linkedCommandBuffers;
     // Validation functions run at primary CB queue submit time
     std::vector<std::function<bool()>> queue_submit_functions;
     // Validation functions run when secondary CB is executed in primary
-    std::vector<std::function<bool(CMD_BUFFER_STATE *, VkFramebuffer)>> cmd_execute_commands_functions;
+    std::vector<std::function<bool(const CMD_BUFFER_STATE *, VkFramebuffer)>> cmd_execute_commands_functions;
     std::unordered_set<VkDeviceMemory> memObjs;
     std::vector<std::function<bool(VkQueue)>> eventUpdates;
     std::vector<std::function<bool(VkQueue)>> queryUpdates;
@@ -1465,6 +1524,14 @@ struct CMD_BUFFER_STATE : public BASE_NODE {
     LoggingLabel debug_label;
 };
 
+static inline const QFOTransferBarrierSets<VkImageMemoryBarrier> &GetQFOBarrierSets(
+    const CMD_BUFFER_STATE *cb, const QFOTransferBarrier<VkImageMemoryBarrier>::Tag &type_tag) {
+    return cb->qfo_transfer_image_barriers;
+}
+static inline const QFOTransferBarrierSets<VkBufferMemoryBarrier> &GetQFOBarrierSets(
+    const CMD_BUFFER_STATE *cb, const QFOTransferBarrier<VkBufferMemoryBarrier>::Tag &type_tag) {
+    return cb->qfo_transfer_buffer_barriers;
+}
 static inline QFOTransferBarrierSets<VkImageMemoryBarrier> &GetQFOBarrierSets(
     CMD_BUFFER_STATE *cb, const QFOTransferBarrier<VkImageMemoryBarrier>::Tag &type_tag) {
     return cb->qfo_transfer_image_barriers;
@@ -1508,7 +1575,7 @@ struct MT_FB_ATTACHMENT_INFO {
 };
 
 class FRAMEBUFFER_STATE : public BASE_NODE {
-   public:
+  public:
     VkFramebuffer framebuffer;
     safe_VkFramebufferCreateInfo createInfo;
     std::shared_ptr<RENDER_PASS_STATE> rp_state;
@@ -1543,6 +1610,10 @@ struct DeviceFeatures {
     VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT demote_to_helper_invocation_features;
     VkPhysicalDeviceTexelBufferAlignmentFeaturesEXT texel_buffer_alignment_features;
     VkPhysicalDeviceImagelessFramebufferFeaturesKHR imageless_framebuffer_features;
+<<<<<<< HEAD   (6e2b02 Fix validation errors with external semaphores)
+=======
+    VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pipeline_exe_props_features;
+>>>>>>> BRANCH (c39c6b bestprac: Fixed pipeline creation state issue)
 };
 
 enum RenderPassCreateVersion { RENDER_PASS_VERSION_1 = 0, RENDER_PASS_VERSION_2 = 1 };

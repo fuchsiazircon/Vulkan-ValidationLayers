@@ -36,7 +36,7 @@
 #include <regex>
 
 // This is the number of bindings in the debug descriptor set.
-static const uint32_t kNumBindingsInSet = 2;
+static const uint32_t kNumBindingsInSet = 3;
 
 static const VkShaderStageFlags kShaderStageAllRayTracing =
     VK_SHADER_STAGE_ANY_HIT_BIT_NV | VK_SHADER_STAGE_CALLABLE_BIT_NV | VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV |
@@ -195,7 +195,8 @@ VkResult CoreChecks::GpuInitializeVma() {
     VmaAllocatorCreateInfo allocatorInfo = {};
     allocatorInfo.device = device;
     ValidationObject *device_object = GetLayerDataPtr(get_dispatch_key(allocatorInfo.device), layer_data_map);
-    ValidationObject *validation_data = GetValidationObject(device_object->object_dispatch, LayerObjectTypeCoreValidation);
+    ValidationObject *validation_data =
+        ValidationObject::GetValidationObject(device_object->object_dispatch, LayerObjectTypeCoreValidation);
     CoreChecks *core_checks = static_cast<CoreChecks *>(validation_data);
     allocatorInfo.physicalDevice = core_checks->physical_device;
 
@@ -229,22 +230,38 @@ void CoreChecks::ReportSetupProblem(VkDebugReportObjectTypeEXT object_type, uint
 }
 
 // Turn on necessary device features.
-void CoreChecks::GpuPreCallRecordCreateDevice(VkPhysicalDevice gpu, std::unique_ptr<safe_VkDeviceCreateInfo> &create_info,
+void CoreChecks::GpuPreCallRecordCreateDevice(VkPhysicalDevice gpu, safe_VkDeviceCreateInfo *modified_create_info,
                                               VkPhysicalDeviceFeatures *supported_features) {
-    if (supported_features->fragmentStoresAndAtomics || supported_features->vertexPipelineStoresAndAtomics) {
-        VkPhysicalDeviceFeatures new_features = {};
-        if (create_info->pEnabledFeatures) {
-            new_features = *create_info->pEnabledFeatures;
+    if (supported_features->fragmentStoresAndAtomics || supported_features->vertexPipelineStoresAndAtomics ||
+        supported_features->shaderInt64) {
+        VkPhysicalDeviceFeatures *features = nullptr;
+        if (modified_create_info->pEnabledFeatures) {
+            // If pEnabledFeatures, VkPhysicalDeviceFeatures2 in pNext chain is not allowed
+            features = const_cast<VkPhysicalDeviceFeatures *>(modified_create_info->pEnabledFeatures);
+        } else {
+            VkPhysicalDeviceFeatures2 *features2 = nullptr;
+            features2 =
+                const_cast<VkPhysicalDeviceFeatures2 *>(lvl_find_in_chain<VkPhysicalDeviceFeatures2>(modified_create_info->pNext));
+            if (features2) features = &features2->features;
         }
-        new_features.fragmentStoresAndAtomics = supported_features->fragmentStoresAndAtomics;
-        new_features.vertexPipelineStoresAndAtomics = supported_features->vertexPipelineStoresAndAtomics;
-        delete create_info->pEnabledFeatures;
-        create_info->pEnabledFeatures = new VkPhysicalDeviceFeatures(new_features);
+        if (features) {
+            features->fragmentStoresAndAtomics = supported_features->fragmentStoresAndAtomics;
+            features->vertexPipelineStoresAndAtomics = supported_features->vertexPipelineStoresAndAtomics;
+            features->shaderInt64 = supported_features->shaderInt64;
+        } else {
+            VkPhysicalDeviceFeatures new_features = {};
+            new_features.fragmentStoresAndAtomics = supported_features->fragmentStoresAndAtomics;
+            new_features.vertexPipelineStoresAndAtomics = supported_features->vertexPipelineStoresAndAtomics;
+            new_features.shaderInt64 = supported_features->shaderInt64;
+            delete modified_create_info->pEnabledFeatures;
+            modified_create_info->pEnabledFeatures = new VkPhysicalDeviceFeatures(new_features);
+        }
     }
 }
 
 // Perform initializations that can be done at Create Device time.
-void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, const VkDeviceCreateInfo *pCreateInfo) {
+void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, const VkDeviceCreateInfo *pCreateInfo,
+                                               VkPhysicalDeviceFeatures *enabled_features) {
     // Set instance-level enables in device-enable data structure if using legacy settings
     enabled.gpu_validation = enables->gpu_validation;
     enabled.gpu_validation_reserve_binding_slot = enables->gpu_validation_reserve_binding_slot;
@@ -258,6 +275,21 @@ void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, con
         gpu_validation_state->aborted = true;
         return;
     }
+
+    if (!enabled_features->fragmentStoresAndAtomics || !enabled_features->vertexPipelineStoresAndAtomics) {
+        ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT, HandleToUint64(device),
+                           "GPU-Assisted validation requires fragmentStoresAndAtomics and vertexPipelineStoresAndAtomics.  "
+                           "GPU-Assisted Validation disabled.");
+        gpu_validation_state->aborted = true;
+        return;
+    }
+
+    if (device_extensions.vk_ext_buffer_device_address && !enabled_features->shaderInt64) {
+        log_msg(report_data, VK_DEBUG_REPORT_WARNING_BIT_EXT, VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT, HandleToUint64(device),
+                "UNASSIGNED-GPU-Assisted Validation Warning",
+                "shaderInt64 feature is not available.  No buffer device address checking will be attempted");
+    }
+    gpu_validation_state->shaderInt64 = enabled_features->shaderInt64;
 
     // If api version 1.1 or later, SetDeviceLoaderData will be in the loader
     auto chain_info = get_chain_info(pCreateInfo, VK_LOADER_DATA_CALLBACK);
@@ -282,7 +314,7 @@ void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, con
             "UNASSIGNED-GPU-Assisted Validation. ", "Shaders using descriptor set at index %d. ",
             gpu_validation_state->desc_set_bind_index);
 
-    gpu_validation_state->output_buffer_size = sizeof(uint32_t) * (spvtools::kInstMaxOutCnt + 1);
+    gpu_validation_state->output_buffer_size = sizeof(uint32_t) * (spvtools::kInst2MaxOutCnt + 1);
     VkResult result = GpuInitializeVma();
     assert(result == VK_SUCCESS);
     std::unique_ptr<GpuDescriptorSetManager> desc_set_manager(new GpuDescriptorSetManager(this));
@@ -298,6 +330,13 @@ void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, con
         },
         {
             1,  // input
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            1,
+            VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT | kShaderStageAllRayTracing,
+            NULL,
+        },
+        {
+            2,  // input
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             1,
             VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT | kShaderStageAllRayTracing,
@@ -332,6 +371,17 @@ void CoreChecks::GpuPostCallRecordCreateDevice(const CHECK_ENABLED *enables, con
         return;
     }
     gpu_validation_state->desc_set_manager = std::move(desc_set_manager);
+}
+
+void CoreChecks::GpuPostCallRecordGetBufferDeviceAddressEXT(const VkBufferDeviceAddressInfoEXT *pInfo, VkDeviceAddress address) {
+    BUFFER_STATE *buffer_state = GetBufferState(pInfo->buffer);
+    // Validate against the size requested when the buffer was created
+    if (buffer_state) gpu_validation_state->buffer_map[address] = buffer_state->createInfo.size;
+}
+
+void CoreChecks::GpuPreCallRecordDestroyBuffer(VkBuffer buffer) {
+    BUFFER_STATE *buffer_state = GetBufferState(buffer);
+    if (buffer_state) gpu_validation_state->buffer_map.erase(buffer_state->deviceAddress);
 }
 
 // Clean up device-related resources
@@ -415,9 +465,13 @@ void CoreChecks::GpuResetCommandBuffer(const VkCommandBuffer commandBuffer) {
     for (auto buffer_info : gpu_buffer_list) {
         vmaDestroyBuffer(gpu_validation_state->vmaAllocator, buffer_info.output_mem_block.buffer,
                          buffer_info.output_mem_block.allocation);
-        if (buffer_info.input_mem_block.buffer) {
-            vmaDestroyBuffer(gpu_validation_state->vmaAllocator, buffer_info.input_mem_block.buffer,
-                             buffer_info.input_mem_block.allocation);
+        if (buffer_info.di_input_mem_block.buffer) {
+            vmaDestroyBuffer(gpu_validation_state->vmaAllocator, buffer_info.di_input_mem_block.buffer,
+                             buffer_info.di_input_mem_block.allocation);
+        }
+        if (buffer_info.bda_input_mem_block.buffer) {
+            vmaDestroyBuffer(gpu_validation_state->vmaAllocator, buffer_info.bda_input_mem_block.buffer,
+                             buffer_info.bda_input_mem_block.allocation);
         }
         if (buffer_info.desc_set != VK_NULL_HANDLE) {
             gpu_validation_state->desc_set_manager->PutBackDescriptorSet(buffer_info.desc_pool, buffer_info.desc_set);
@@ -440,38 +494,77 @@ std::vector<safe_VkGraphicsPipelineCreateInfo> CoreChecks::GpuPreCallRecordCreat
     VkPipelineCache pipelineCache, uint32_t count, const VkGraphicsPipelineCreateInfo *pCreateInfos,
     const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines, std::vector<std::unique_ptr<PIPELINE_STATE>> &pipe_state) {
     std::vector<safe_VkGraphicsPipelineCreateInfo> new_pipeline_create_infos;
-    GpuPreCallRecordPipelineCreations(count, pCreateInfos, nullptr, nullptr, pAllocator, pPipelines, pipe_state,
-                                      &new_pipeline_create_infos, nullptr, nullptr, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    GpuPreCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, pipe_state, &new_pipeline_create_infos,
+                                      VK_PIPELINE_BIND_POINT_GRAPHICS);
     return new_pipeline_create_infos;
 }
 std::vector<safe_VkComputePipelineCreateInfo> CoreChecks::GpuPreCallRecordCreateComputePipelines(
     VkPipelineCache pipelineCache, uint32_t count, const VkComputePipelineCreateInfo *pCreateInfos,
     const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines, std::vector<std::unique_ptr<PIPELINE_STATE>> &pipe_state) {
     std::vector<safe_VkComputePipelineCreateInfo> new_pipeline_create_infos;
-    GpuPreCallRecordPipelineCreations(count, nullptr, pCreateInfos, nullptr, pAllocator, pPipelines, pipe_state, nullptr,
-                                      &new_pipeline_create_infos, nullptr, VK_PIPELINE_BIND_POINT_COMPUTE);
+    GpuPreCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, pipe_state, &new_pipeline_create_infos,
+                                      VK_PIPELINE_BIND_POINT_COMPUTE);
     return new_pipeline_create_infos;
 }
 std::vector<safe_VkRayTracingPipelineCreateInfoNV> CoreChecks::GpuPreCallRecordCreateRayTracingPipelinesNV(
     VkPipelineCache pipelineCache, uint32_t count, const VkRayTracingPipelineCreateInfoNV *pCreateInfos,
     const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines, std::vector<std::unique_ptr<PIPELINE_STATE>> &pipe_state) {
     std::vector<safe_VkRayTracingPipelineCreateInfoNV> new_pipeline_create_infos;
-    GpuPreCallRecordPipelineCreations(count, nullptr, nullptr, pCreateInfos, pAllocator, pPipelines, pipe_state, nullptr, nullptr,
-                                      &new_pipeline_create_infos, VK_PIPELINE_BIND_POINT_RAY_TRACING_NV);
+    GpuPreCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, pipe_state, &new_pipeline_create_infos,
+                                      VK_PIPELINE_BIND_POINT_RAY_TRACING_NV);
     return new_pipeline_create_infos;
 }
+template <typename CreateInfo>
+struct CreatePipelineTraits {};
+template <>
+struct CreatePipelineTraits<VkGraphicsPipelineCreateInfo> {
+    using SafeType = safe_VkGraphicsPipelineCreateInfo;
+    static const SafeType &GetPipelineCI(const PIPELINE_STATE *pipeline_state) { return pipeline_state->graphicsPipelineCI; }
+    static uint32_t GetStageCount(const VkGraphicsPipelineCreateInfo &createInfo) { return createInfo.stageCount; }
+    static VkShaderModule GetShaderModule(const VkGraphicsPipelineCreateInfo &createInfo, uint32_t stage) {
+        return createInfo.pStages[stage].module;
+    }
+    static void SetShaderModule(SafeType *createInfo, VkShaderModule shader_module, uint32_t stage) {
+        createInfo->pStages[stage].module = shader_module;
+    }
+};
+
+template <>
+struct CreatePipelineTraits<VkComputePipelineCreateInfo> {
+    using SafeType = safe_VkComputePipelineCreateInfo;
+    static const SafeType &GetPipelineCI(const PIPELINE_STATE *pipeline_state) { return pipeline_state->computePipelineCI; }
+    static uint32_t GetStageCount(const VkComputePipelineCreateInfo &createInfo) { return 1; }
+    static VkShaderModule GetShaderModule(const VkComputePipelineCreateInfo &createInfo, uint32_t stage) {
+        return createInfo.stage.module;
+    }
+    static void SetShaderModule(SafeType *createInfo, VkShaderModule shader_module, uint32_t stage) {
+        assert(stage == 0);
+        createInfo->stage.module = shader_module;
+    }
+};
+template <>
+struct CreatePipelineTraits<VkRayTracingPipelineCreateInfoNV> {
+    using SafeType = safe_VkRayTracingPipelineCreateInfoNV;
+    static const SafeType &GetPipelineCI(const PIPELINE_STATE *pipeline_state) { return pipeline_state->raytracingPipelineCI; }
+    static uint32_t GetStageCount(const VkRayTracingPipelineCreateInfoNV &createInfo) { return createInfo.stageCount; }
+    static VkShaderModule GetShaderModule(const VkRayTracingPipelineCreateInfoNV &createInfo, uint32_t stage) {
+        return createInfo.pStages[stage].module;
+    }
+    static void SetShaderModule(SafeType *createInfo, VkShaderModule shader_module, uint32_t stage) {
+        createInfo->pStages[stage].module = shader_module;
+    }
+};
 
 // Examine the pipelines to see if they use the debug descriptor set binding index.
 // If any do, create new non-instrumented shader modules and use them to replace the instrumented
 // shaders in the pipeline.  Return the (possibly) modified create infos to the caller.
-void CoreChecks::GpuPreCallRecordPipelineCreations(
-    uint32_t count, const VkGraphicsPipelineCreateInfo *pGraphicsCreateInfos,
-    const VkComputePipelineCreateInfo *pComputeCreateInfos, const VkRayTracingPipelineCreateInfoNV *pRayTracingCreateInfos,
-    const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines, std::vector<std::unique_ptr<PIPELINE_STATE>> &pipe_state,
-    std::vector<safe_VkGraphicsPipelineCreateInfo> *new_graphics_pipeline_create_infos,
-    std::vector<safe_VkComputePipelineCreateInfo> *new_compute_pipeline_create_infos,
-    std::vector<safe_VkRayTracingPipelineCreateInfoNV> *new_ray_tracing_pipeline_create_infos,
-    const VkPipelineBindPoint bind_point) {
+template <typename CreateInfo, typename SafeCreateInfo>
+void CoreChecks::GpuPreCallRecordPipelineCreations(uint32_t count, const CreateInfo *pCreateInfos,
+                                                   const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines,
+                                                   std::vector<std::unique_ptr<PIPELINE_STATE>> &pipe_state,
+                                                   std::vector<SafeCreateInfo> *new_pipeline_create_infos,
+                                                   const VkPipelineBindPoint bind_point) {
+    using Accessor = CreatePipelineTraits<CreateInfo>;
     if (bind_point != VK_PIPELINE_BIND_POINT_GRAPHICS && bind_point != VK_PIPELINE_BIND_POINT_COMPUTE &&
         bind_point != VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
         return;
@@ -480,26 +573,8 @@ void CoreChecks::GpuPreCallRecordPipelineCreations(
     // Walk through all the pipelines, make a copy of each and flag each pipeline that contains a shader that uses the debug
     // descriptor set index.
     for (uint32_t pipeline = 0; pipeline < count; ++pipeline) {
-        uint32_t stageCount = 0;
-        if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-            stageCount = pGraphicsCreateInfos[pipeline].stageCount;
-        } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-            stageCount = 1;
-        } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-            stageCount = pRayTracingCreateInfos[pipeline].stageCount;
-        } else {
-            assert(false);
-        }
-
-        if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-            new_graphics_pipeline_create_infos->push_back(pipe_state[pipeline]->graphicsPipelineCI);
-        } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-            new_compute_pipeline_create_infos->push_back(pipe_state[pipeline]->computePipelineCI);
-        } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-            new_ray_tracing_pipeline_create_infos->push_back(pipe_state[pipeline]->raytracingPipelineCI);
-        } else {
-            assert(false);
-        }
+        uint32_t stageCount = Accessor::GetStageCount(pCreateInfos[pipeline]);
+        new_pipeline_create_infos->push_back(Accessor::GetPipelineCI(pipe_state[pipeline].get()));
 
         bool replace_shaders = false;
         if (pipe_state[pipeline]->active_slots.find(gpu_validation_state->desc_set_bind_index) !=
@@ -514,16 +589,7 @@ void CoreChecks::GpuPreCallRecordPipelineCreations(
 
         if (replace_shaders) {
             for (uint32_t stage = 0; stage < stageCount; ++stage) {
-                const SHADER_MODULE_STATE *shader = nullptr;
-                if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-                    shader = GetShaderModuleState(pGraphicsCreateInfos[pipeline].pStages[stage].module);
-                } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-                    shader = GetShaderModuleState(pComputeCreateInfos[pipeline].stage.module);
-                } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-                    shader = GetShaderModuleState(pRayTracingCreateInfos[pipeline].pStages[stage].module);
-                } else {
-                    assert(false);
-                }
+                const SHADER_MODULE_STATE *shader = GetShaderModuleState(Accessor::GetShaderModule(pCreateInfos[pipeline], stage));
 
                 VkShaderModuleCreateInfo create_info = {};
                 VkShaderModule shader_module;
@@ -532,26 +598,9 @@ void CoreChecks::GpuPreCallRecordPipelineCreations(
                 create_info.codeSize = shader->words.size() * sizeof(uint32_t);
                 VkResult result = DispatchCreateShaderModule(device, &create_info, pAllocator, &shader_module);
                 if (result == VK_SUCCESS) {
-                    if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-                        new_graphics_pipeline_create_infos[pipeline].data()->pStages[stage].module = shader_module;
-                    } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-                        new_compute_pipeline_create_infos[pipeline].data()->stage.module = shader_module;
-                    } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-                        new_ray_tracing_pipeline_create_infos[pipeline].data()->pStages[stage].module = shader_module;
-                    } else {
-                        assert(false);
-                    }
+                    Accessor::SetShaderModule(&(*new_pipeline_create_infos)[pipeline], shader_module, stage);
                 } else {
-                    uint64_t moduleHandle = 0;
-                    if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-                        moduleHandle = HandleToUint64(pGraphicsCreateInfos[pipeline].pStages[stage].module);
-                    } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-                        moduleHandle = HandleToUint64(pComputeCreateInfos[pipeline].stage.module);
-                    } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-                        moduleHandle = HandleToUint64(pRayTracingCreateInfos[pipeline].pStages[stage].module);
-                    } else {
-                        assert(false);
-                    }
+                    uint64_t moduleHandle = HandleToUint64(Accessor::GetShaderModule(pCreateInfos[pipeline], stage));
                     ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT, moduleHandle,
                                        "Unable to replace instrumented shader with non-instrumented one.  "
                                        "Device could become unstable.");
@@ -563,19 +612,16 @@ void CoreChecks::GpuPreCallRecordPipelineCreations(
 
 void CoreChecks::GpuPostCallRecordCreateGraphicsPipelines(const uint32_t count, const VkGraphicsPipelineCreateInfo *pCreateInfos,
                                                           const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines) {
-    GpuPostCallRecordPipelineCreations(count, pCreateInfos, nullptr, nullptr, pAllocator, pPipelines,
-                                       VK_PIPELINE_BIND_POINT_GRAPHICS);
+    GpuPostCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, VK_PIPELINE_BIND_POINT_GRAPHICS);
 }
 void CoreChecks::GpuPostCallRecordCreateComputePipelines(const uint32_t count, const VkComputePipelineCreateInfo *pCreateInfos,
                                                          const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines) {
-    GpuPostCallRecordPipelineCreations(count, nullptr, pCreateInfos, nullptr, pAllocator, pPipelines,
-                                       VK_PIPELINE_BIND_POINT_COMPUTE);
+    GpuPostCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, VK_PIPELINE_BIND_POINT_COMPUTE);
 }
 void CoreChecks::GpuPostCallRecordCreateRayTracingPipelinesNV(const uint32_t count,
                                                               const VkRayTracingPipelineCreateInfoNV *pCreateInfos,
                                                               const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines) {
-    GpuPostCallRecordPipelineCreations(count, nullptr, nullptr, pCreateInfos, pAllocator, pPipelines,
-                                       VK_PIPELINE_BIND_POINT_RAY_TRACING_NV);
+    GpuPostCallRecordPipelineCreations(count, pCreateInfos, pAllocator, pPipelines, VK_PIPELINE_BIND_POINT_RAY_TRACING_NV);
 }
 
 // For every pipeline:
@@ -584,17 +630,17 @@ void CoreChecks::GpuPostCallRecordCreateRayTracingPipelinesNV(const uint32_t cou
 //     - Destroy it since it has been bound into the pipeline by now.  This is our only chance to delete it.
 //   - Track the shader in the shader_map
 //   - Save the shader binary if it contains debug code
-void CoreChecks::GpuPostCallRecordPipelineCreations(const uint32_t count, const VkGraphicsPipelineCreateInfo *pGraphicsCreateInfos,
-                                                    const VkComputePipelineCreateInfo *pComputeCreateInfos,
-                                                    const VkRayTracingPipelineCreateInfoNV *pRayTracingCreateInfos,
+template <typename CreateInfo>
+void CoreChecks::GpuPostCallRecordPipelineCreations(const uint32_t count, const CreateInfo *pCreateInfos,
                                                     const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines,
                                                     const VkPipelineBindPoint bind_point) {
+    using Accessor = CreatePipelineTraits<CreateInfo>;
     if (bind_point != VK_PIPELINE_BIND_POINT_GRAPHICS && bind_point != VK_PIPELINE_BIND_POINT_COMPUTE &&
         bind_point != VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
         return;
     }
     for (uint32_t pipeline = 0; pipeline < count; ++pipeline) {
-        auto pipeline_state = GetPipelineState(pPipelines[pipeline]);
+        auto pipeline_state = ValidationStateTracker::GetPipelineState(pPipelines[pipeline]);
         if (nullptr == pipeline_state) continue;
 
         uint32_t stageCount = 0;
@@ -611,16 +657,7 @@ void CoreChecks::GpuPostCallRecordPipelineCreations(const uint32_t count, const 
         for (uint32_t stage = 0; stage < stageCount; ++stage) {
             if (pipeline_state->active_slots.find(gpu_validation_state->desc_set_bind_index) !=
                 pipeline_state->active_slots.end()) {
-                if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
-                    DispatchDestroyShaderModule(device, pGraphicsCreateInfos->pStages[stage].module, pAllocator);
-                } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-                    assert(stage == 0);
-                    DispatchDestroyShaderModule(device, pComputeCreateInfos->stage.module, pAllocator);
-                } else if (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_NV) {
-                    DispatchDestroyShaderModule(device, pRayTracingCreateInfos->pStages[stage].module, pAllocator);
-                } else {
-                    assert(false);
-                }
+                DispatchDestroyShaderModule(device, Accessor::GetShaderModule(pCreateInfos[pipeline], stage), pAllocator);
             }
 
             const SHADER_MODULE_STATE *shader_state = nullptr;
@@ -700,8 +737,11 @@ bool CoreChecks::GpuInstrumentShader(const VkShaderModuleCreateInfo *pCreateInfo
     Optimizer optimizer(target_env);
     optimizer.RegisterPass(CreateInstBindlessCheckPass(gpu_validation_state->desc_set_bind_index,
                                                        gpu_validation_state->unique_shader_module_id, descriptor_indexing,
-                                                       descriptor_indexing));
+                                                       descriptor_indexing, 2));
     optimizer.RegisterPass(CreateAggressiveDCEPass());
+    if (device_extensions.vk_ext_buffer_device_address && gpu_validation_state->shaderInt64)
+        optimizer.RegisterPass(
+            CreateInstBuffAddrCheckPass(gpu_validation_state->desc_set_bind_index, gpu_validation_state->unique_shader_module_id));
     bool pass = optimizer.Run(new_pgm.data(), new_pgm.size(), &new_pgm);
     if (!pass) {
         ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT, VK_NULL_HANDLE,
@@ -734,10 +774,13 @@ static void GenerateStageMessage(const uint32_t *debug_record, std::string &msg)
                  << " Instance Index = " << debug_record[kInstVertOutInstanceIndex] << ". ";
         } break;
         case spv::ExecutionModelTessellationControl: {
-            strm << "Stage = Tessellation Control.  Invocation ID = " << debug_record[kInstTessOutInvocationId] << ". ";
+            strm << "Stage = Tessellation Control.  Invocation ID = " << debug_record[kInstTessCtlOutInvocationId]
+                 << ", Primitive ID = " << debug_record[kInstTessCtlOutPrimitiveId];
         } break;
         case spv::ExecutionModelTessellationEvaluation: {
-            strm << "Stage = Tessellation Eval.  Invocation ID = " << debug_record[kInstTessOutInvocationId] << ". ";
+            strm << "Stage = Tessellation Eval.  Primitive ID = " << debug_record[kInstTessEvalOutPrimitiveId]
+                 << ", TessCoord (u, v) = (" << debug_record[kInstTessEvalOutTessCoordU] << ", "
+                 << debug_record[kInstTessEvalOutTessCoordV] << "). ";
         } break;
         case spv::ExecutionModelGeometry: {
             strm << "Stage = Geometry.  Primitive ID = " << debug_record[kInstGeomOutPrimitiveId]
@@ -749,7 +792,8 @@ static void GenerateStageMessage(const uint32_t *debug_record, std::string &msg)
                  << *reinterpret_cast<const float *>(&debug_record[kInstFragOutFragCoordY]) << "). ";
         } break;
         case spv::ExecutionModelGLCompute: {
-            strm << "Stage = Compute.  Global invocation ID = " << debug_record[kInstCompOutGlobalInvocationId] << ". ";
+            strm << "Stage = Compute.  Global invocation ID (x, y, z) = (" << debug_record[kInstCompOutGlobalInvocationIdX] << ", "
+                 << debug_record[kInstCompOutGlobalInvocationIdY] << ", " << debug_record[kInstCompOutGlobalInvocationIdZ] << " )";
         } break;
         case spv::ExecutionModelRayGenerationNV: {
             strm << "Stage = Ray Generation.  Global Launch ID (x,y,z) = (" << debug_record[kInstRayTracingOutLaunchIdX] << ", "
@@ -787,18 +831,23 @@ static void GenerateStageMessage(const uint32_t *debug_record, std::string &msg)
 static void GenerateValidationMessage(const uint32_t *debug_record, std::string &msg, std::string &vuid_msg) {
     using namespace spvtools;
     std::ostringstream strm;
-    switch (debug_record[kInstValidationOutError]) {
-        case 0: {
-            strm << "Index of " << debug_record[kInstBindlessOutDescIndex] << " used to index descriptor array of length "
-                 << debug_record[kInstBindlessOutDescBound] << ". ";
+    switch (debug_record[kInst2ValidationOutError]) {
+        case kInstErrorBindlessBounds: {
+            strm << "Index of " << debug_record[kInst2BindlessBoundsOutDescIndex] << " used to index descriptor array of length "
+                 << debug_record[kInst2BindlessBoundsOutDescBound] << ". ";
             vuid_msg = "UNASSIGNED-Descriptor index out of bounds";
         } break;
-        case 1: {
-            strm << "Descriptor index " << debug_record[kInstBindlessOutDescIndex] << " is uninitialized. ";
+        case kInstErrorBindlessUninit: {
+            strm << "Descriptor index " << debug_record[kInst2BindlessUninitOutDescIndex] << " is uninitialized. ";
             vuid_msg = "UNASSIGNED-Descriptor uninitialized";
         } break;
+        case kInstErrorBuffAddrUnallocRef: {
+            uint64_t *ptr = (uint64_t *)&debug_record[kInst2BuffAddrUnallocOutDescPtrLo];
+            strm << "Device address 0x" << std::hex << *ptr << " access out of bounds. ";
+            vuid_msg = "UNASSIGNED-Device address out of bounds";
+        } break;
         default: {
-            strm << "Internal Error (unexpected error type = " << debug_record[kInstValidationOutError] << "). ";
+            strm << "Internal Error (unexpected error type = " << debug_record[kInst2ValidationOutError] << "). ";
             vuid_msg = "UNASSIGNED-Internal Error";
             assert(false);
         } break;
@@ -1114,22 +1163,22 @@ void CoreChecks::AnalyzeAndReportError(CMD_BUFFER_STATE *cb_node, VkQueue queue,
             filename_message.c_str(), source_message.c_str());
     // The debug record at word kInstCommonOutSize is the number of words in the record
     // written by the shader.  Clear the entire record plus the total_words word at the start.
-    const uint32_t words_to_clear = 1 + std::min(debug_record[kInstCommonOutSize], (uint32_t)kInstMaxOutCnt);
+    const uint32_t words_to_clear = 1 + std::min(debug_record[kInstCommonOutSize], (uint32_t)kInst2MaxOutCnt);
     memset(debug_output_buffer, 0, sizeof(uint32_t) * words_to_clear);
 }
 
 // For the given command buffer, map its debug data buffers and read their contents for analysis.
 void CoreChecks::ProcessInstrumentationBuffer(VkQueue queue, CMD_BUFFER_STATE *cb_node) {
-    auto gpu_buffer_list = gpu_validation_state->GetGpuBufferInfo(cb_node->commandBuffer);
-    if (cb_node && (cb_node->hasDrawCmd || cb_node->hasTraceRaysCmd) && gpu_buffer_list.size() > 0) {
-        VkResult result;
-        char *pData;
+    if (cb_node && (cb_node->hasDrawCmd || cb_node->hasTraceRaysCmd || cb_node->hasDispatchCmd)) {
+        auto gpu_buffer_list = gpu_validation_state->GetGpuBufferInfo(cb_node->commandBuffer);
         uint32_t draw_index = 0;
         uint32_t compute_index = 0;
         uint32_t ray_trace_index = 0;
 
         for (auto &buffer_info : gpu_buffer_list) {
-            result = vmaMapMemory(gpu_validation_state->vmaAllocator, buffer_info.output_mem_block.allocation, (void **)&pData);
+            char *pData;
+            VkResult result =
+                vmaMapMemory(gpu_validation_state->vmaAllocator, buffer_info.output_mem_block.allocation, (void **)&pData);
             // Analyze debug output buffer
             if (result == VK_SUCCESS) {
                 uint32_t operation_index = 0;
@@ -1165,14 +1214,14 @@ void CoreChecks::UpdateInstrumentationBuffer(CMD_BUFFER_STATE *cb_node) {
     auto gpu_buffer_list = gpu_validation_state->GetGpuBufferInfo(cb_node->commandBuffer);
     uint32_t *pData;
     for (auto &buffer_info : gpu_buffer_list) {
-        if (buffer_info.input_mem_block.update_at_submit.size() > 0) {
+        if (buffer_info.di_input_mem_block.update_at_submit.size() > 0) {
             VkResult result =
-                vmaMapMemory(gpu_validation_state->vmaAllocator, buffer_info.input_mem_block.allocation, (void **)&pData);
+                vmaMapMemory(gpu_validation_state->vmaAllocator, buffer_info.di_input_mem_block.allocation, (void **)&pData);
             if (result == VK_SUCCESS) {
-                for (auto update : buffer_info.input_mem_block.update_at_submit) {
+                for (auto update : buffer_info.di_input_mem_block.update_at_submit) {
                     if (update.second->updated) pData[update.first] = 1;
                 }
-                vmaUnmapMemory(gpu_validation_state->vmaAllocator, buffer_info.input_mem_block.allocation);
+                vmaUnmapMemory(gpu_validation_state->vmaAllocator, buffer_info.di_input_mem_block.allocation);
             }
         }
     }
@@ -1268,6 +1317,19 @@ void CoreChecks::GpuPreCallRecordQueueSubmit(VkQueue queue, uint32_t submitCount
 // Check the debug buffers for all the command buffers that were submitted.
 void CoreChecks::GpuPostCallQueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo *pSubmits, VkFence fence) {
     if (gpu_validation_state->aborted) return;
+    bool buffers_present = false;
+    // Don't QueueWaitIdle if there's nothing to process
+    for (uint32_t submit_idx = 0; submit_idx < submitCount; submit_idx++) {
+        const VkSubmitInfo *submit = &pSubmits[submit_idx];
+        for (uint32_t i = 0; i < submit->commandBufferCount; i++) {
+            auto cb_node = GetCBState(submit->pCommandBuffers[i]);
+            if (gpu_validation_state->GetGpuBufferInfo(cb_node->commandBuffer).size()) buffers_present = true;
+            for (auto secondaryCmdBuffer : cb_node->linkedCommandBuffers) {
+                if (gpu_validation_state->GetGpuBufferInfo(secondaryCmdBuffer->commandBuffer).size()) buffers_present = true;
+            }
+        }
+    }
+    if (!buffers_present) return;
 
     SubmitBarrier(queue);
 
@@ -1341,23 +1403,34 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
         vmaUnmapMemory(gpu_validation_state->vmaAllocator, output_block.allocation);
     }
 
-    GpuDeviceMemoryBlock input_block = {};
-    VkWriteDescriptorSet desc_writes[2] = {};
+    GpuDeviceMemoryBlock di_input_block = {}, bda_input_block = {};
+    VkDescriptorBufferInfo di_input_desc_buffer_info = {};
+    VkDescriptorBufferInfo bda_input_desc_buffer_info = {};
+    VkWriteDescriptorSet desc_writes[3] = {};
     uint32_t desc_count = 1;
     auto const &state = cb_node->lastBound[bind_point];
-    uint32_t number_of_sets = (uint32_t)state.boundDescriptorSets.size();
+    uint32_t number_of_sets = (uint32_t)state.per_set.size();
 
     // Figure out how much memory we need for the input block based on how many sets and bindings there are
     // and how big each of the bindings is
     if (number_of_sets > 0 && device_extensions.vk_ext_descriptor_indexing) {
         uint32_t descriptor_count = 0;  // Number of descriptors, including all array elements
         uint32_t binding_count = 0;     // Number of bindings based on the max binding number used
-        for (auto desc : state.boundDescriptorSets) {
+        for (auto s : state.per_set) {
+            auto desc = s.bound_descriptor_set;
             auto bindings = desc->GetLayout()->GetSortedBindingSet();
             if (bindings.size() > 0) {
                 binding_count += desc->GetLayout()->GetMaxBinding() + 1;
                 for (auto binding : bindings) {
-                    if (binding == desc->GetLayout()->GetMaxBinding() && desc->IsVariableDescriptorCount(binding)) {
+                    // Shader instrumentation is tracking inline uniform blocks as scalers. Don't try to validate inline uniform
+                    // blocks
+                    if (VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT == desc->GetLayout()->GetTypeFromBinding(binding)) {
+                        descriptor_count++;
+                        log_msg(report_data, VK_DEBUG_REPORT_WARNING_BIT_EXT, VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_SET_EXT,
+                                VK_NULL_HANDLE, "UNASSIGNED-GPU-Assisted Validation Warning",
+                                "VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT descriptors will not be validated by GPU assisted "
+                                "validation");
+                    } else if (binding == desc->GetLayout()->GetMaxBinding() && desc->IsVariableDescriptorCount(binding)) {
                         descriptor_count += desc->GetVariableDescriptorCount();
                     } else {
                         descriptor_count += desc->GetDescriptorCountFromBinding(binding);
@@ -1374,8 +1447,8 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
         uint32_t words_needed = 1 + (number_of_sets * 2) + (binding_count * 2) + descriptor_count;
         allocInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
         bufferInfo.size = words_needed * 4;
-        result = vmaCreateBuffer(gpu_validation_state->vmaAllocator, &bufferInfo, &allocInfo, &input_block.buffer,
-                                 &input_block.allocation, nullptr);
+        result = vmaCreateBuffer(gpu_validation_state->vmaAllocator, &bufferInfo, &allocInfo, &di_input_block.buffer,
+                                 &di_input_block.allocation, nullptr);
         if (result != VK_SUCCESS) {
             ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT, HandleToUint64(device),
                                "Unable to allocate device memory.  Device could become unstable.");
@@ -1386,7 +1459,7 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
         // Populate input buffer first with the sizes of every descriptor in every set, then with whether
         // each element of each descriptor has been written or not.  See gpu_validation.md for a more thourough
         // outline of the input buffer format
-        result = vmaMapMemory(gpu_validation_state->vmaAllocator, input_block.allocation, (void **)&pData);
+        result = vmaMapMemory(gpu_validation_state->vmaAllocator, di_input_block.allocation, (void **)&pData);
         memset(pData, 0, static_cast<size_t>(bufferInfo.size));
         // Pointer to a sets array that points into the sizes array
         uint32_t *sets_to_sizes = pData + 1;
@@ -1402,7 +1475,8 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
         // Index of the start of the sets_to_bindings array
         pData[0] = number_of_sets + binding_count + 1;
 
-        for (auto desc : state.boundDescriptorSets) {
+        for (auto s : state.per_set) {
+            auto desc = s.bound_descriptor_set;
             auto layout = desc->GetLayout();
             auto bindings = layout->GetSortedBindingSet();
             if (bindings.size() > 0) {
@@ -1412,13 +1486,24 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
                 *sets_to_bindings++ = bindCounter + number_of_sets + binding_count;
                 for (auto binding : bindings) {
                     // For each binding, fill in its size in the sizes array
-                    if (binding == layout->GetMaxBinding() && desc->IsVariableDescriptorCount(binding)) {
+                    // Shader instrumentation is tracking inline uniform blocks as scalers. Don't try to validate inline uniform
+                    // blocks
+                    if (VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT == desc->GetLayout()->GetTypeFromBinding(binding)) {
+                        sizes[binding] = 1;
+                    } else if (binding == layout->GetMaxBinding() && desc->IsVariableDescriptorCount(binding)) {
                         sizes[binding] = desc->GetVariableDescriptorCount();
                     } else {
                         sizes[binding] = desc->GetDescriptorCountFromBinding(binding);
                     }
                     // Fill in the starting index for this binding in the written array in the bindings_to_written array
                     bindings_to_written[binding] = written_index;
+
+                    // Shader instrumentation is tracking inline uniform blocks as scalers. Don't try to validate inline uniform
+                    // blocks
+                    if (VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT == desc->GetLayout()->GetTypeFromBinding(binding)) {
+                        pData[written_index++] = 1;
+                        continue;
+                    }
 
                     auto index_range = desc->GetGlobalIndexRangeFromBinding(binding, true);
                     // For each array element in the binding, update the written array with whether it has been written
@@ -1428,7 +1513,7 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
                             pData[written_index] = 1;
                         } else if (desc->IsUpdateAfterBind(binding)) {
                             // If it hasn't been written now and it's update after bind, put it in a list to check at QueueSubmit
-                            input_block.update_at_submit[written_index] = descriptor;
+                            di_input_block.update_at_submit[written_index] = descriptor;
                         }
                         written_index++;
                     }
@@ -1442,21 +1527,74 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
                 *sets_to_bindings++ = 0;
             }
         }
-        vmaUnmapMemory(gpu_validation_state->vmaAllocator, input_block.allocation);
+        vmaUnmapMemory(gpu_validation_state->vmaAllocator, di_input_block.allocation);
 
-        VkDescriptorBufferInfo input_desc_buffer_info = {};
-        input_desc_buffer_info.range = (words_needed * 4);
-        input_desc_buffer_info.buffer = input_block.buffer;
-        input_desc_buffer_info.offset = 0;
+        di_input_desc_buffer_info.range = (words_needed * 4);
+        di_input_desc_buffer_info.buffer = di_input_block.buffer;
+        di_input_desc_buffer_info.offset = 0;
 
         desc_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         desc_writes[1].dstBinding = 1;
         desc_writes[1].descriptorCount = 1;
         desc_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        desc_writes[1].pBufferInfo = &input_desc_buffer_info;
+        desc_writes[1].pBufferInfo = &di_input_desc_buffer_info;
         desc_writes[1].dstSet = desc_sets[0];
 
         desc_count = 2;
+    }
+
+    if (number_of_sets > 0 && device_extensions.vk_ext_buffer_device_address && gpu_validation_state->shaderInt64) {
+        // Example BDA input buffer assuming 2 buffers using BDA:
+        // Word 0 | Index of start of buffer sizes (in this case 5)
+        // Word 1 | 0x0000000000000000
+        // Word 2 | Device Address of first buffer  (Addresses sorted in ascending order)
+        // Word 3 | Device Address of second buffer
+        // Word 4 | 0xffffffffffffffff
+        // Word 5 | 0 (size of pretend buffer at word 1)
+        // Word 6 | Size in bytes of first buffer
+        // Word 7 | Size in bytes of second buffer
+        // Word 8 | 0 (size of pretend buffer in word 4)
+
+        uint32_t num_buffers = static_cast<uint32_t>(gpu_validation_state->buffer_map.size());
+        uint32_t words_needed = (num_buffers + 3) + (num_buffers + 2);
+        allocInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+        bufferInfo.size = words_needed * 8;  // 64 bit words
+        result = vmaCreateBuffer(gpu_validation_state->vmaAllocator, &bufferInfo, &allocInfo, &bda_input_block.buffer,
+                                 &bda_input_block.allocation, nullptr);
+        if (result != VK_SUCCESS) {
+            ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT, HandleToUint64(device),
+                               "Unable to allocate device memory.  Device could become unstable.");
+            gpu_validation_state->aborted = true;
+            return;
+        }
+        uint64_t *bda_data;
+        result = vmaMapMemory(gpu_validation_state->vmaAllocator, bda_input_block.allocation, (void **)&bda_data);
+        uint32_t address_index = 1;
+        uint32_t size_index = 3 + num_buffers;
+        memset(bda_data, 0, static_cast<size_t>(bufferInfo.size));
+        bda_data[0] = size_index;       // Start of buffer sizes
+        bda_data[address_index++] = 0;  // NULL address
+        bda_data[size_index++] = 0;
+
+        for (auto const &value : gpu_validation_state->buffer_map) {
+            bda_data[address_index++] = value.first;
+            bda_data[size_index++] = value.second;
+        }
+        bda_data[address_index] = UINTPTR_MAX;
+        bda_data[size_index] = 0;
+        vmaUnmapMemory(gpu_validation_state->vmaAllocator, bda_input_block.allocation);
+
+        bda_input_desc_buffer_info.range = (words_needed * 8);
+        bda_input_desc_buffer_info.buffer = bda_input_block.buffer;
+        bda_input_desc_buffer_info.offset = 0;
+
+        desc_writes[desc_count].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        desc_writes[desc_count].dstBinding = 2;
+        desc_writes[desc_count].descriptorCount = 1;
+        desc_writes[desc_count].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        desc_writes[desc_count].pBufferInfo = &bda_input_desc_buffer_info;
+        desc_writes[desc_count].dstSet = desc_sets[0];
+        desc_count++;
     }
 
     // Write the descriptor
@@ -1479,10 +1617,11 @@ void CoreChecks::GpuAllocateValidationResources(const VkCommandBuffer cmd_buffer
         }
         // Record buffer and memory info in CB state tracking
         gpu_validation_state->GetGpuBufferInfo(cmd_buffer)
-            .emplace_back(output_block, input_block, desc_sets[0], desc_pool, bind_point);
+            .emplace_back(output_block, di_input_block, bda_input_block, desc_sets[0], desc_pool, bind_point);
     } else {
         ReportSetupProblem(VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT, HandleToUint64(device), "Unable to find pipeline state");
-        vmaDestroyBuffer(gpu_validation_state->vmaAllocator, input_block.buffer, input_block.allocation);
+        vmaDestroyBuffer(gpu_validation_state->vmaAllocator, di_input_block.buffer, di_input_block.allocation);
+        vmaDestroyBuffer(gpu_validation_state->vmaAllocator, bda_input_block.buffer, bda_input_block.allocation);
         vmaDestroyBuffer(gpu_validation_state->vmaAllocator, output_block.buffer, output_block.allocation);
         gpu_validation_state->aborted = true;
         return;

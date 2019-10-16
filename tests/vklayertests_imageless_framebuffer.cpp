@@ -529,7 +529,11 @@ TEST_F(VkLayerTest, ImagelessFramebufferCreationTests) {
     // Mismatched layer count, multiview disabled
     framebufferCreateInfo.layers = 2;
     const char* mismatchedLayersNoMultiviewVuid =
+<<<<<<< HEAD   (6e2b02 Fix validation errors with external semaphores)
         multiviewSupported ? "VUID-VkFramebufferCreateInfo-renderPass-03199" : "VUID-VkFramebufferCreateInfo-renderPass-03200";
+=======
+        multiviewSupported ? "VUID-VkFramebufferCreateInfo-renderPass-03199" : "VUID-VkFramebufferCreateInfo-flags-03200";
+>>>>>>> BRANCH (c39c6b bestprac: Fixed pipeline creation state issue)
     m_errorMonitor->SetDesiredFailureMsg(VK_DEBUG_REPORT_ERROR_BIT_EXT, mismatchedLayersNoMultiviewVuid);
     vkCreateFramebuffer(m_device->device(), &framebufferCreateInfo, nullptr, &framebuffer);
     m_errorMonitor->VerifyFound();

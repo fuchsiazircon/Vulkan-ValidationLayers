@@ -6,7 +6,7 @@
       "sub_dir" : "glslang",
       "build_dir" : "glslang/build",
       "install_dir" : "glslang/build/install",
-      "commit" : "333d1c95792692205472c457d7bec915a94c8000",
+      "commit" : "34953810a62c5230cc059cfdf42dc44c5aab2246",
       "prebuild" : [
         "python update_glslang_sources.py"
       ],
@@ -20,7 +20,7 @@
       "sub_dir" : "Vulkan-Headers",
       "build_dir" : "Vulkan-Headers/build",
       "install_dir" : "Vulkan-Headers/build/install",
-      "commit" : "v1.1.114"
+      "commit" : "v1.1.121"
     },
     {
       "name" : "Vulkan-Loader",
@@ -28,7 +28,7 @@
       "sub_dir" : "Vulkan-Loader",
       "build_dir" : "Vulkan-Loader/build",
       "install_dir" : "Vulkan-Loader/build/install",
-      "commit" : "v1.1.114",
+      "commit" : "v1.1.121",
       "deps" : [
         {
           "var_name" : "VULKAN_HEADERS_INSTALL_DIR",
@@ -37,6 +37,10 @@
       ],
       "cmake_options" : [
         "-DBUILD_TESTS=NO"
+      ],
+      "build_platforms" : [
+        "linux",
+        "darwin"
       ]
     },
     {
@@ -45,7 +49,7 @@
       "sub_dir" : "VulkanTools",
       "build_dir" : "VulkanTools/build",
       "install_dir" : "VulkanTools/build/install",
-      "commit" : "bf8f554683401b820f2d8e3ef1a41fe8e0acf4ce",
+      "commit" : "206108f07f531cab5523ff36d7947f39cdd7ad6b",
       "deps" : [
         {
           "var_name" : "VULKAN_HEADERS_INSTALL_DIR",
@@ -83,7 +87,11 @@
       "sub_dir" : "Vulkan-Tools",
       "build_dir" : "Vulkan-Tools/build",
       "install_dir" : "Vulkan-Tools/build/install",
+<<<<<<< HEAD   (6e2b02 Fix validation errors with external semaphores)
       "commit" : "b26f1d802a7162c2b55fbacf7168e65d7e130d35",
+=======
+      "commit" : "e36c760bbde1c56b5b2a934347ff0fb9dce4d793",
+>>>>>>> BRANCH (c39c6b bestprac: Fixed pipeline creation state issue)
       "deps" : [
         {
           "var_name" : "VULKAN_HEADERS_INSTALL_DIR",
