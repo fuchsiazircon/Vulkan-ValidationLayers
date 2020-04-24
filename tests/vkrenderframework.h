@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2015-2019 The Khronos Group Inc.
- * Copyright (c) 2015-2019 Valve Corporation
- * Copyright (c) 2015-2019 LunarG, Inc.
+ * Copyright (c) 2015-2020 The Khronos Group Inc.
+ * Copyright (c) 2015-2020 Valve Corporation
+ * Copyright (c) 2015-2020 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,8 @@
 
 #ifndef VKRENDERFRAMEWORK_H
 #define VKRENDERFRAMEWORK_H
+
+#include "lvt_function_pointers.h"
 
 #ifdef ANDROID
 #include "vktestframeworkandroid.h"
@@ -43,9 +45,24 @@ class VkImageObj;
 #include <vector>
 #include <unordered_set>
 
+// Validation debug report callback prototype
+extern VKAPI_ATTR VkBool32 VKAPI_CALL LvtDebugReportFunc(VkFlags msgFlags, VkDebugReportObjectTypeEXT objType, uint64_t srcObject,
+                                                         size_t location, int32_t msgCode, const char *pLayerPrefix,
+                                                         const char *pMsg, void *pUserData);
+
+// Validation debug utils callback prototype
+extern VKAPI_ATTR VkBool32 VKAPI_CALL LvtDebugUtilsFunc(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
+                                                        VkDebugUtilsMessageTypeFlagsEXT messageTypes,
+                                                        const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData);
+
 using namespace std;
 
 using vk_testing::MakeVkHandles;
+
+typedef struct {
+    PFN_vkDebugReportCallbackEXT LvtDebugReportFunction;
+    PFN_vkDebugUtilsMessengerCallbackEXT LvtDebugUtilsFunction;
+} DebugCallbackFunctions;
 
 template <class Dst, class Src>
 std::vector<Dst *> MakeTestbindingHandles(const std::vector<Src *> &v) {
@@ -95,7 +112,7 @@ class ErrorMonitor {
   public:
     ErrorMonitor();
 
-    ~ErrorMonitor();
+    ~ErrorMonitor() NOEXCEPT;
 
     // Set monitor to pristine state
     void Reset();
@@ -117,6 +134,9 @@ class ErrorMonitor {
     // function and its definition.
     void SetUnexpectedError(const char *const msg);
 
+    // Set an error that should not cause a test failure
+    void SetAllowedFailureMsg(const char *const msg);
+
     VkBool32 CheckForDesiredMsg(const char *const msgString);
     vector<string> GetOtherFailureMsgs() const;
     VkDebugReportFlagsEXT GetMessageFlags() const;
@@ -129,7 +149,7 @@ class ErrorMonitor {
     // Helpers
 
     // ExpectSuccess now takes an optional argument allowing a custom combination of debug flags
-    void ExpectSuccess(VkDebugReportFlagsEXT const message_flag_mask = VK_DEBUG_REPORT_ERROR_BIT_EXT);
+    void ExpectSuccess(VkDebugReportFlagsEXT const message_flag_mask = kErrorBit);
 
     void VerifyFound();
     void VerifyNotFound();
@@ -143,6 +163,7 @@ class ErrorMonitor {
     std::unordered_multiset<std::string> desired_message_strings_;
     std::unordered_multiset<std::string> failure_message_strings_;
     std::vector<std::string> ignore_message_strings_;
+    std::vector<std::string> allowed_message_strings_;
     vector<string> other_messages_;
     test_platform_thread_mutex mutex_;
     bool *bailout_;
@@ -178,7 +199,12 @@ class VkRenderFramework : public VkTestFramework {
     void InitRenderTarget(VkImageView *dsBinding);
     void InitRenderTarget(uint32_t targets, VkImageView *dsBinding);
     void DestroyRenderTarget();
-    void InitFramework(PFN_vkDebugReportCallbackEXT = NULL, void *userData = NULL, void *instance_pnext = NULL);
+
+    void InitFrameworkDebugReport(PFN_vkDebugReportCallbackEXT = NULL, void *userData = NULL, void *instance_pnext = NULL);
+
+    void InitFrameworkDebugUtils(PFN_vkDebugUtilsMessengerCallbackEXT = NULL, void *userData = NULL, void *instance_pnext = NULL);
+
+    void InitFramework(void *userData = NULL, void *instance_pnext = NULL);
 
     void ShutdownFramework();
     void GetPhysicalDeviceFeatures(VkPhysicalDeviceFeatures *features);
@@ -238,11 +264,16 @@ class VkRenderFramework : public VkTestFramework {
     float m_depth_clear_color;
     uint32_t m_stencil_clear_color;
     VkDepthStencilObj *m_depthStencil;
+
+    // Debug Report Data
     PFN_vkCreateDebugReportCallbackEXT m_CreateDebugReportCallback;
     PFN_vkDestroyDebugReportCallbackEXT m_DestroyDebugReportCallback;
-    PFN_vkDebugReportMessageEXT m_DebugReportMessage;
     VkDebugReportCallbackEXT m_globalMsgCallback;
-    VkDebugReportCallbackEXT m_devMsgCallback;
+
+    // Debug Utils Data
+    PFN_vkCreateDebugUtilsMessengerEXT m_CreateDebugUtilsCallback;
+    PFN_vkDestroyDebugUtilsMessengerEXT m_DestroyDebugUtilsCallback;
+    VkDebugUtilsMessengerEXT m_global_message_callback;
 
     std::vector<const char *> m_instance_layer_names;
     std::vector<const char *> m_instance_extension_names;
@@ -252,7 +283,6 @@ class VkRenderFramework : public VkTestFramework {
 class VkDescriptorSetObj;
 class VkConstantBufferObj;
 class VkPipelineObj;
-class VkDescriptorSetObj;
 typedef vk_testing::Fence VkFenceObj;
 typedef vk_testing::Buffer VkBufferObj;
 typedef vk_testing::AccelerationStructure VkAccelerationStructureObj;
@@ -319,7 +349,7 @@ class VkConstantBufferObj : public VkBufferObj {
 class VkRenderpassObj {
   public:
     VkRenderpassObj(VkDeviceObj *device);
-    ~VkRenderpassObj();
+    ~VkRenderpassObj() NOEXCEPT;
     VkRenderPass handle() { return m_renderpass; }
 
   protected:
@@ -444,8 +474,8 @@ class VkDescriptorSetLayoutObj : public vk_testing::DescriptorSetLayout {
                              VkDescriptorSetLayoutCreateFlags flags = 0, void *pNext = NULL);
 
     // Move constructor and move assignment operator for Visual Studio 2013
-    VkDescriptorSetLayoutObj(VkDescriptorSetLayoutObj &&src) : DescriptorSetLayout(std::move(src)){};
-    VkDescriptorSetLayoutObj &operator=(VkDescriptorSetLayoutObj &&src) {
+    VkDescriptorSetLayoutObj(VkDescriptorSetLayoutObj &&src) NOEXCEPT : DescriptorSetLayout(std::move(src)){};
+    VkDescriptorSetLayoutObj &operator=(VkDescriptorSetLayoutObj &&src) NOEXCEPT {
         DescriptorSetLayout::operator=(std::move(src));
         return *this;
     }
@@ -454,7 +484,7 @@ class VkDescriptorSetLayoutObj : public vk_testing::DescriptorSetLayout {
 class VkDescriptorSetObj : public vk_testing::DescriptorPool {
   public:
     VkDescriptorSetObj(VkDeviceObj *device);
-    ~VkDescriptorSetObj();
+    ~VkDescriptorSetObj() NOEXCEPT;
 
     int AppendDummy();
     int AppendBuffer(VkDescriptorType type, VkConstantBufferObj &constantBuffer);
@@ -481,7 +511,8 @@ class VkDescriptorSetObj : public vk_testing::DescriptorPool {
 class VkShaderObj : public vk_testing::ShaderModule {
   public:
     VkShaderObj(VkDeviceObj *device, const char *shaderText, VkShaderStageFlagBits stage, VkRenderFramework *framework,
-                char const *name = "main", bool debug = false, VkSpecializationInfo *specInfo = nullptr);
+                char const *name = "main", bool debug = false, VkSpecializationInfo *specInfo = nullptr,
+                uint32_t spirv_minor_version = 0);
     VkShaderObj(VkDeviceObj *device, const std::string spv_source, VkShaderStageFlagBits stage, VkRenderFramework *framework,
                 char const *name = "main", VkSpecializationInfo *specInfo = nullptr);
     VkPipelineShaderStageCreateInfo const &GetStageCreateInfo() const;
@@ -498,8 +529,8 @@ class VkPipelineLayoutObj : public vk_testing::PipelineLayout {
                         const std::vector<VkPushConstantRange> &push_constant_ranges = {});
 
     // Move constructor and move assignment operator for Visual Studio 2013
-    VkPipelineLayoutObj(VkPipelineLayoutObj &&src) : PipelineLayout(std::move(src)) {}
-    VkPipelineLayoutObj &operator=(VkPipelineLayoutObj &&src) {
+    VkPipelineLayoutObj(VkPipelineLayoutObj &&src) NOEXCEPT : PipelineLayout(std::move(src)) {}
+    VkPipelineLayoutObj &operator=(VkPipelineLayoutObj &&src) NOEXCEPT {
         PipelineLayout::operator=(std::move(src));
         return *this;
     }

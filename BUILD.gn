@@ -1,5 +1,5 @@
-# Copyright (C) 2018-2019 The ANGLE Project Authors.
-# Copyright (C) 2019 LunarG, Inc.
+# Copyright (C) 2018-2020 The ANGLE Project Authors.
+# Copyright (C) 2019-2020 LunarG, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -63,6 +63,7 @@ config("vulkan_internal_config") {
   defines = [
     "VULKAN_NON_CMAKE_BUILD",
     "API_NAME=\"Vulkan\"",
+    "VK_ENABLE_BETA_EXTENSIONS",
   ]
   if (is_clang || !is_win) {
     cflags = [ "-Wno-unused-function" ]
@@ -91,18 +92,27 @@ core_validation_sources = [
   # "layers/generated/vk_safe_struct.cpp",
   "layers/buffer_validation.cpp",
   "layers/buffer_validation.h",
+  "layers/state_tracker.cpp",
+  "layers/state_tracker.h",
   "layers/core_validation.cpp",
   "layers/core_validation.h",
   "layers/convert_to_renderpass2.cpp",
   "layers/descriptor_sets.cpp",
   "layers/descriptor_sets.h",
   "layers/drawdispatch.cpp",
+  "layers/gpu_utils.cpp",
+  "layers/gpu_utils.h",
   "layers/gpu_validation.cpp",
   "layers/gpu_validation.h",
   "layers/shader_validation.cpp",
   "layers/shader_validation.h",
   "layers/xxhash.c",
   "layers/xxhash.h",
+  "layers/image_layout_map.cpp",
+  "layers/image_layout_map.h",
+  "layers/range_vector.h",
+  "layers/subresource_adapter.cpp",
+  "layers/subresource_adapter.h",
 ]
 
 object_lifetimes_sources = [
@@ -124,8 +134,24 @@ thread_safety_sources = [
 
 unique_objects_sources = []
 
+best_practices_sources = [
+  "layers/best_practices_utils.cpp",
+  "layers/best_practices_validation.h",
+  "layers/best_practices_error_enums.h",
+]
+
+debug_printf_sources = [
+  "layers/debug_printf.cpp",
+  "layers/debug_printf.h"
+]
+
+command_counter_sources = [
+  "layers/generated/command_counter_helper.cpp",
+  "layers/generated/command_counter_helper.h",
+  "layers/command_counter.h",
+]
+
 chassis_sources = [
-  "layers/core_validation.h",
   "layers/generated/vk_safe_struct.h",
   "layers/generated/thread_safety.h",
   "layers/generated/chassis.cpp",
@@ -136,68 +162,25 @@ chassis_sources = [
   "$vulkan_headers_dir/include/vulkan/vulkan.h",
 ]
 
-layers = [
-  [
-    "core_validation",
-    core_validation_sources + chassis_sources + thread_safety_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [ "BUILD_CORE_VALIDATION" ],
-  ],
-  [
-    "object_lifetimes",
-    object_lifetimes_sources + chassis_sources + thread_safety_sources +
-        core_validation_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [ "BUILD_OBJECT_TRACKER" ],
-  ],
-  [
-    "stateless_validation",
-    stateless_validation_sources + chassis_sources + core_validation_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [ "BUILD_PARAMETER_VALIDATION" ],
-  ],
-  [
-    "thread_safety",
-    thread_safety_sources + chassis_sources + core_validation_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [ "BUILD_THREAD_SAFETY" ],
-  ],
-  [
-    "unique_objects",
-    unique_objects_sources + chassis_sources + core_validation_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [ "LAYER_CHASSIS_CAN_WRAP_HANDLES" ],
-  ],
-  [
-    "khronos_validation",
-    core_validation_sources + object_lifetimes_sources +
-        stateless_validation_sources + thread_safety_sources +
-        unique_objects_sources + chassis_sources,
-    [ ":vulkan_core_validation_glslang" ],
-    [
-      "BUILD_KHRONOS_VALIDATION",
-      "BUILD_CORE_VALIDATION",
-      "BUILD_OBJECT_TRACKER",
-      "BUILD_THREAD_SAFETY",
-      "BUILD_PARAMETER_VALIDATION",
-      "LAYER_CHASSIS_CAN_WRAP_HANDLES",
-    ],
-  ],
-]
+layers = [ [
+      "khronos_validation",
+      core_validation_sources + object_lifetimes_sources +
+          stateless_validation_sources + thread_safety_sources +
+          unique_objects_sources + best_practices_sources +
+          debug_printf_sources + command_counter_sources + chassis_sources,
+      [ ":vulkan_core_validation_glslang" ],
+      [],
+    ] ]
 
 if (!is_android) {
   action("vulkan_gen_json_files") {
     script = "build-gn/generate_vulkan_layers_json.py"
-    public_deps = [
+
+    # Make sure that the cleanup of old layer JSON files happens before the new ones are generated.
+    deps = [
       ":vulkan_clean_old_validation_layer_objects",
     ]
     json_names = [
-      "VkLayer_core_validation.json",
-      "VkLayer_object_lifetimes.json",
-      "VkLayer_stateless_validation.json",
-      "VkLayer_standard_validation.json",
-      "VkLayer_thread_safety.json",
-      "VkLayer_unique_objects.json",
       "VkLayer_khronos_validation.json",
     ]
     sources = [
@@ -237,8 +220,6 @@ source_set("vulkan_layer_utils") {
     "layers/vk_layer_extension_utils.h",
     "layers/vk_layer_utils.cpp",
     "layers/vk_layer_utils.h",
-    "layers/vk_layer_utils_minimal.cpp",
-    "layers/vk_layer_utils_minimal.h",
   ]
   public_configs = [
     "$vulkan_headers_dir:vulkan_headers_config",
@@ -286,19 +267,16 @@ if (is_fuchsia) {
 
 foreach(layer_info, layers) {
   name = layer_info[0]
-  target(library_type, "VkLayer_$name") {
-    ldflags = []
-    if (is_fuchsia) {
-      configs -= [ "//build/config/fuchsia:thread_safety_annotations" ]
-      ldflags += [ "-static-libstdc++" ]
-    } else {
-      configs -= [ "//build/config/compiler:chromium_code" ]
-      configs += [ "//build/config/compiler:no_chromium_code" ]
-    }
+  shared_library("VkLayer_$name") {
+    defines = []
+    configs -= [ "//build/config/compiler:chromium_code" ]
+    configs += [ "//build/config/compiler:no_chromium_code" ]
     configs -= vulkan_undefine_configs
     configs += [ ":generated_layers_config" ]
     public_configs = [ ":vulkan_layer_config" ]
     deps = [
+      # Make sure the cleanup of old layers happen before the new ones are compiled.
+      ":vulkan_clean_old_validation_layer_objects",
       ":vulkan_layer_utils",
     ]
     if (layer_info[2] != "") {
@@ -306,10 +284,14 @@ foreach(layer_info, layers) {
     }
     sources = layer_info[1]
     if (is_win) {
+      defines += [ "NOMINMAX" ]
       sources += [ "layers/VkLayer_$name.def" ]
     }
     if (is_linux || is_android || is_fuchsia) {
       ldflags += [ "-Wl,-Bsymbolic,--exclude-libs,ALL" ]
+    }
+    if (use_x11) {
+      defines += [ "VK_USE_PLATFORM_XLIB_KHR" ]
     }
     if (is_android) {
       libs = [
@@ -318,7 +300,7 @@ foreach(layer_info, layers) {
       ]
       configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
     }
-    defines = layer_info[3]
+    defines += layer_info[3]
   }
 }
 
