@@ -56,53 +56,14 @@ vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
 vulkan_validation_layers = {
   loadable_modules = [
     {
-      name = "VkLayer_core_validation.so"
-    },
-    {
-      name = "VkLayer_object_lifetimes.so"
-    },
-    {
-      name = "VkLayer_thread_safety.so"
-    },
-    {
-      name = "VkLayer_stateless_validation.so"
-    },
-    {
-      name = "VkLayer_unique_objects.so"
-    },
-    {
       name = "VkLayer_khronos_validation.so"
     },
   ]
 
   resources = [
     {
-      path = rebase_path("$vulkan_data_dir/VkLayer_core_validation.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_core_validation.json"
-    },
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_object_lifetimes.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_object_lifetimes.json"
-    },
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_thread_safety.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_thread_safety.json"
-    },
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_stateless_validation.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_stateless_validation.json"
-    },
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_unique_objects.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_unique_objects.json"
-    },
-    {
       path = rebase_path("$vulkan_data_dir/VkLayer_khronos_validation.json")
       dest = "vulkan/explicit_layer.d/VkLayer_khronos_validation.json"
-    },
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_standard_validation.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_standard_validation.json"
     },
   ]
 
