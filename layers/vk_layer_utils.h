@@ -173,6 +173,14 @@ static inline int u_ffs(int val) {
 #include <shared_mutex>
 #endif
 
+#ifndef NO_THREAD_SAFETY_ANALYSIS
+#if defined(__clang__)
+#define NO_THREAD_SAFETY_ANALYSIS __attribute__((no_thread_safety_analysis))
+#else
+#define NO_THREAD_SAFETY_ANALYSIS
+#endif
+#endif
+
 class ReadWriteLock {
   private:
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER >= 190023918 && NTDDI_VERSION > NTDDI_WIN10_RS2
@@ -182,9 +190,9 @@ class ReadWriteLock {
 #endif
 
   public:
-    void lock() { m_lock.lock(); }
+    void lock() NO_THREAD_SAFETY_ANALYSIS { m_lock.lock(); }
+    void unlock() NO_THREAD_SAFETY_ANALYSIS { m_lock.unlock(); }
     bool try_lock() { return m_lock.try_lock(); }
-    void unlock() { m_lock.unlock(); }
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER >= 190023918 && NTDDI_VERSION > NTDDI_WIN10_RS2
     void lock_shared() { m_lock.lock_shared(); }
     bool try_lock_shared() { return m_lock.try_lock_shared(); }
