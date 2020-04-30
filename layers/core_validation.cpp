@@ -9632,43 +9632,9 @@ bool CoreChecks::PreCallValidateImportSemaphoreFdKHR(VkDevice device,
     return ValidateImportSemaphore(pImportSemaphoreFdInfo->semaphore, "vkImportSemaphoreFdKHR");
 }
 
-#error "PreCallValidateImportSemaphoreZirconHandleFUCHSIA ??"
-#if 0  // TODO(rosasco)
-<<<<<<< HEAD
-void ValidationStateTracker::PostCallRecordImportSemaphoreFdKHR(VkDevice device,
-                                                                const VkImportSemaphoreFdInfoKHR *pImportSemaphoreFdInfo,
-                                                                VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordImportSemaphoreState(pImportSemaphoreFdInfo->semaphore, pImportSemaphoreFdInfo->handleType,
-                               pImportSemaphoreFdInfo->flags);
-}
-
-void ValidationStateTracker::RecordGetExternalSemaphoreState(VkSemaphore semaphore,
-                                                             VkExternalSemaphoreHandleTypeFlagBitsKHR handle_type) {
-    SEMAPHORE_STATE *semaphore_state = GetSemaphoreState(semaphore);
-    if (semaphore_state && handle_type != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT_KHR) {
-        // Cannot track semaphore state once it is exported, except for Sync FD handle types which have copy transference
-        semaphore_state->scope = kSyncScopeExternalPermanent;
-    }
-}
-
-#ifdef VK_USE_PLATFORM_WIN32_KHR
-void ValidationStateTracker::PostCallRecordGetSemaphoreWin32HandleKHR(VkDevice device,
-                                                                      const VkSemaphoreGetWin32HandleInfoKHR *pGetWin32HandleInfo,
-                                                                      HANDLE *pHandle, VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordGetExternalSemaphoreState(pGetWin32HandleInfo->semaphore, pGetWin32HandleInfo->handleType);
-}
-#endif
-
-void ValidationStateTracker::PostCallRecordGetSemaphoreFdKHR(VkDevice device, const VkSemaphoreGetFdInfoKHR *pGetFdInfo, int *pFd,
-                                                             VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordGetExternalSemaphoreState(pGetFdInfo->semaphore, pGetFdInfo->handleType);
-}
 #ifdef VK_USE_PLATFORM_FUCHSIA
 bool CoreChecks::PreCallValidateImportSemaphoreZirconHandleFUCHSIA(
-    VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA *pImportSemaphoreZirconHandleInfo) {
+    VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA *pImportSemaphoreZirconHandleInfo) const {
     return ValidateImportSemaphore(pImportSemaphoreZirconHandleInfo->semaphore, "vkImportSemaphoreZirconHandleFUCHSIA");
 }
 
@@ -9687,9 +9653,9 @@ void CoreChecks::PostCallRecordGetSemaphoreZirconHandleFUCHSIA(VkDevice device,
 }
 #endif
 
-=======
->>>>>>> upstream/sdk-1.2.135
-#endif
+// =======
+// >>>>>>> upstream/sdk-1.2.135
+// #endif
 
 bool CoreChecks::ValidateImportFence(VkFence fence, const char *caller_name) const {
     const FENCE_STATE *fence_node = GetFenceState(fence);
@@ -10338,55 +10304,6 @@ bool CoreChecks::PreCallValidateDestroySurfaceKHR(VkInstance instance, VkSurface
     return skip;
 }
 
-#error "PostCallRecordCreateImagePipeSurfaceFUCHSIA"
-#if 0  // TODO(rosasco)
-<<<<<<< HEAD
-void ValidationStateTracker::PreCallRecordDestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface,
-                                                            const VkAllocationCallbacks *pAllocator) {
-    surface_map.erase(surface);
-}
-
-void ValidationStateTracker::RecordVulkanSurface(VkSurfaceKHR *pSurface) {
-    surface_map[*pSurface] = std::unique_ptr<SURFACE_STATE>(new SURFACE_STATE{*pSurface});
-}
-
-void ValidationStateTracker::PostCallRecordCreateDisplayPlaneSurfaceKHR(VkInstance instance,
-                                                                        const VkDisplaySurfaceCreateInfoKHR *pCreateInfo,
-                                                                        const VkAllocationCallbacks *pAllocator,
-                                                                        VkSurfaceKHR *pSurface, VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordVulkanSurface(pSurface);
-}
-
-#ifdef VK_USE_PLATFORM_ANDROID_KHR
-void ValidationStateTracker::PostCallRecordCreateAndroidSurfaceKHR(VkInstance instance,
-                                                                   const VkAndroidSurfaceCreateInfoKHR *pCreateInfo,
-                                                                   const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface,
-                                                                   VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordVulkanSurface(pSurface);
-}
-#endif  // VK_USE_PLATFORM_ANDROID_KHR
-
-#ifdef VK_USE_PLATFORM_IOS_MVK
-void ValidationStateTracker::PostCallRecordCreateIOSSurfaceMVK(VkInstance instance, const VkIOSSurfaceCreateInfoMVK *pCreateInfo,
-                                                               const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface,
-                                                               VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordVulkanSurface(pSurface);
-}
-#endif  // VK_USE_PLATFORM_IOS_MVK
-
-#ifdef VK_USE_PLATFORM_MACOS_MVK
-void ValidationStateTracker::PostCallRecordCreateMacOSSurfaceMVK(VkInstance instance,
-                                                                 const VkMacOSSurfaceCreateInfoMVK *pCreateInfo,
-                                                                 const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface,
-                                                                 VkResult result) {
-    if (VK_SUCCESS != result) return;
-    RecordVulkanSurface(pSurface);
-}
-#endif  // VK_USE_PLATFORM_MACOS_MVK
-
 #ifdef VK_USE_PLATFORM_FUCHSIA
 void CoreChecks::PostCallRecordCreateImagePipeSurfaceFUCHSIA(VkInstance instance, const VkImagePipeSurfaceCreateInfoFUCHSIA* pCreateInfo,
                                                              const VkAllocationCallbacks* pAllocator, VkSurfaceKHR* pSurface,
@@ -10396,10 +10313,6 @@ void CoreChecks::PostCallRecordCreateImagePipeSurfaceFUCHSIA(VkInstance instance
     RecordVulkanSurface(pSurface);
 }
 #endif  // VK_USE_PLATFORM_FUCHSIA
-
-=======
->>>>>>> upstream/sdk-1.2.135
-#endif
 
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
 bool CoreChecks::PreCallValidateGetPhysicalDeviceWaylandPresentationSupportKHR(VkPhysicalDevice physicalDevice,
