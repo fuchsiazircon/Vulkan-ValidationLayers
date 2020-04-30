@@ -182,9 +182,14 @@ class ReadWriteLock {
 #endif
 
   public:
+#if defined(__Fuchsia__) && defined(__clang__)
+    void lock() __attribute__((no_thread_safety_analysis)) { m_lock.lock(); }
+    void unlock() __attribute__((no_thread_safety_analysis)) { m_lock.unlock(); }
+#else
     void lock() { m_lock.lock(); }
-    bool try_lock() { return m_lock.try_lock(); }
     void unlock() { m_lock.unlock(); }
+#endif
+    bool try_lock() { return m_lock.try_lock(); }
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER >= 190023918 && NTDDI_VERSION > NTDDI_WIN10_RS2
     void lock_shared() { m_lock.lock_shared(); }
     bool try_lock_shared() { return m_lock.try_lock_shared(); }

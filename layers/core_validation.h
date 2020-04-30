@@ -992,7 +992,7 @@ class CoreChecks : public ValidationStateTracker {
                                                     VkResult result);
 #ifdef VK_USE_PLATFORM_FUCHSIA
     bool PreCallValidateImportSemaphoreZirconHandleFUCHSIA(
-        VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA* pImportSemaphoreZirconHandleInfo);
+        VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA* pImportSemaphoreZirconHandleInfo) const;
 
     void PostCallRecordImportSemaphoreZirconHandleFUCHSIA(
         VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA* pImportSemaphoreZirconHandleInfo, VkResult result);
