@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "dcb59c23_dcf64650",
+        "filename": "layers/core_validation.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 10334,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2020-05-06T18:27:07Z",
+      "side": 0,
+      "message": "why removing this?",
+      "revId": "1ff5f7650e0b78406e9bca4d250d0a0e9887b37f",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    }
+  ]
+}
