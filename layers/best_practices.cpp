@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (97fc42 [Fuchsia] Update build deps to internal targets.)
 /* Copyright (c) 2015-2019 The Khronos Group Inc.
  * Copyright (c) 2015-2019 Valve Corporation
  * Copyright (c) 2015-2019 LunarG, Inc.
@@ -774,3 +775,5 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
 
     return skip;
 }
+=======
+>>>>>>> BRANCH (fe428f docs: Suggest disabling validation with debug printf)

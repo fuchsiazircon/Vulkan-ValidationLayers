@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2019 The Khronos Group Inc.
- * Copyright (c) 2015-2019 Valve Corporation
- * Copyright (c) 2015-2019 LunarG, Inc.
- * Copyright (C) 2015-2019 Google Inc.
+/* Copyright (c) 2015-2020 The Khronos Group Inc.
+ * Copyright (c) 2015-2020 Valve Corporation
+ * Copyright (c) 2015-2020 LunarG, Inc.
+ * Copyright (C) 2015-2020 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@
 #include <SPIRV/spirv.hpp>
 #include <generated/spirv_tools_commit_id.h>
 #include "spirv-tools/optimizer.hpp"
+#include "core_validation_types.h"
 
 // A forward iterator over spirv instructions. Provides easy access to len, opcode, and content words
 // without the caller needing to care too much about the physical SPIRV module layout.
@@ -77,6 +78,13 @@ struct spirv_inst_iter {
     spirv_inst_iter const &operator*() const { return *this; }
 };
 
+struct shader_stage_attributes {
+    char const *const name;
+    bool arrayed_input;
+    bool arrayed_output;
+    VkShaderStageFlags stage;
+};
+
 struct decoration_set {
     enum {
         location_bit = 1 << 0,
@@ -112,7 +120,7 @@ struct decoration_set {
     void add(uint32_t decoration, uint32_t value);
 };
 
-struct SHADER_MODULE_STATE {
+struct SHADER_MODULE_STATE : public BASE_NODE {
     // The spirv image itself
     std::vector<uint32_t> words;
     // A mapping of <id> to the first word of its def. this is useful because walking type
@@ -125,6 +133,7 @@ struct SHADER_MODULE_STATE {
     };
     std::unordered_multimap<std::string, EntryPoint> entry_points;
     bool has_valid_spirv;
+    bool has_specialization_constants{false};
     VkShaderModule vk_shader_module;
     uint32_t gpu_validation_shader_id;
 
@@ -135,7 +144,7 @@ struct SHADER_MODULE_STATE {
         bool has_group_decoration = false;
         bool done = false;
 
-        // Walk through the first part of the SPIR-V module, looking for group decoration instructions.
+        // Walk through the first part of the SPIR-V module, looking for group decoration and specialization constant instructions.
         // Skip the header (5 words).
         auto itr = spirv_inst_iter(src.begin(), src.begin() + 5);
         auto itrend = spirv_inst_iter(src.begin(), src.end());
@@ -146,7 +155,13 @@ struct SHADER_MODULE_STATE {
                 case spv::OpGroupDecorate:
                 case spv::OpGroupMemberDecorate:
                     has_group_decoration = true;
-                    done = true;
+                    break;
+                case spv::OpSpecConstantTrue:
+                case spv::OpSpecConstantFalse:
+                case spv::OpSpecConstant:
+                case spv::OpSpecConstantComposite:
+                case spv::OpSpecConstantOp:
+                    has_specialization_constants = true;
                     break;
                 case spv::OpFunction:
                     // An OpFunction indicates there are no more decorations
@@ -175,11 +190,8 @@ struct SHADER_MODULE_STATE {
 
     SHADER_MODULE_STATE(VkShaderModuleCreateInfo const *pCreateInfo, VkShaderModule shaderModule, spv_target_env env,
                         uint32_t unique_shader_id)
-        : words(PreprocessShaderBinary((uint32_t *)pCreateInfo->pCode, pCreateInfo->codeSize, env)),
-          def_index(),
-          has_valid_spirv(true),
-          vk_shader_module(shaderModule),
-          gpu_validation_shader_id(unique_shader_id) {
+        : words(), def_index(), has_valid_spirv(true), vk_shader_module(shaderModule), gpu_validation_shader_id(unique_shader_id) {
+        words = PreprocessShaderBinary((uint32_t *)pCreateInfo->pCode, pCreateInfo->codeSize, env);
         BuildDefIndex();
     }
 
@@ -298,5 +310,23 @@ class ValidationCache {
         }
     }
 };
+
+spirv_inst_iter FindEntrypoint(SHADER_MODULE_STATE const *src, char const *name, VkShaderStageFlagBits stageBits);
+
+// For some analyses, we need to know about all ids referenced by the static call tree of a particular entrypoint. This is
+// important for identifying the set of shader resources actually used by an entrypoint, for example.
+// Note: we only explore parts of the image which might actually contain ids we care about for the above analyses.
+//  - NOT the shader input/output interfaces.
+//
+// TODO: The set of interesting opcodes here was determined by eyeballing the SPIRV spec. It might be worth
+// converting parts of this to be generated from the machine-readable spec instead.
+std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint);
+
+void ProcessExecutionModes(SHADER_MODULE_STATE const *src, const spirv_inst_iter &entrypoint, PIPELINE_STATE *pipeline);
+
+std::vector<std::pair<descriptor_slot_t, interface_var>> CollectInterfaceByDescriptorSlot(
+    SHADER_MODULE_STATE const *src, std::unordered_set<uint32_t> const &accessible_ids, bool *has_writable_descriptor);
+
+uint32_t DescriptorTypeToReqs(SHADER_MODULE_STATE const *module, uint32_t type_id);
 
 #endif  // VULKAN_SHADER_VALIDATION_H

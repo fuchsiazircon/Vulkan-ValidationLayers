@@ -1,8 +1,8 @@
 /*
- * Copyright (c) 2015-2019 The Khronos Group Inc.
- * Copyright (c) 2015-2019 Valve Corporation
- * Copyright (c) 2015-2019 LunarG, Inc.
- * Copyright (c) 2015-2019 Google, Inc.
+ * Copyright (c) 2015-2020 The Khronos Group Inc.
+ * Copyright (c) 2015-2020 Valve Corporation
+ * Copyright (c) 2015-2020 LunarG, Inc.
+ * Copyright (c) 2015-2020 Google, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,7 +30,6 @@
 #ifdef ANDROID
 #include "vulkan_wrapper.h"
 #else
-#define NOMINMAX
 #include <vulkan/vulkan.h>
 #endif
 
@@ -166,6 +165,8 @@ size_t size(ElementT (&)[array_size]) {
 }
 
 // Format search helper
+VkFormat FindSupportedDepthOnlyFormat(VkPhysicalDevice phy);
+VkFormat FindSupportedStencilOnlyFormat(VkPhysicalDevice phy);
 VkFormat FindSupportedDepthStencilFormat(VkPhysicalDevice phy);
 
 // Returns true if *any* requested features are available.
@@ -180,10 +181,6 @@ bool ImageFormatAndFeaturesSupported(VkPhysicalDevice phy, VkFormat format, VkIm
 // Returns true if format and *all* requested features are available.
 bool ImageFormatAndFeaturesSupported(const VkInstance inst, const VkPhysicalDevice phy, const VkImageCreateInfo info,
                                      const VkFormatFeatureFlags features);
-
-// Validation report callback prototype
-VKAPI_ATTR VkBool32 VKAPI_CALL myDbgFunc(VkFlags msgFlags, VkDebugReportObjectTypeEXT objType, uint64_t srcObject, size_t location,
-                                         int32_t msgCode, const char *pLayerPrefix, const char *pMsg, void *pUserData);
 
 // Simple sane SamplerCreateInfo boilerplate
 VkSamplerCreateInfo SafeSaneSamplerCreateInfo();
@@ -225,6 +222,7 @@ T NearestSmaller(const T from) {
 
 class VkLayerTest : public VkRenderFramework {
   public:
+    const char *kValidationLayerName = "VK_LAYER_KHRONOS_validation";
     void VKTriangleTest(BsoFailSelect failCase);
 
     void GenericDrawPreparation(VkCommandBufferObj *commandBuffer, VkPipelineObj &pipelineobj, VkDescriptorSetObj &descriptorSet,
@@ -254,6 +252,15 @@ class VkPositiveLayerTest : public VkLayerTest {
   public:
   protected:
 };
+
+class VkBestPracticesLayerTest : public VkLayerTest {
+  public:
+    void InitBestPracticesFramework();
+
+  protected:
+};
+
+class VkArmBestPracticesLayerTest : public VkBestPracticesLayerTest {};
 
 class VkWsiEnabledLayerTest : public VkLayerTest {
   public:
@@ -332,11 +339,11 @@ struct OneOffDescriptorSet {
                         void *layout_pnext = NULL, VkDescriptorPoolCreateFlags poolFlags = 0, void *allocate_pnext = NULL);
     ~OneOffDescriptorSet();
     bool Initialized();
-    void WriteDescriptorBufferInfo(int blinding, VkBuffer buffer, VkDeviceSize size,
+    void WriteDescriptorBufferInfo(int binding, VkBuffer buffer, VkDeviceSize size,
                                    VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-    void WriteDescriptorBufferView(int blinding, VkBufferView &buffer_view,
+    void WriteDescriptorBufferView(int binding, VkBufferView &buffer_view,
                                    VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
-    void WriteDescriptorImageInfo(int blinding, VkImageView image_view, VkSampler sampler,
+    void WriteDescriptorImageInfo(int binding, VkImageView image_view, VkSampler sampler,
                                   VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     void UpdateDescriptorSets();
 };
@@ -528,7 +535,7 @@ struct CreateNVRayTracingPipelineHelper {
     // flags, error can be any args accepted by "SetDesiredFailure".
     template <typename Test, typename OverrideFunc, typename Error>
     static void OneshotTest(Test &test, const OverrideFunc &info_override, const std::vector<Error> &errors,
-                            const VkFlags flags = VK_DEBUG_REPORT_ERROR_BIT_EXT) {
+                            const VkFlags flags = kErrorBit) {
         CreateNVRayTracingPipelineHelper helper(test);
         helper.InitInfo();
         info_override(helper);
@@ -540,14 +547,12 @@ struct CreateNVRayTracingPipelineHelper {
     }
 
     template <typename Test, typename OverrideFunc, typename Error>
-    static void OneshotTest(Test &test, const OverrideFunc &info_override, Error error,
-                            const VkFlags flags = VK_DEBUG_REPORT_ERROR_BIT_EXT) {
+    static void OneshotTest(Test &test, const OverrideFunc &info_override, Error error, const VkFlags flags = kErrorBit) {
         OneshotTest(test, info_override, std::vector<Error>(1, error), flags);
     }
 
     template <typename Test, typename OverrideFunc>
-    static void OneshotPositiveTest(Test &test, const OverrideFunc &info_override,
-                                    const VkDebugReportFlagsEXT message_flag_mask = VK_DEBUG_REPORT_ERROR_BIT_EXT) {
+    static void OneshotPositiveTest(Test &test, const OverrideFunc &info_override, const VkFlags message_flag_mask = kErrorBit) {
         CreateNVRayTracingPipelineHelper helper(test);
         helper.InitInfo();
         info_override(helper);
@@ -599,6 +604,9 @@ VkPhysicalDevicePushDescriptorPropertiesKHR GetPushDescriptorProperties(VkInstan
 
 // Subgroup properties helper
 VkPhysicalDeviceSubgroupProperties GetSubgroupProperties(VkInstance instance, VkPhysicalDevice gpu);
+
+// Descriptor Indexing properties helper
+VkPhysicalDeviceDescriptorIndexingProperties GetDescriptorIndexingProperties(VkInstance instance, VkPhysicalDevice gpu);
 
 class BarrierQueueFamilyTestHelper {
   public:
@@ -661,10 +669,14 @@ struct thread_data_struct {
     VkCommandBuffer commandBuffer;
     VkDevice device;
     VkEvent event;
-    bool bailout;
+    VkDescriptorSet descriptorSet;
+    VkBuffer buffer;
+    uint32_t binding;
+    bool *bailout;
 };
 
 extern "C" void *AddToCommandBuffer(void *arg);
+extern "C" void *UpdateDescriptor(void *arg);
 #endif  // GTEST_IS_THREADSAFE
 
 extern "C" void *ReleaseNullFence(void *arg);
