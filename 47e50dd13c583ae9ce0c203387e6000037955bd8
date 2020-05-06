@@ -25,6 +25,30 @@
     },
     {
       "key": {
+        "uuid": "c8ed41ac_8eb9e21f",
+        "filename": "BUILD.gn",
+        "patchSetId": 2
+      },
+      "lineNbr": 225,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-06T19:19:29Z",
+      "side": 1,
+      "message": "Done",
+      "parentUuid": "adcaea7a_dcb801fe",
+      "range": {
+        "startLine": 225,
+        "startChar": 54,
+        "endLine": 225,
+        "endChar": 87
+      },
+      "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
+    },
+    {
+      "key": {
         "uuid": "5aeed53d_659e5e06",
         "filename": "BUILD.gn",
         "patchSetId": 2
@@ -48,6 +72,30 @@
     },
     {
       "key": {
+        "uuid": "ad735bed_1b36fe3a",
+        "filename": "BUILD.gn",
+        "patchSetId": 2
+      },
+      "lineNbr": 302,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-06T19:19:29Z",
+      "side": 1,
+      "message": "Done",
+      "parentUuid": "5aeed53d_659e5e06",
+      "range": {
+        "startLine": 302,
+        "startChar": 8,
+        "endLine": 302,
+        "endChar": 23
+      },
+      "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
+    },
+    {
+      "key": {
         "uuid": "34ea5ae5_c88dc927",
         "filename": "layers/vk_layer_utils.h",
         "patchSetId": 2
@@ -59,6 +107,24 @@
       "writtenOn": "2020-05-06T18:27:07Z",
       "side": 1,
       "message": "comment here, why we need this?",
+      "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "4a72c761_99884010",
+        "filename": "layers/vk_layer_utils.h",
+        "patchSetId": 2
+      },
+      "lineNbr": 185,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-06T19:19:29Z",
+      "side": 1,
+      "message": "Not sure what else there is to say.  Fuchsia uses clang + thread safety analysis and a method like, e.g., lock() {} is going to fail that analysis because it fails to unlock.  IMO this ReadWriteLock class shouldn\u0027t exist but ...",
+      "parentUuid": "34ea5ae5_c88dc927",
       "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true

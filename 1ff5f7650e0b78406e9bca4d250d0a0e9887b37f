@@ -16,6 +16,24 @@
       "revId": "1ff5f7650e0b78406e9bca4d250d0a0e9887b37f",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "dc8f2380_b3b64830",
+        "filename": "layers/core_validation.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 10334,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-06T19:19:29Z",
+      "side": 0,
+      "message": "This was removed because ValidationStateTracker is defined in state_tracker.cpp now and I was getting duplicate symbols.  I believe this was part of the Khronos unified layering consolidation.  I believe all ValidationStateTracker methods should be in state_tracker.cpp and all CoreChecks methods should be here.",
+      "parentUuid": "dcb59c23_dcf64650",
+      "revId": "1ff5f7650e0b78406e9bca4d250d0a0e9887b37f",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
     }
   ]
 }
