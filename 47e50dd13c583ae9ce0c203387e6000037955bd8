@@ -128,6 +128,24 @@
       "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "b3c036d1_02952c98",
+        "filename": "layers/vk_layer_utils.h",
+        "patchSetId": 2
+      },
+      "lineNbr": 185,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2020-05-06T23:16:17Z",
+      "side": 1,
+      "message": "Should it be Fuchsia conditional? Seems like anyone using clang plus -Wthread-safety-analysis would hit this issue.\nSuggest you define a macro to contain the __attribute__() to avoid reimplementing the function body.",
+      "parentUuid": "4a72c761_99884010",
+      "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
     }
   ]
 }
