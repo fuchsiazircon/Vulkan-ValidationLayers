@@ -34,6 +34,24 @@
       "revId": "1ff5f7650e0b78406e9bca4d250d0a0e9887b37f",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "8de6f8d1_4402816f",
+        "filename": "layers/core_validation.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 10334,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-07T19:38:08Z",
+      "side": 0,
+      "message": "Ack",
+      "parentUuid": "dc8f2380_b3b64830",
+      "revId": "1ff5f7650e0b78406e9bca4d250d0a0e9887b37f",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
     }
   ]
 }
