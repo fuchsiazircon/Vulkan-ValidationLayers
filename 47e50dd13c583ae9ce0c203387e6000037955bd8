@@ -146,6 +146,24 @@
       "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "91a88b31_537f70ca",
+        "filename": "layers/vk_layer_utils.h",
+        "patchSetId": 2
+      },
+      "lineNbr": 185,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-05-07T00:24:04Z",
+      "side": 1,
+      "message": "Done",
+      "parentUuid": "b3c036d1_02952c98",
+      "revId": "47e50dd13c583ae9ce0c203387e6000037955bd8",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
     }
   ]
 }
