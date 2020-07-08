@@ -112,6 +112,12 @@ class StatelessValidation : public ValidationObject {
 
     // Constructor for stateles validation tracking
     // StatelessValidation() : {}
+    ~StatelessValidation() {
+        if (device_createinfo_pnext) {
+            FreePnextChain(device_createinfo_pnext);
+        }
+    }
+
     /**
      * Validate a minimum value.
      *
