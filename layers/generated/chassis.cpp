@@ -555,17 +555,6 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *pCreat
         intercept->PostCallRecordCreateInstance(pCreateInfo, pAllocator, pInstance, result);
     }
 
-    // Delete unused validation objects to avoid memory leak.
-    std::vector<ValidationObject*> local_objs = {
-        thread_checker, object_tracker, parameter_validation,
-        core_checks, best_practices, gpu_assisted, debug_printf,
-    };
-    for (auto obj : local_objs) {
-        if (std::find(local_object_dispatch.begin(), local_object_dispatch.end(), obj) == local_object_dispatch.end()) {
-            delete obj;
-        }
-    }
-
     InstanceExtensionWhitelist(framework, pCreateInfo, *pInstance);
     DeactivateInstanceDebugCallbacks(report_data);
     return result;
@@ -728,18 +717,6 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
         dev_intercept->instance_dispatch_table = instance_interceptor->instance_dispatch_table;
         dev_intercept->instance_extensions = instance_interceptor->instance_extensions;
         dev_intercept->device_extensions = device_interceptor->device_extensions;
-    }
-
-    // Delete unused validation objects to avoid memory leak.
-    std::vector<ValidationObject *> local_objs = {
-        thread_safety, stateless_validation, object_tracker,
-        core_checks, best_practices, gpu_assisted, debug_printf,
-    };
-    for (auto obj : local_objs) {
-        if (std::find(device_interceptor->object_dispatch.begin(), device_interceptor->object_dispatch.end(), obj) ==
-            device_interceptor->object_dispatch.end()) {
-            delete obj;
-        }
     }
 
     for (auto intercept : instance_interceptor->object_dispatch) {
