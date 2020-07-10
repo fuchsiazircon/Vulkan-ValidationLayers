@@ -111,7 +111,7 @@ class StatelessValidation : public ValidationObject {
     std::unordered_map<VkRenderPass, SubpassesUsageStates> renderpasses_states;
 
     // Constructor for stateles validation tracking
-    // StatelessValidation() : {}
+    StatelessValidation(): device_createinfo_pnext(nullptr) {}
     ~StatelessValidation() {
         if (device_createinfo_pnext) {
             FreePnextChain(device_createinfo_pnext);
