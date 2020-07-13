@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "737b7015_d10c65fd",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 2
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-07-13T12:56:01Z",
+      "side": 1,
+      "message": "hi Yilong, two questions:  does this change exist upstream and has it been documented in our Vulkan ecosystem documentation ?",
+      "revId": "49b93dddc654e182c1d959df569269d2bb196b7e",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
+    }
+  ]
+}
