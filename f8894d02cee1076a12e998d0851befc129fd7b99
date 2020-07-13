@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "67a42f52_88bc8828",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 3
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-07-13T12:57:48Z",
+      "side": 1,
+      "message": "Same vulkan ecosystem questions on this one ?  Is this change being tracked somewhere ?",
+      "revId": "f8894d02cee1076a12e998d0851befc129fd7b99",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
+    }
+  ]
+}
