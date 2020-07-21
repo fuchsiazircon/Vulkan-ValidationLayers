@@ -23,32 +23,7 @@ if (is_win) {
   ]
 }
 
-vulkan_gen_dir = "$target_gen_dir/$vulkan_gen_subdir"
-raw_vulkan_gen_dir = rebase_path(vulkan_gen_dir, root_build_dir)
-
 vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
-raw_vulkan_data_dir = rebase_path(vulkan_data_dir, root_build_dir)
-
-raw_root_out_dir = rebase_path(root_out_dir, root_build_dir)
-
-# This special action is needed to remove old VVL objects that are now renamed.
-action("vulkan_clean_old_validation_layer_objects") {
-  script = "build-gn/remove_files.py"
-
-  # inputs is a (random) new file since the vvl roll, used to ensure the cleanup is done only once
-  inputs = [
-    "layers/gpu_validation.cpp",
-  ]
-  outputs = [
-    "$vulkan_gen_dir/old_vvl_files_are_removed",
-  ]
-  args = [
-    "$raw_vulkan_gen_dir/old_vvl_files_are_removed",
-    "$raw_root_out_dir/libVkLayer*",
-    "$raw_root_out_dir/VkLayer*",
-    "$raw_vulkan_data_dir/VkLayer*.json",
-  ]
-}
 
 config("generated_layers_config") {
   cflags = [
@@ -176,10 +151,6 @@ if (!is_android) {
   action("vulkan_gen_json_files") {
     script = "build-gn/generate_vulkan_layers_json.py"
 
-    # Make sure that the cleanup of old layer JSON files happens before the new ones are generated.
-    deps = [
-      ":vulkan_clean_old_validation_layer_objects",
-    ]
     json_names = [
       "VkLayer_khronos_validation.json",
     ]
@@ -284,8 +255,6 @@ foreach(layer_info, layers) {
     configs += [ ":generated_layers_config" ]
     public_configs = [ ":vulkan_layer_config" ]
     deps = [
-      # Make sure the cleanup of old layers happen before the new ones are compiled.
-      ":vulkan_clean_old_validation_layer_objects",
       ":vulkan_layer_utils",
     ]
     if (layer_info[2] != "") {
