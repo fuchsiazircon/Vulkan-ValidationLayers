@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "82ff1a1b_d1559603",
+        "filename": "/COMMIT_MSG",
+        "patchSetId": 1
+      },
+      "lineNbr": 11,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2020-09-21T14:32:23Z",
+      "side": 1,
+      "message": "File a ticket with this info instead of including it inline?",
+      "revId": "feb431a11ed50a2738f31b0c67a75577b1e4efa7",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": true
+    }
+  ]
+}
