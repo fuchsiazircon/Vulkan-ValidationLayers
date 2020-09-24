@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "0d35738c_d1c132e6",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2020-09-24T10:39:56Z",
+      "side": 1,
+      "message": "This change from upstream enables build compatibility with newer spirv-tools.",
+      "revId": "89896705d2260539743e751ee4b1f1d856f938d2",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269",
+      "unresolved": false
+    }
+  ]
+}
