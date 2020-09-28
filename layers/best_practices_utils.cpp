@@ -23,6 +23,7 @@
 
 #include <string>
 #include <iomanip>
+#include <bitset>
 
 // get the API name is proper format
 std::string BestPractices::GetAPIVersionName(uint32_t version) const {
@@ -38,17 +39,17 @@ std::string BestPractices::GetAPIVersionName(uint32_t version) const {
 }
 
 struct VendorSpecificInfo {
-    bool CHECK_ENABLED::*check;
+    EnableFlags vendor_id;
     std::string name;
 };
 
 const std::map<BPVendorFlagBits, VendorSpecificInfo> vendor_info = {
-    {kBPVendorArm, {&CHECK_ENABLED::vendor_specific_arm, "Arm"}},
+    {kBPVendorArm, {vendor_specific_arm, "Arm"}},
 };
 
 bool BestPractices::VendorCheckEnabled(BPVendorFlags vendors) const {
     for (const auto& vendor : vendor_info) {
-        if (vendors & vendor.first && enabled.*(vendor.second.check)) {
+        if (vendors & vendor.first && enabled[vendor.second.vendor_id]) {
             return true;
         }
     }
@@ -107,12 +108,12 @@ bool BestPractices::ValidateDeprecatedExtensions(const char* api_name, const cha
     auto dep_info_it = deprecated_extensions.find(extension_name);
     if (dep_info_it != deprecated_extensions.end()) {
         auto dep_info = dep_info_it->second;
-        if ((dep_info.target.compare("VK_VERSION_1_1") && (version >= VK_VERSION_1_1)) ||
-            (dep_info.target.compare("VK_VERSION_1_2") && (version >= VK_VERSION_1_2))) {
+        if (((dep_info.target.compare("VK_VERSION_1_1") == 0) && (version >= VK_API_VERSION_1_1)) ||
+            ((dep_info.target.compare("VK_VERSION_1_2") == 0) && (version >= VK_API_VERSION_1_2))) {
             skip |=
                 LogWarning(instance, vuid, "%s(): Attempting to enable deprecated extension %s, but this extension has been %s %s.",
                            api_name, extension_name, DepReasonToString(dep_info.reason), (dep_info.target).c_str());
-        } else if (!dep_info.target.find("VK_VERSION")) {
+        } else if (dep_info.target.find("VK_VERSION") == std::string::npos) {
             if (dep_info.target.length() == 0) {
                 skip |= LogWarning(instance, vuid,
                                    "%s(): Attempting to enable deprecated extension %s, but this extension has been deprecated "
@@ -138,8 +139,9 @@ bool BestPractices::PreCallValidateCreateInstance(const VkInstanceCreateInfo* pC
                                "vkCreateInstance(): Attempting to enable Device Extension %s at CreateInstance time.",
                                pCreateInfo->ppEnabledExtensionNames[i]);
         }
-        skip |= ValidateDeprecatedExtensions("CreateInstance", pCreateInfo->ppEnabledExtensionNames[i],
-                                             pCreateInfo->pApplicationInfo->apiVersion,
+        uint32_t specified_version =
+            (pCreateInfo->pApplicationInfo ? pCreateInfo->pApplicationInfo->apiVersion : VK_API_VERSION_1_0);
+        skip |= ValidateDeprecatedExtensions("CreateInstance", pCreateInfo->ppEnabledExtensionNames[i], specified_version,
                                              kVUID_BestPractices_CreateInstance_DeprecatedExtension);
     }
 
@@ -149,7 +151,11 @@ bool BestPractices::PreCallValidateCreateInstance(const VkInstanceCreateInfo* pC
 void BestPractices::PreCallRecordCreateInstance(const VkInstanceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator,
                                                 VkInstance* pInstance) {
     ValidationStateTracker::PreCallRecordCreateInstance(pCreateInfo, pAllocator, pInstance);
-    instance_api_version = pCreateInfo->pApplicationInfo->apiVersion;
+
+    if (pCreateInfo != nullptr && pCreateInfo->pApplicationInfo != nullptr)
+        instance_api_version = pCreateInfo->pApplicationInfo->apiVersion;
+    else
+        instance_api_version = 0;
 }
 
 bool BestPractices::PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo* pCreateInfo,
@@ -185,6 +191,17 @@ bool BestPractices::PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice,
     if ((pd_state->vkGetPhysicalDeviceFeaturesState == UNCALLED) && (pCreateInfo->pEnabledFeatures != NULL)) {
         skip |= LogWarning(device, kVUID_BestPractices_CreateDevice_PDFeaturesNotCalled,
                            "vkCreateDevice() called before getting physical device features from vkGetPhysicalDeviceFeatures().");
+    }
+
+    if ((VendorCheckEnabled(kBPVendorArm)) && (pCreateInfo->pEnabledFeatures != nullptr) &&
+        (pCreateInfo->pEnabledFeatures->robustBufferAccess == VK_TRUE)) {
+        skip |= LogPerformanceWarning(
+            device, kVUID_BestPractices_CreateDevice_RobustBufferAccess,
+            "%s vkCreateDevice() called with enabled robustBufferAccess. Use robustBufferAccess as a debugging tool during "
+            "development. Enabling it causes loss in performance for accesses to uniform buffers and shader storage "
+            "buffers. Disable robustBufferAccess in release builds. Only leave it enabled if the application use-case "
+            "requires the additional level of reliability due to the use of unverified user-supplied draw parameters.",
+            VendorSpecificTag(kBPVendorArm));
     }
 
     return skip;
@@ -273,9 +290,29 @@ bool BestPractices::PreCallValidateCreateSwapchainKHR(VkDevice device, const VkS
     if ((pCreateInfo->queueFamilyIndexCount > 1) && (pCreateInfo->imageSharingMode == VK_SHARING_MODE_EXCLUSIVE)) {
         skip |=
             LogWarning(device, kVUID_BestPractices_SharingModeExclusive,
-                       "Warning: A Swapchain is being created which specifies a sharing mode of VK_SHARING_MODE_EXCULSIVE while "
+                       "Warning: A Swapchain is being created which specifies a sharing mode of VK_SHARING_MODE_EXCLUSIVE while "
                        "specifying multiple queues (queueFamilyIndexCount of %" PRIu32 ").",
                        pCreateInfo->queueFamilyIndexCount);
+    }
+
+    if (pCreateInfo->minImageCount == 2) {
+        skip |= LogPerformanceWarning(
+            device, kVUID_BestPractices_SuboptimalSwapchainImageCount,
+            "Warning: A Swapchain is being created with minImageCount set to %" PRIu32
+            ", which means double buffering is going "
+            "to be used. Using double buffering and vsync locks rendering to an integer fraction of the vsync rate. In turn, "
+            "reducing the performance of the application if rendering is slower than vsync. Consider setting minImageCount to "
+            "3 to use triple buffering to maximize performance in such cases.",
+            pCreateInfo->minImageCount);
+    }
+
+    if (VendorCheckEnabled(kBPVendorArm) && (pCreateInfo->presentMode != VK_PRESENT_MODE_FIFO_KHR)) {
+        skip |= LogWarning(device, kVUID_BestPractices_CreateSwapchain_PresentMode,
+                           "%s Warning: Swapchain is not being created with presentation mode \"VK_PRESENT_MODE_FIFO_KHR\". "
+                           "Prefer using \"VK_PRESENT_MODE_FIFO_KHR\" to avoid unnecessary CPU and GPU load and save power. "
+                           "Presentation modes which are not FIFO will present the latest available frame and discard other "
+                           "frame(s) if any.",
+                           VendorSpecificTag(kBPVendorArm));
     }
 
     return skip;
@@ -354,65 +391,123 @@ bool BestPractices::PreCallValidateCreateRenderPass(VkDevice device, const VkRen
     return skip;
 }
 
+bool BestPractices::ValidateAttachments(const VkRenderPassCreateInfo2* rpci, uint32_t attachmentCount,
+                                        const VkImageView* image_views) const {
+    bool skip = false;
+
+    // Check for non-transient attachments that should be transient and vice versa
+    for (uint32_t i = 0; i < attachmentCount; ++i) {
+        auto& attachment = rpci->pAttachments[i];
+        bool attachment_should_be_transient =
+            (attachment.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD && attachment.storeOp != VK_ATTACHMENT_STORE_OP_STORE);
+
+        if (FormatHasStencil(attachment.format)) {
+            attachment_should_be_transient &= (attachment.stencilLoadOp != VK_ATTACHMENT_LOAD_OP_LOAD &&
+                                               attachment.stencilStoreOp != VK_ATTACHMENT_STORE_OP_STORE);
+        }
+
+        auto view_state = GetImageViewState(image_views[i]);
+        if (view_state) {
+            auto& ivci = view_state->create_info;
+            auto& ici = GetImageState(ivci.image)->createInfo;
+
+            bool image_is_transient = (ici.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) != 0;
+
+            // The check for an image that should not be transient applies to all GPUs
+            if (!attachment_should_be_transient && image_is_transient) {
+                skip |= LogPerformanceWarning(
+                    device, kVUID_BestPractices_CreateFramebuffer_AttachmentShouldNotBeTransient,
+                    "Attachment %u in VkFramebuffer uses loadOp/storeOps which need to access physical memory, "
+                    "but the image backing the image view has VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT set. "
+                    "Physical memory will need to be backed lazily to this image, potentially causing stalls.",
+                    i);
+            }
+
+            bool supports_lazy = false;
+            for (uint32_t j = 0; j < phys_dev_mem_props.memoryTypeCount; j++) {
+                if (phys_dev_mem_props.memoryTypes[j].propertyFlags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) {
+                    supports_lazy = true;
+                }
+            }
+
+            // The check for an image that should be transient only applies to GPUs supporting
+            // lazily allocated memory
+            if (supports_lazy && attachment_should_be_transient && !image_is_transient) {
+                skip |= LogPerformanceWarning(
+                    device, kVUID_BestPractices_CreateFramebuffer_AttachmentShouldBeTransient,
+                    "Attachment %u in VkFramebuffer uses loadOp/storeOps which never have to be backed by physical memory, "
+                    "but the image backing the image view does not have VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT set. "
+                    "You can save physical memory by using transient attachment backed by lazily allocated memory here.",
+                    i);
+            }
+        }
+    }
+    return skip;
+}
+
 bool BestPractices::PreCallValidateCreateFramebuffer(VkDevice device, const VkFramebufferCreateInfo* pCreateInfo,
                                                      const VkAllocationCallbacks* pAllocator, VkFramebuffer* pFramebuffer) const {
     bool skip = false;
 
-    // Check for non-transient attachments that should be transient and vice versa
     auto rp_state = GetRenderPassState(pCreateInfo->renderPass);
-    if (rp_state) {
-        const VkRenderPassCreateInfo2* rpci = rp_state->createInfo.ptr();
-        const VkImageView* image_views = pCreateInfo->pAttachments;
+    if (rp_state && !(pCreateInfo->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT_KHR)) {
+        skip = ValidateAttachments(rp_state->createInfo.ptr(), pCreateInfo->attachmentCount, pCreateInfo->pAttachments);
+    }
 
-        for (uint32_t i = 0; i < pCreateInfo->attachmentCount; ++i) {
-            auto& attachment = rpci->pAttachments[i];
-            bool attachment_should_be_transient =
-                (attachment.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD && attachment.storeOp != VK_ATTACHMENT_STORE_OP_STORE);
+    return skip;
+}
 
-            if (FormatHasStencil(attachment.format)) {
-                attachment_should_be_transient &= (attachment.stencilLoadOp != VK_ATTACHMENT_LOAD_OP_LOAD &&
-                                                   attachment.stencilStoreOp != VK_ATTACHMENT_STORE_OP_STORE);
-            }
+bool BestPractices::PreCallValidateAllocateDescriptorSets(VkDevice device, const VkDescriptorSetAllocateInfo* pAllocateInfo,
+                                                          VkDescriptorSet* pDescriptorSets, void* ads_state_data) const {
+    bool skip = false;
+    skip |= ValidationStateTracker::PreCallValidateAllocateDescriptorSets(device, pAllocateInfo, pDescriptorSets, ads_state_data);
 
-            auto view_state = GetImageViewState(image_views[i]);
-            if (view_state) {
-                auto& ivci = view_state->create_info;
-                auto& ici = GetImageState(ivci.image)->createInfo;
-
-                bool image_is_transient = (ici.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) != 0;
-
-                // The check for an image that should not be transient applies to all GPUs
-                if (!attachment_should_be_transient && image_is_transient) {
-                    skip |= LogPerformanceWarning(
-                        device, kVUID_BestPractices_CreateFramebuffer_AttachmentShouldNotBeTransient,
-                        "Attachment %u in VkFramebuffer uses loadOp/storeOps which need to access physical memory, "
-                        "but the image backing the image view has VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT set. "
-                        "Physical memory will need to be backed lazily to this image, potentially causing stalls.",
-                        i);
-                }
-
-                bool supports_lazy = false;
-                for (uint32_t j = 0; j < phys_dev_mem_props.memoryTypeCount; j++) {
-                    if (phys_dev_mem_props.memoryTypes[j].propertyFlags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) {
-                        supports_lazy = true;
-                    }
-                }
-
-                // The check for an image that should be transient only applies to GPUs supporting
-                // lazily allocated memory
-                if (supports_lazy && attachment_should_be_transient && !image_is_transient) {
-                    skip |= LogPerformanceWarning(
-                        device, kVUID_BestPractices_CreateFramebuffer_AttachmentShouldBeTransient,
-                        "Attachment %u in VkFramebuffer uses loadOp/storeOps which never have to be backed by physical memory, "
-                        "but the image backing the image view does not have VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT set. "
-                        "You can save physical memory by using transient attachment backed by lazily allocated memory here.",
-                        i);
-                }
-            }
+    if (!skip) {
+        const auto& pool_handle = pAllocateInfo->descriptorPool;
+        auto iter = descriptor_pool_freed_count.find(pool_handle);
+        // if the number of freed sets > 0, it implies they could be recycled instead if desirable
+        // this warning is specific to Arm
+        if (VendorCheckEnabled(kBPVendorArm) && iter != descriptor_pool_freed_count.end() && iter->second > 0) {
+            skip |= LogPerformanceWarning(
+                device, kVUID_BestPractices_AllocateDescriptorSets_SuboptimalReuse,
+                "%s Descriptor set memory was allocated via vkAllocateDescriptorSets() for sets which were previously freed in the "
+                "same logical device. On some drivers or architectures it may be most optimal to re-use existing descriptor sets.",
+                VendorSpecificTag(kBPVendorArm));
         }
     }
 
     return skip;
+}
+
+void BestPractices::ManualPostCallRecordAllocateDescriptorSets(VkDevice device, const VkDescriptorSetAllocateInfo* pAllocateInfo,
+                                                               VkDescriptorSet* pDescriptorSets, VkResult result, void* ads_state) {
+    if (result == VK_SUCCESS) {
+        // find the free count for the pool we allocated into
+        auto iter = descriptor_pool_freed_count.find(pAllocateInfo->descriptorPool);
+        if (iter != descriptor_pool_freed_count.end()) {
+            // we record successful allocations by subtracting the allocation count from the last recorded free count
+            const auto alloc_count = pAllocateInfo->descriptorSetCount;
+            // clamp the unsigned subtraction to the range [0, last_free_count]
+            if (iter->second > alloc_count)
+                iter->second -= alloc_count;
+            else
+                iter->second = 0;
+        }
+    }
+}
+
+void BestPractices::PostCallRecordFreeDescriptorSets(VkDevice device, VkDescriptorPool descriptorPool, uint32_t descriptorSetCount,
+                                                     const VkDescriptorSet* pDescriptorSets, VkResult result) {
+    ValidationStateTracker::PostCallRecordFreeDescriptorSets(device, descriptorPool, descriptorSetCount, pDescriptorSets, result);
+    if (result == VK_SUCCESS) {
+        // we want to track frees because we're interested in suggesting re-use
+        auto iter = descriptor_pool_freed_count.find(descriptorPool);
+        if (iter == descriptor_pool_freed_count.end()) {
+            descriptor_pool_freed_count.insert(std::make_pair(descriptorPool, descriptorSetCount));
+        } else {
+            iter->second += descriptorSetCount;
+        }
+    }
 }
 
 bool BestPractices::PreCallValidateAllocateMemory(VkDevice device, const VkMemoryAllocateInfo* pAllocateInfo,
@@ -438,10 +533,9 @@ bool BestPractices::PreCallValidateAllocateMemory(VkDevice device, const VkMemor
     return skip;
 }
 
-void BestPractices::PostCallRecordAllocateMemory(VkDevice device, const VkMemoryAllocateInfo* pAllocateInfo,
-                                                 const VkAllocationCallbacks* pAllocator, VkDeviceMemory* pMemory,
-                                                 VkResult result) {
-    ValidationStateTracker::PostCallRecordAllocateMemory(device, pAllocateInfo, pAllocator, pMemory, result);
+void BestPractices::ManualPostCallRecordAllocateMemory(VkDevice device, const VkMemoryAllocateInfo* pAllocateInfo,
+                                                       const VkAllocationCallbacks* pAllocator, VkDeviceMemory* pMemory,
+                                                       VkResult result) {
     if (result != VK_SUCCESS) {
         static std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                                                     VK_ERROR_TOO_MANY_OBJECTS, VK_ERROR_INVALID_EXTERNAL_HANDLE,
@@ -453,17 +547,17 @@ void BestPractices::PostCallRecordAllocateMemory(VkDevice device, const VkMemory
     num_mem_objects++;
 }
 
-void BestPractices::ValidateReturnCodes(const char* api_name, VkResult result, const std::vector<VkResult>& success_codes,
-                                        const std::vector<VkResult>& error_codes) const {
+void BestPractices::ValidateReturnCodes(const char* api_name, VkResult result, const std::vector<VkResult>& error_codes,
+                                        const std::vector<VkResult>& success_codes) const {
     auto error = std::find(error_codes.begin(), error_codes.end(), result);
     if (error != error_codes.end()) {
-        LogWarning(instance, kVUID_BestPractices_NonSuccess_Result, "%s(): Returned error %s.", api_name, string_VkResult(result));
+        LogWarning(instance, kVUID_BestPractices_Error_Result, "%s(): Returned error %s.", api_name, string_VkResult(result));
         return;
     }
     auto success = std::find(success_codes.begin(), success_codes.end(), result);
     if (success != success_codes.end()) {
-        LogWarning(instance, kVUID_BestPractices_Error_Result, "%s(): Returned non-success return code %s.", api_name,
-                   string_VkResult(result));
+        LogInfo(instance, kVUID_BestPractices_NonSuccess_Result, "%s(): Returned non-success return code %s.", api_name,
+                string_VkResult(result));
     }
 }
 
@@ -557,10 +651,15 @@ bool BestPractices::ValidateBindImageMemory(VkImage image, VkDeviceMemory memory
     bool skip = false;
     const IMAGE_STATE* image_state = GetImageState(image);
 
-    if (!image_state->memory_requirements_checked && !image_state->external_memory_handle) {
-        skip |= LogWarning(device, kVUID_BestPractices_ImageMemReqNotCalled,
-                           "%s: Binding memory to %s but vkGetImageMemoryRequirements() has not been called on that image.",
-                           api_name, report_data->FormatHandle(image).c_str());
+    if (image_state->disjoint == false) {
+        if (!image_state->memory_requirements_checked && !image_state->external_memory_handle) {
+            skip |= LogWarning(device, kVUID_BestPractices_ImageMemReqNotCalled,
+                               "%s: Binding memory to %s but vkGetImageMemoryRequirements() has not been called on that image.",
+                               api_name, report_data->FormatHandle(image).c_str());
+        }
+    } else {
+        // TODO If binding disjoint image then this needs to check that VkImagePlaneMemoryRequirementsInfo was called for each
+        // plane.
     }
 
     const DEVICE_MEMORY_STATE* mem_state = GetDevMemState(memory);
@@ -625,7 +724,9 @@ bool BestPractices::PreCallValidateBindImageMemory2(VkDevice device, uint32_t bi
 
     for (uint32_t i = 0; i < bindInfoCount; i++) {
         sprintf(api_name, "vkBindImageMemory2() pBindInfos[%u]", i);
-        skip |= ValidateBindImageMemory(pBindInfos[i].image, pBindInfos[i].memory, api_name);
+        if (!lvl_find_in_chain<VkBindImageMemorySwapchainInfoKHR>(pBindInfos[i].pNext)) {
+            skip |= ValidateBindImageMemory(pBindInfos[i].image, pBindInfos[i].memory, api_name);
+        }
     }
 
     return skip;
@@ -703,6 +804,7 @@ bool BestPractices::PreCallValidateCreateGraphicsPipelines(VkDevice device, VkPi
                                                            void* cgpl_state_data) const {
     bool skip = StateTracker::PreCallValidateCreateGraphicsPipelines(device, pipelineCache, createInfoCount, pCreateInfos,
                                                                      pAllocator, pPipelines, cgpl_state_data);
+    create_graphics_pipeline_api_state* cgpl_state = reinterpret_cast<create_graphics_pipeline_api_state*>(cgpl_state_data);
 
     if ((createInfoCount > 1) && (!pipelineCache)) {
         skip |= LogPerformanceWarning(
@@ -714,26 +816,71 @@ bool BestPractices::PreCallValidateCreateGraphicsPipelines(VkDevice device, VkPi
     for (uint32_t i = 0; i < createInfoCount; i++) {
         auto& createInfo = pCreateInfos[i];
 
-        auto& vertexInput = *createInfo.pVertexInputState;
-        uint32_t count = 0;
-        for (uint32_t j = 0; j < vertexInput.vertexBindingDescriptionCount; j++) {
-            if (vertexInput.pVertexBindingDescriptions[j].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE) {
-                count++;
+        if (!(cgpl_state->pipe_state[i]->active_shaders & VK_SHADER_STAGE_MESH_BIT_NV)) {
+            auto& vertexInput = *createInfo.pVertexInputState;
+            uint32_t count = 0;
+            for (uint32_t j = 0; j < vertexInput.vertexBindingDescriptionCount; j++) {
+                if (vertexInput.pVertexBindingDescriptions[j].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE) {
+                    count++;
+                }
+            }
+            if (count > kMaxInstancedVertexBuffers) {
+                skip |= LogPerformanceWarning(
+                    device, kVUID_BestPractices_CreatePipelines_TooManyInstancedVertexBuffers,
+                    "The pipeline is using %u instanced vertex buffers (current limit: %u), but this can be inefficient on the "
+                    "GPU. If using instanced vertex attributes prefer interleaving them in a single buffer.",
+                    count, kMaxInstancedVertexBuffers);
             }
         }
 
-        if (count > kMaxInstancedVertexBuffers) {
-            skip |= LogPerformanceWarning(
-                device, kVUID_BestPractices_CreatePipelines_TooManyInstancedVertexBuffers,
-                "The pipeline is using %u instanced vertex buffers (current limit: %u), but this can be inefficient on the "
-                "GPU. If using instanced vertex attributes prefer interleaving them in a single buffer.",
-                count, kMaxInstancedVertexBuffers);
+        if ((pCreateInfos[i].pRasterizationState->depthBiasEnable) &&
+            (pCreateInfos[i].pRasterizationState->depthBiasConstantFactor == 0.0f) &&
+            (pCreateInfos[i].pRasterizationState->depthBiasSlopeFactor == 0.0f)) {
+            skip |= VendorCheckEnabled(kBPVendorArm) &&
+                    LogPerformanceWarning(
+                        device, kVUID_BestPractices_CreatePipelines_DepthBias_Zero,
+                        "%s Performance Warning: This vkCreateGraphicsPipelines call is created with depthBiasEnable set to true "
+                        "and both depthBiasConstantFactor and depthBiasSlopeFactor are set to 0. This can cause reduced "
+                        "efficiency during rasterization. Consider disabling depthBias or increasing either "
+                        "depthBiasConstantFactor or depthBiasSlopeFactor.",
+                        VendorSpecificTag(kBPVendorArm));
         }
 
         skip |= VendorCheckEnabled(kBPVendorArm) && ValidateMultisampledBlendingArm(createInfoCount, pCreateInfos);
     }
 
     return skip;
+}
+
+void BestPractices::ManualPostCallRecordCreateGraphicsPipelines(VkDevice device, VkPipelineCache pipelineCache, uint32_t count,
+                                                                const VkGraphicsPipelineCreateInfo* pCreateInfos,
+                                                                const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines,
+                                                                VkResult result, void* cgpl_state_data) {
+    for (size_t i = 0; i < count; i++) {
+        const auto* cgpl_state = reinterpret_cast<create_graphics_pipeline_api_state*>(cgpl_state_data);
+        const VkPipeline pipeline_handle = pPipelines[i];
+
+        // record depth stencil state and color blend states for depth pre-pass tracking purposes
+        auto gp_cis = graphicsPipelineCIs.find(pipeline_handle);
+
+        // add the tracking state if it doesn't exist
+        if (gp_cis == graphicsPipelineCIs.end()) {
+            auto result = graphicsPipelineCIs.emplace(std::make_pair(pipeline_handle, GraphicsPipelineCIs{}));
+
+            if (!result.second) continue;
+
+            gp_cis = result.first;
+        }
+
+        gp_cis->second.colorBlendStateCI =
+            cgpl_state->pCreateInfos[i].pColorBlendState
+                ? new safe_VkPipelineColorBlendStateCreateInfo(cgpl_state->pCreateInfos[i].pColorBlendState)
+                : nullptr;
+        gp_cis->second.depthStencilStateCI =
+            cgpl_state->pCreateInfos[i].pDepthStencilState
+                ? new safe_VkPipelineDepthStencilStateCreateInfo(cgpl_state->pCreateInfos[i].pDepthStencilState)
+                : nullptr;
+    }
 }
 
 bool BestPractices::PreCallValidateCreateComputePipelines(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount,
@@ -767,8 +914,7 @@ bool BestPractices::CheckPipelineStageFlags(std::string api_name, const VkPipeli
     return skip;
 }
 
-void BestPractices::PostCallRecordQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo, VkResult result) {
-    ValidationStateTracker::PostCallRecordQueuePresentKHR(queue, pPresentInfo, result);
+void BestPractices::ManualPostCallRecordQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo, VkResult result) {
     for (uint32_t i = 0; i < pPresentInfo->swapchainCount; ++i) {
         auto swapchains_result = pPresentInfo->pResults ? pPresentInfo->pResults[i] : result;
         if (swapchains_result == VK_SUBOPTIMAL_KHR) {
@@ -886,6 +1032,57 @@ bool BestPractices::PreCallValidateCmdWriteTimestamp(VkCommandBuffer commandBuff
     return skip;
 }
 
+void BestPractices::PostCallRecordCmdBindPipeline(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
+                                                  VkPipeline pipeline) {
+    StateTracker::PostCallRecordCmdBindPipeline(commandBuffer, pipelineBindPoint, pipeline);
+
+    if (pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+        // check for depth/blend state tracking
+        auto gp_cis = graphicsPipelineCIs.find(pipeline);
+        if (gp_cis != graphicsPipelineCIs.end()) {
+            auto prepass_state = cbDepthPrePassStates.find(commandBuffer);
+            if (prepass_state == cbDepthPrePassStates.end()) {
+                auto result = cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+
+                if (!result.second) return;
+
+                prepass_state = result.first;
+            }
+
+            const auto* blend_state = gp_cis->second.colorBlendStateCI;
+            const auto* stencil_state = gp_cis->second.depthStencilStateCI;
+
+            if (blend_state) {
+                // assume the pipeline is depth-only unless any of the attachments have color writes enabled
+                prepass_state->second.depthOnly = true;
+                for (size_t i = 0; i < blend_state->attachmentCount; i++) {
+                    if (blend_state->pAttachments[i].colorWriteMask != 0) {
+                        prepass_state->second.depthOnly = false;
+                    }
+                }
+            }
+
+            // check for depth value usage
+            prepass_state->second.depthEqualComparison = false;
+
+            if (stencil_state && stencil_state->depthTestEnable) {
+                switch (stencil_state->depthCompareOp) {
+                    case VK_COMPARE_OP_EQUAL:
+                    case VK_COMPARE_OP_GREATER_OR_EQUAL:
+                    case VK_COMPARE_OP_LESS_OR_EQUAL:
+                        prepass_state->second.depthEqualComparison = true;
+                        break;
+                    default:
+                        break;
+                }
+            }
+        } else {
+            // reset depth pre-pass tracking
+            cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+        }
+    }
+}
+
 static inline bool RenderPassUsesAttachmentOnTile(const safe_VkRenderPassCreateInfo2& createInfo, uint32_t attachment) {
     for (uint32_t subpass = 0; subpass < createInfo.subpassCount; subpass++) {
         auto& subpassInfo = createInfo.pSubpasses[subpass];
@@ -918,6 +1115,13 @@ bool BestPractices::ValidateCmdBeginRenderPass(VkCommandBuffer commandBuffer, Re
 
     auto rp_state = GetRenderPassState(pRenderPassBegin->renderPass);
     if (rp_state) {
+        if (rp_state->createInfo.flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT_KHR) {
+            const VkRenderPassAttachmentBeginInfo* rpabi =
+                lvl_find_in_chain<VkRenderPassAttachmentBeginInfo>(pRenderPassBegin->pNext);
+            if (rpabi) {
+                skip = ValidateAttachments(rp_state->createInfo.ptr(), rpabi->attachmentCount, rpabi->pAttachments);
+            }
+        }
         // Check if any attachments have LOAD operation on them
         for (uint32_t att = 0; att < rp_state->createInfo.attachmentCount; att++) {
             auto& attachment = rp_state->createInfo.pAttachments[att];
@@ -959,21 +1163,71 @@ bool BestPractices::ValidateCmdBeginRenderPass(VkCommandBuffer commandBuffer, Re
 
 bool BestPractices::PreCallValidateCmdBeginRenderPass(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo* pRenderPassBegin,
                                                       VkSubpassContents contents) const {
-    bool skip = ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_1, pRenderPassBegin);
+    bool skip = StateTracker::PreCallValidateCmdBeginRenderPass(commandBuffer, pRenderPassBegin, contents);
+    skip |= ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_1, pRenderPassBegin);
     return skip;
 }
 
 bool BestPractices::PreCallValidateCmdBeginRenderPass2KHR(VkCommandBuffer commandBuffer,
                                                           const VkRenderPassBeginInfo* pRenderPassBegin,
                                                           const VkSubpassBeginInfoKHR* pSubpassBeginInfo) const {
-    bool skip = ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
+    bool skip = StateTracker::PreCallValidateCmdBeginRenderPass2KHR(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
+    skip |= ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
     return skip;
 }
 
 bool BestPractices::PreCallValidateCmdBeginRenderPass2(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo* pRenderPassBegin,
                                                        const VkSubpassBeginInfoKHR* pSubpassBeginInfo) const {
-    bool skip = ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
+    bool skip = StateTracker::PreCallValidateCmdBeginRenderPass2(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
+    skip |= ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
     return skip;
+}
+
+void BestPractices::RecordCmdBeginRenderPass(VkCommandBuffer commandBuffer, RenderPassCreateVersion rp_version,
+                                             const VkRenderPassBeginInfo* pRenderPassBegin) {
+    auto prepass_state = cbDepthPrePassStates.find(commandBuffer);
+
+    // add the tracking state if it doesn't exist
+    if (prepass_state == cbDepthPrePassStates.end()) {
+        auto result = cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+
+        if (!result.second) return;
+
+        prepass_state = result.first;
+    }
+
+    // reset the renderpass state
+    prepass_state->second = {};
+
+    const auto* cb_state = GetCBState(commandBuffer);
+    const auto* rp_state = cb_state->activeRenderPass.get();
+
+    // track depth / color attachment usage within the renderpass
+    for (size_t i = 0; i < rp_state->createInfo.subpassCount; i++) {
+        // record if depth/color attachments are in use for this renderpass
+        if (rp_state->createInfo.pSubpasses[i].pDepthStencilAttachment != nullptr) prepass_state->second.depthAttachment = true;
+
+        if (rp_state->createInfo.pSubpasses[i].colorAttachmentCount > 0) prepass_state->second.colorAttachment = true;
+    }
+}
+
+void BestPractices::PostCallRecordCmdBeginRenderPass(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo* pRenderPassBegin,
+                                                     VkSubpassContents contents) {
+    StateTracker::PostCallRecordCmdBeginRenderPass(commandBuffer, pRenderPassBegin, contents);
+    RecordCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_1, pRenderPassBegin);
+}
+
+void BestPractices::PostCallRecordCmdBeginRenderPass2(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo* pRenderPassBegin,
+                                                      const VkSubpassBeginInfo* pSubpassBeginInfo) {
+    StateTracker::PostCallRecordCmdBeginRenderPass2(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
+    RecordCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
+}
+
+void BestPractices::PostCallRecordCmdBeginRenderPass2KHR(VkCommandBuffer commandBuffer,
+                                                         const VkRenderPassBeginInfo* pRenderPassBegin,
+                                                         const VkSubpassBeginInfo* pSubpassBeginInfo) {
+    StateTracker::PostCallRecordCmdBeginRenderPass2KHR(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
+    RecordCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
 }
 
 // Generic function to handle validation for all CmdDraw* type functions
@@ -1000,6 +1254,21 @@ bool BestPractices::ValidateCmdDrawType(VkCommandBuffer cmd_buffer, const char* 
     return skip;
 }
 
+void BestPractices::RecordCmdDrawType(VkCommandBuffer cmd_buffer, uint32_t draw_count, const char* caller) {
+    if (VendorCheckEnabled(kBPVendorArm)) {
+        RecordCmdDrawTypeArm(cmd_buffer, draw_count, caller);
+    }
+}
+
+void BestPractices::RecordCmdDrawTypeArm(VkCommandBuffer cmd_buffer, uint32_t draw_count, const char* caller) {
+    auto prepass_state = cbDepthPrePassStates.find(cmd_buffer);
+    if (prepass_state != cbDepthPrePassStates.end() && draw_count >= kDepthPrePassMinDrawCountArm) {
+        if (prepass_state->second.depthOnly) prepass_state->second.numDrawCallsDepthOnly++;
+
+        if (prepass_state->second.depthEqualComparison) prepass_state->second.numDrawCallsDepthEqualCompare++;
+    }
+}
+
 bool BestPractices::PreCallValidateCmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount,
                                            uint32_t firstVertex, uint32_t firstInstance) const {
     bool skip = false;
@@ -1011,6 +1280,12 @@ bool BestPractices::PreCallValidateCmdDraw(VkCommandBuffer commandBuffer, uint32
     }
 
     return skip;
+}
+
+void BestPractices::PostCallRecordCmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount,
+                                          uint32_t firstVertex, uint32_t firstInstance) {
+    StateTracker::PostCallRecordCmdDraw(commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
+    RecordCmdDrawType(commandBuffer, vertexCount * instanceCount, "vkCmdDraw()");
 }
 
 bool BestPractices::PreCallValidateCmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount,
@@ -1036,6 +1311,164 @@ bool BestPractices::PreCallValidateCmdDrawIndexed(VkCommandBuffer commandBuffer,
                                       VendorSpecificTag(kBPVendorArm), kMaxSmallIndexedDrawcalls, kSmallIndexedDrawcallIndices);
     }
 
+    if (VendorCheckEnabled(kBPVendorArm)) {
+        ValidateIndexBufferArm(commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+    }
+
+    return skip;
+}
+
+bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount,
+                                           uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) const {
+    bool skip = false;
+
+    // check for sparse/underutilised index buffer, and post-transform cache thrashing
+    const auto* cmd_state = GetCBState(commandBuffer);
+    if (cmd_state == nullptr) return skip;
+
+    const auto* ib_state = GetBufferState(cmd_state->index_buffer_binding.buffer);
+    if (ib_state == nullptr) return skip;
+
+    const VkIndexType ib_type = cmd_state->index_buffer_binding.index_type;
+    const auto& ib_mem_state = *ib_state->binding.mem_state;
+    const VkDeviceSize ib_mem_offset = ib_mem_state.mapped_range.offset;
+    const void* ib_mem = ib_mem_state.p_driver_data;
+    bool primitive_restart_enable = false;
+
+    const auto& pipeline_binding_iter = cmd_state->lastBound.find(VK_PIPELINE_BIND_POINT_GRAPHICS);
+
+    if (pipeline_binding_iter != cmd_state->lastBound.end()) {
+        const auto* pipeline_state = pipeline_binding_iter->second.pipeline_state;
+        if (pipeline_state != nullptr && pipeline_state->graphicsPipelineCI.pInputAssemblyState != nullptr)
+            primitive_restart_enable = pipeline_state->graphicsPipelineCI.pInputAssemblyState->primitiveRestartEnable == VK_TRUE;
+    }
+
+    // no point checking index buffer if the memory is nonexistant/unmapped, or if there is no graphics pipeline bound to this CB
+    if (ib_mem && pipeline_binding_iter != cmd_state->lastBound.end()) {
+        uint32_t scan_stride;
+        if (ib_type == VK_INDEX_TYPE_UINT8_EXT) {
+            scan_stride = sizeof(uint8_t);
+        } else if (ib_type == VK_INDEX_TYPE_UINT16) {
+            scan_stride = sizeof(uint16_t);
+        } else {
+            scan_stride = sizeof(uint32_t);
+        }
+
+        const uint8_t* scan_begin = static_cast<const uint8_t*>(ib_mem) + ib_mem_offset + firstIndex * scan_stride;
+        const uint8_t* scan_end = scan_begin + indexCount * scan_stride;
+
+        // Min and max are important to track for some Mali architectures. In older Mali devices without IDVS, all
+        // vertices corresponding to indices between the minimum and maximum may be loaded, and possibly shaded,
+        // irrespective of whether or not they're part of the draw call.
+
+        // start with minimum as 0xFFFFFFFF and adjust to indices in the buffer
+        uint32_t min_index = ~0u;
+        // start with maximum as 0 and adjust to indices in the buffer
+        uint32_t max_index = 0u;
+
+        // first scan-through, we're looking to simulate a model LRU post-transform cache, estimating the number of vertices shaded
+        // for the given index buffer
+        uint32_t vertex_shade_count = 0;
+
+        PostTransformLRUCacheModel post_transform_cache;
+
+        // The size of the cache being modelled positively correlates with how much behaviour it can capture about
+        // arbitrary ground-truth hardware/architecture cache behaviour. I.e. it's a good solution when we don't know the
+        // target architecture.
+        // However, modelling a post-transform cache with more than 32 elements gives diminishing returns in practice.
+        // http://eelpi.gotdns.org/papers/fast_vert_cache_opt.html
+        post_transform_cache.resize(32);
+
+        for (const uint8_t* scan_ptr = scan_begin; scan_ptr < scan_end; scan_ptr += scan_stride) {
+            uint32_t scan_index;
+            uint32_t primitive_restart_value;
+            if (ib_type == VK_INDEX_TYPE_UINT8_EXT) {
+                scan_index = *reinterpret_cast<const uint8_t*>(scan_ptr);
+                primitive_restart_value = 0xFF;
+            } else if (ib_type == VK_INDEX_TYPE_UINT16) {
+                scan_index = *reinterpret_cast<const uint16_t*>(scan_ptr);
+                primitive_restart_value = 0xFFFF;
+            } else {
+                scan_index = *reinterpret_cast<const uint32_t*>(scan_ptr);
+                primitive_restart_value = 0xFFFFFFFF;
+            }
+
+            max_index = std::max(max_index, scan_index);
+            min_index = std::min(min_index, scan_index);
+
+            if (!primitive_restart_enable || scan_index != primitive_restart_value) {
+                bool in_cache = post_transform_cache.query_cache(scan_index);
+                // if the shaded vertex corresponding to the index is not in the PT-cache, we need to shade again
+                if (!in_cache) vertex_shade_count++;
+            }
+        }
+
+        // if the max and min values were not set, then we either have no indices, or all primitive restarts, exit...
+        if (max_index < min_index) return skip;
+
+        if (max_index - min_index >= indexCount) {
+            skip |= LogPerformanceWarning(
+                device, kVUID_BestPractices_CmdDrawIndexed_SparseIndexBuffer,
+                "%s The indices which were specified for the draw call only utilise approximately %.02f%% of "
+                "index buffer value range. Arm Mali architectures before G71 do not have IDVS (Index-Driven "
+                "Vertex Shading), meaning all vertices corresponding to indices between the minimum and "
+                "maximum would be loaded, and possibly shaded, whether or not they are used.",
+                VendorSpecificTag(kBPVendorArm), (static_cast<float>(indexCount) / (max_index - min_index)) * 100.0f);
+            return skip;
+        }
+
+        // use a dynamic vector of bitsets as a memory-compact representation of which indices are included in the draw call
+        // each bit of the n-th bucket contains the inclusion information for indices (n*n_buckets) to ((n+1)*n_buckets)
+        const size_t n_buckets = 64;
+        std::vector<std::bitset<n_buckets>> vertex_reference_buckets;
+        vertex_reference_buckets.resize((max_index - min_index + 1) / n_buckets);
+
+        // To avoid using too much memory, we run over the indices again.
+        // Knowing the size from the last scan allows us to record index usage with bitsets
+        for (const uint8_t* scan_ptr = scan_begin; scan_ptr < scan_end; scan_ptr += scan_stride) {
+            uint32_t scan_index;
+            if (ib_type == VK_INDEX_TYPE_UINT8_EXT) {
+                scan_index = *reinterpret_cast<const uint8_t*>(scan_ptr);
+            } else if (ib_type == VK_INDEX_TYPE_UINT16) {
+                scan_index = *reinterpret_cast<const uint16_t*>(scan_ptr);
+            } else {
+                scan_index = *reinterpret_cast<const uint32_t*>(scan_ptr);
+            }
+            // keep track of the set of all indices used to reference vertices in the draw call
+            size_t index_offset = scan_index - min_index;
+            size_t bitset_bucket_index = index_offset / n_buckets;
+            uint64_t used_indices = 1ull << ((index_offset % n_buckets) & 0xFFFFFFFFu);
+            vertex_reference_buckets[bitset_bucket_index] |= used_indices;
+        }
+
+        uint32_t vertex_reference_count = 0;
+        for (const auto& bitset : vertex_reference_buckets) {
+            vertex_reference_count += static_cast<uint32_t>(bitset.count());
+        }
+
+        // low index buffer utilization implies that: of the vertices available to the draw call, not all are utilized
+        float utilization = static_cast<float>(vertex_reference_count) / (max_index - min_index + 1);
+        // low hit rate (high miss rate) implies the order of indices in the draw call may be possible to improve
+        float cache_hit_rate = static_cast<float>(vertex_reference_count) / vertex_shade_count;
+
+        if (utilization < 0.5f) {
+            skip |= LogPerformanceWarning(device, kVUID_BestPractices_CmdDrawIndexed_SparseIndexBuffer,
+                                          "%s The indices which were specified for the draw call only utilise approximately "
+                                          "%.02f%% of the bound vertex buffer.",
+                                          VendorSpecificTag(kBPVendorArm), utilization);
+        }
+
+        if (cache_hit_rate <= 0.5f) {
+            skip |=
+                LogPerformanceWarning(device, kVUID_BestPractices_CmdDrawIndexed_PostTransformCacheThrashing,
+                                      "%s The indices which were specified for the draw call are estimated to cause thrashing of "
+                                      "the post-transform vertex cache, with a hit-rate of %.02f%%. "
+                                      "I.e. the ordering of the index buffer may not make optimal use of indices associated with "
+                                      "recently shaded vertices.",
+                                      VendorSpecificTag(kBPVendorArm), cache_hit_rate * 100.0f);
+        }
+    }
+
     return skip;
 }
 
@@ -1048,6 +1481,12 @@ void BestPractices::PreCallRecordCmdDrawIndexed(VkCommandBuffer commandBuffer, u
     if ((indexCount * instanceCount) <= kSmallIndexedDrawcallIndices) {
         cmd_state->small_indexed_draw_call_count++;
     }
+}
+
+void BestPractices::PostCallRecordCmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount,
+                                                 uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) {
+    StateTracker::PostCallRecordCmdDrawIndexed(commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+    RecordCmdDrawType(commandBuffer, indexCount * instanceCount, "vkCmdDrawIndexed()");
 }
 
 bool BestPractices::PreCallValidateCmdDrawIndexedIndirectCountKHR(VkCommandBuffer commandBuffer, VkBuffer buffer,
@@ -1072,6 +1511,12 @@ bool BestPractices::PreCallValidateCmdDrawIndirect(VkCommandBuffer commandBuffer
     return skip;
 }
 
+void BestPractices::PostCallRecordCmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                                                  uint32_t count, uint32_t stride) {
+    StateTracker::PostCallRecordCmdDrawIndirect(commandBuffer, buffer, offset, count, stride);
+    RecordCmdDrawType(commandBuffer, count, "vkCmdDrawIndirect()");
+}
+
 bool BestPractices::PreCallValidateCmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
                                                           uint32_t drawCount, uint32_t stride) const {
     bool skip = false;
@@ -1085,6 +1530,12 @@ bool BestPractices::PreCallValidateCmdDrawIndexedIndirect(VkCommandBuffer comman
     return skip;
 }
 
+void BestPractices::PostCallRecordCmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                                                         uint32_t count, uint32_t stride) {
+    StateTracker::PostCallRecordCmdDrawIndexedIndirect(commandBuffer, buffer, offset, count, stride);
+    RecordCmdDrawType(commandBuffer, count, "vkCmdDrawIndexedIndirect()");
+}
+
 bool BestPractices::PreCallValidateCmdDispatch(VkCommandBuffer commandBuffer, uint32_t groupCountX, uint32_t groupCountY,
                                                uint32_t groupCountZ) const {
     bool skip = false;
@@ -1094,6 +1545,30 @@ bool BestPractices::PreCallValidateCmdDispatch(VkCommandBuffer commandBuffer, ui
                            "Warning: You are calling vkCmdDispatch() while one or more groupCounts are zero (groupCountX = %" PRIu32
                            ", groupCountY = %" PRIu32 ", groupCountZ = %" PRIu32 ").",
                            groupCountX, groupCountY, groupCountZ);
+    }
+
+    return skip;
+}
+
+bool BestPractices::PreCallValidateCmdEndRenderPass(VkCommandBuffer commandBuffer) const {
+    bool skip = false;
+
+    skip |= StateTracker::PreCallValidateCmdEndRenderPass(commandBuffer);
+
+    auto prepass_state = cbDepthPrePassStates.find(commandBuffer);
+
+    if (prepass_state == cbDepthPrePassStates.end()) return skip;
+
+    bool uses_depth = (prepass_state->second.depthAttachment || prepass_state->second.colorAttachment) &&
+                      prepass_state->second.numDrawCallsDepthEqualCompare >= kDepthPrePassNumDrawCallsArm &&
+                      prepass_state->second.numDrawCallsDepthOnly >= kDepthPrePassNumDrawCallsArm;
+    if (uses_depth) {
+        skip |= LogPerformanceWarning(
+            device, kVUID_BestPractices_EndRenderPass_DepthPrePassUsage,
+            "%s Depth pre-passes may be in use. In general, this is not recommended, as in Arm Mali GPUs since "
+            "Mali-T620, Forward Pixel Killing (FPK) can already perform automatic hidden surface removal; in which "
+            "case, using depth pre-passes for hidden surface removal may worsen performance.",
+            VendorSpecificTag(kBPVendorArm));
     }
 
     return skip;
@@ -1345,15 +1820,9 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
     return skip;
 }
 
-void BestPractices::PostCallRecordQueueBindSparse(VkQueue queue, uint32_t bindInfoCount, const VkBindSparseInfo* pBindInfo,
-                                                  VkFence fence, VkResult result) {
-    ValidationStateTracker::PostCallRecordQueueBindSparse(queue, bindInfoCount, pBindInfo, fence, result);
-
+void BestPractices::ManualPostCallRecordQueueBindSparse(VkQueue queue, uint32_t bindInfoCount, const VkBindSparseInfo* pBindInfo,
+                                                        VkFence fence, VkResult result) {
     if (result != VK_SUCCESS) {
-        static std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                                                    VK_ERROR_DEVICE_LOST};
-        static std::vector<VkResult> success_codes = {};
-        ValidateReturnCodes("vkReleaseFullScreenExclusiveModeEXT", result, error_codes, success_codes);
         return;
     }
 
@@ -1394,7 +1863,7 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
 
     // Check for uses of ClearAttachments along with LOAD_OP_LOAD,
     // as it can be more efficient to just use LOAD_OP_CLEAR
-    const RENDER_PASS_STATE* rp = cb_node->activeRenderPass;
+    const RENDER_PASS_STATE* rp = cb_node->activeRenderPass.get();
     if (rp) {
         const auto& subpass = rp->createInfo.pSubpasses[cb_node->activeSubpass];
 
@@ -1527,4 +1996,29 @@ bool BestPractices::PreCallValidateCreateSampler(VkDevice device, const VkSample
     }
 
     return skip;
+}
+
+void BestPractices::PostTransformLRUCacheModel::resize(size_t size) { _entries.resize(size); }
+
+bool BestPractices::PostTransformLRUCacheModel::query_cache(uint32_t value) {
+    // look for a cache hit
+    auto hit = std::find_if(_entries.begin(), _entries.end(), [value](const CacheEntry& entry) { return entry.value == value; });
+    if (hit != _entries.end()) {
+        // mark the cache hit as being most recently used
+        hit->age = iteration++;
+        return true;
+    }
+
+    // if there's no cache hit, we need to model the entry being inserted into the cache
+    CacheEntry new_entry = {value, iteration};
+    if (iteration < static_cast<uint32_t>(std::distance(_entries.begin(), _entries.end()))) {
+        // if there is still space left in the cache, use the next available slot
+        *(_entries.begin() + iteration) = new_entry;
+    } else {
+        // otherwise replace the least recently used cache entry
+        auto lru = std::min_element(_entries.begin(), hit, [](const CacheEntry& a, const CacheEntry& b) { return a.age < b.age; });
+        *lru = new_entry;
+    }
+    iteration++;
+    return false;
 }
