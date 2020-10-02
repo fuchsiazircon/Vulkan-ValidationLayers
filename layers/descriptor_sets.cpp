@@ -17,6 +17,7 @@
  *
  * Author: Tobin Ehlis <tobine@google.com>
  *         John Zulauf <jzulauf@lunarg.com>
+ *         Jeremy Kniager <jeremyk@lunarg.com>
  */
 
 #include "chassis.h"
@@ -415,6 +416,21 @@ bool cvdescriptorset::ValidateDescriptorSetLayoutCreateInfo(
             }
         }
 
+        if ((binding_info.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ||
+             binding_info.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) &&
+            binding_info.pImmutableSamplers && device_extensions->vk_ext_custom_border_color) {
+            const CoreChecks *core_checks = reinterpret_cast<const CoreChecks *>(val_obj);
+            for (uint32_t j = 0; j < binding_info.descriptorCount; j++) {
+                const SAMPLER_STATE *sampler_state = core_checks->GetSamplerState(binding_info.pImmutableSamplers[j]);
+                if (sampler_state && (sampler_state->createInfo.borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
+                                      sampler_state->createInfo.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT)) {
+                    skip |= val_obj->LogError(val_obj->device, "VUID-VkDescriptorSetLayoutBinding-pImmutableSamplers-04009",
+                                              "Sampler %" PRIu64 " presented as immutable has a custom border color",
+                                              binding_info.pImmutableSamplers[j]);
+                }
+            }
+        }
+
         total_descriptors += binding_info.descriptorCount;
     }
 
@@ -561,8 +577,12 @@ bool cvdescriptorset::ValidateDescriptorSetLayoutCreateInfo(
     return skip;
 }
 
-cvdescriptorset::AllocateDescriptorSetsData::AllocateDescriptorSetsData(uint32_t count)
-    : required_descriptors_by_type{}, layout_nodes(count, nullptr) {}
+void cvdescriptorset::AllocateDescriptorSetsData::Init(uint32_t count) {
+    layout_nodes.resize(count);
+    for (auto node : layout_nodes) {
+        node = nullptr;
+    }
+}
 
 cvdescriptorset::DescriptorSet::DescriptorSet(const VkDescriptorSet set, DESCRIPTOR_POOL_STATE *pool_state,
                                               const std::shared_ptr<DescriptorSetLayout const> &layout, uint32_t variable_count,
@@ -678,17 +698,19 @@ unsigned DescriptorRequirementsBitsFromFormat(VkFormat fmt) {
 //  that any update buffers are valid, and that any dynamic offsets are within the bounds of their buffers.
 // Return true if state is acceptable, or false and write an error message into error string
 bool CoreChecks::ValidateDrawState(const DescriptorSet *descriptor_set, const std::map<uint32_t, descriptor_req> &bindings,
-                                   const std::vector<uint32_t> &dynamic_offsets, const CMD_BUFFER_STATE *cb_node,
-                                   const char *caller, std::string *error) const {
+                                   const std::vector<uint32_t> &dynamic_offsets, const CMD_BUFFER_STATE *cb_node, uint32_t setIndex,
+                                   const char *caller, const DrawDispatchVuid &vuids) const {
+    bool result = false;
     for (auto binding_pair : bindings) {
         auto binding = binding_pair.first;
         DescriptorSetLayout::ConstBindingIterator binding_it(descriptor_set->GetLayout().get(), binding);
         if (binding_it.AtEnd()) {  //  End at construction is the condition for an invalid binding.
-            std::stringstream error_str;
-            error_str << "Attempting to validate DrawState for binding #" << binding
-                      << " which is an invalid binding for this descriptor set.";
-            *error = error_str.str();
-            return false;
+            auto set = descriptor_set->GetSet();
+            result |= LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                               "%s encountered the following validation error at %s time: Attempting to "
+                               "validate DrawState for binding #%u  which is an invalid binding for this descriptor set.",
+                               report_data->FormatHandle(set).c_str(), caller, binding);
+            return result;
         }
 
         if (binding_it.GetDescriptorBindingFlags() &
@@ -697,22 +719,22 @@ bool CoreChecks::ValidateDrawState(const DescriptorSet *descriptor_set, const st
             // or the view could have been destroyed
             continue;
         }
-        if (!ValidateDescriptorSetBindingData(cb_node, descriptor_set, dynamic_offsets, binding, binding_pair.second, caller,
-                                              error))
-            return false;
+        result |=
+            ValidateDescriptorSetBindingData(cb_node, descriptor_set, dynamic_offsets, binding, binding_pair.second, caller, vuids);
     }
-    return true;
+    return result;
 }
 
 bool CoreChecks::ValidateDescriptorSetBindingData(const CMD_BUFFER_STATE *cb_node, const DescriptorSet *descriptor_set,
                                                   const std::vector<uint32_t> &dynamic_offsets, uint32_t binding,
-                                                  descriptor_req reqs, const char *caller, std::string *error) const {
+                                                  descriptor_req reqs, const char *caller, const DrawDispatchVuid &vuids) const {
     using DescriptorClass = cvdescriptorset::DescriptorClass;
     using BufferDescriptor = cvdescriptorset::BufferDescriptor;
     using ImageDescriptor = cvdescriptorset::ImageDescriptor;
     using ImageSamplerDescriptor = cvdescriptorset::ImageSamplerDescriptor;
     using SamplerDescriptor = cvdescriptorset::SamplerDescriptor;
     using TexelDescriptor = cvdescriptorset::TexelDescriptor;
+    using AccelerationStructureDescriptor = cvdescriptorset::AccelerationStructureDescriptor;
     DescriptorSetLayout::ConstBindingIterator binding_it(descriptor_set->GetLayout().get(), binding);
     {
         // Copy the range, the end range is subject to update based on variable length descriptor arrays.
@@ -732,59 +754,72 @@ bool CoreChecks::ValidateDescriptorSetBindingData(const CMD_BUFFER_STATE *cb_nod
                 // Can't validate the descriptor because it may not have been updated.
                 continue;
             } else if (!descriptor->updated) {
-                std::stringstream error_str;
-                error_str << "Descriptor in binding #" << binding << " index " << index
-                          << " is being used in draw but has never been updated via vkUpdateDescriptorSets() or a similar call.";
-                *error = error_str.str();
-                return false;
+                auto set = descriptor_set->GetSet();
+                return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                "%s encountered the following validation error at %s time: Descriptor in binding #%" PRIu32
+                                " index %" PRIu32
+                                " is being used in draw but has never been updated via vkUpdateDescriptorSets() or a similar call.",
+                                report_data->FormatHandle(set).c_str(), caller, binding, index);
             } else {
                 auto descriptor_class = descriptor->GetClass();
                 if (descriptor_class == DescriptorClass::GeneralBuffer) {
                     // Verify that buffers are valid
                     auto buffer = static_cast<const BufferDescriptor *>(descriptor)->GetBuffer();
                     auto buffer_node = static_cast<const BufferDescriptor *>(descriptor)->GetBufferState();
-                    if (!buffer_node || buffer_node->destroyed) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " is using buffer "
-                                  << report_data->FormatHandle(buffer).c_str() << " that is invalid or has been destroyed.";
-                        *error = error_str.str();
-                        return false;
-                    } else if (!buffer_node->sparse) {
-                        for (auto mem_binding : buffer_node->GetBoundMemory()) {
-                            if (mem_binding->destroyed) {
-                                std::stringstream error_str;
-                                error_str << "Descriptor in binding #" << binding << " index " << index << " uses buffer " << buffer
-                                          << " that references invalid memory " << mem_binding->mem << ".";
-                                *error = error_str.str();
-                                return false;
+                    if (buffer) {
+                        if (!buffer_node || buffer_node->destroyed) {
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32
+                                            " is using buffer %s that is invalid or has been destroyed.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            report_data->FormatHandle(buffer).c_str());
+                        } else if (!buffer_node->sparse) {
+                            for (auto mem_binding : buffer_node->GetBoundMemory()) {
+                                if (mem_binding->destroyed) {
+                                    auto set = descriptor_set->GetSet();
+                                    return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                                    "%s encountered the following validation error at %s time: Descriptor in "
+                                                    "binding #%" PRIu32 " index %" PRIu32
+                                                    " is uses buffer %s that references invalid memory %s.",
+                                                    report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                                    report_data->FormatHandle(buffer).c_str(),
+                                                    report_data->FormatHandle(mem_binding->mem).c_str());
+                                }
                             }
                         }
-                    }
-                    if (descriptor->IsDynamic()) {
-                        // Validate that dynamic offsets are within the buffer
-                        auto buffer_size = buffer_node->createInfo.size;
-                        auto range = static_cast<const BufferDescriptor *>(descriptor)->GetRange();
-                        auto desc_offset = static_cast<const BufferDescriptor *>(descriptor)->GetOffset();
-                        auto dyn_offset = dynamic_offsets[binding_it.GetDynamicOffsetIndex() + array_idx];
-                        if (VK_WHOLE_SIZE == range) {
-                            if ((dyn_offset + desc_offset) > buffer_size) {
-                                std::stringstream error_str;
-                                error_str << "Dynamic descriptor in binding #" << binding << " index " << index << " uses buffer "
-                                          << buffer << " with update range of VK_WHOLE_SIZE has dynamic offset " << dyn_offset
-                                          << " combined with offset " << desc_offset << " that oversteps the buffer size of "
-                                          << buffer_size << ".";
-                                *error = error_str.str();
-                                return false;
-                            }
-                        } else {
-                            if ((dyn_offset + desc_offset + range) > buffer_size) {
-                                std::stringstream error_str;
-                                error_str << "Dynamic descriptor in binding #" << binding << " index " << index << " uses buffer "
-                                          << buffer << " with dynamic offset " << dyn_offset << " combined with offset "
-                                          << desc_offset << " and range " << range << " that oversteps the buffer size of "
-                                          << buffer_size << ".";
-                                *error = error_str.str();
-                                return false;
+                        if (descriptor->IsDynamic()) {
+                            // Validate that dynamic offsets are within the buffer
+                            auto buffer_size = buffer_node->createInfo.size;
+                            auto range = static_cast<const BufferDescriptor *>(descriptor)->GetRange();
+                            auto desc_offset = static_cast<const BufferDescriptor *>(descriptor)->GetOffset();
+                            auto dyn_offset = dynamic_offsets[binding_it.GetDynamicOffsetIndex() + array_idx];
+                            if (VK_WHOLE_SIZE == range) {
+                                if ((dyn_offset + desc_offset) > buffer_size) {
+                                    auto set = descriptor_set->GetSet();
+                                    return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                                    "%s encountered the following validation error at %s time: Descriptor in "
+                                                    "binding #%" PRIu32 " index %" PRIu32
+                                                    " is using buffer %s with update range of VK_WHOLE_SIZE has dynamic offset "
+                                                    "%" PRIu32 " combined with offset %" PRIu64
+                                                    " that oversteps the buffer size of %" PRIu64 ".",
+                                                    report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                                    report_data->FormatHandle(buffer).c_str(), dyn_offset, desc_offset,
+                                                    buffer_size);
+                                }
+                            } else {
+                                if ((dyn_offset + desc_offset + range) > buffer_size) {
+                                    auto set = descriptor_set->GetSet();
+                                    return LogError(
+                                        set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                        "%s encountered the following validation error at %s time: "
+                                        "Descriptor in binding #%" PRIu32 " index %" PRIu32
+                                        " is uses buffer %s with dynamic offset %" PRIu32 " combined with offset %" PRIu64
+                                        " and range %" PRIu64 " that oversteps the buffer size of %" PRIu64 ".",
+                                        report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                        report_data->FormatHandle(buffer).c_str(), dyn_offset, desc_offset, range, buffer_size);
+                                }
                             }
                         }
                     }
@@ -802,105 +837,148 @@ bool CoreChecks::ValidateDescriptorSetBindingData(const CMD_BUFFER_STATE *cb_nod
                         image_layout = static_cast<const ImageDescriptor *>(descriptor)->GetImageLayout();
                     }
 
-                    if (!image_view_state || image_view_state->destroyed) {
-                        // Image view must have been destroyed since initial update. Could potentially flag the descriptor
-                        //  as "invalid" (updated = false) at DestroyImageView() time and detect this error at bind time
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " is using imageView "
-                                  << report_data->FormatHandle(image_view).c_str() << " that is invalid or has been destroyed.";
-                        *error = error_str.str();
-                        return false;
-                    }
-                    const auto &image_view_ci = image_view_state->create_info;
+                    if (image_view) {
+                        if (!image_view_state || image_view_state->destroyed) {
+                            // Image view must have been destroyed since initial update. Could potentially flag the descriptor
+                            //  as "invalid" (updated = false) at DestroyImageView() time and detect this error at bind time
 
-                    if (reqs & DESCRIPTOR_REQ_ALL_VIEW_TYPE_BITS) {
-                        if (~reqs & (1 << image_view_ci.viewType)) {
-                            // bad view type
-                            std::stringstream error_str;
-                            error_str << "Descriptor in binding #" << binding << " index " << index
-                                      << " requires an image view of type " << StringDescriptorReqViewType(reqs) << " but got "
-                                      << string_VkImageViewType(image_view_ci.viewType) << ".";
-                            *error = error_str.str();
-                            return false;
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32
+                                            " is using imageView %s that is invalid or has been destroyed.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            report_data->FormatHandle(image_view).c_str());
+                        }
+                        const auto &image_view_ci = image_view_state->create_info;
+
+                        if (reqs & DESCRIPTOR_REQ_ALL_VIEW_TYPE_BITS) {
+                            if (~reqs & (1 << image_view_ci.viewType)) {
+                                auto set = descriptor_set->GetSet();
+                                return LogError(
+                                    set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                    "%s encountered the following validation error at %s time: Descriptor "
+                                    "in binding #%" PRIu32 " index %" PRIu32 " requires an image view of type %s but got %s.",
+                                    report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                    StringDescriptorReqViewType(reqs).c_str(), string_VkImageViewType(image_view_ci.viewType));
+                            }
+
+                            if (!(reqs & image_view_state->descriptor_format_bits)) {
+                                // bad component type
+                                auto set = descriptor_set->GetSet();
+                                return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                                "%s encountered the following validation error at %s time: Descriptor in binding "
+                                                "#%" PRIu32 " index %" PRIu32
+                                                " requires %s component type, but bound descriptor format is %s.",
+                                                report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                                StringDescriptorReqComponentType(reqs), string_VkFormat(image_view_ci.format));
+                            }
                         }
 
-                        if (!(reqs & image_view_state->descriptor_format_bits)) {
-                            // bad component type
-                            std::stringstream error_str;
-                            error_str << "Descriptor in binding #" << binding << " index " << index << " requires "
-                                      << StringDescriptorReqComponentType(reqs)
-                                      << " component type, but bound descriptor format is " << string_VkFormat(image_view_ci.format)
-                                      << ".";
-                            *error = error_str.str();
-                            return false;
+                        if (!disabled[image_layout_validation]) {
+                            auto image_node = image_view_state->image_state.get();
+                            assert(image_node);
+                            // Verify Image Layout
+                            // No "invalid layout" VUID required for this call, since the optimal_layout parameter is UNDEFINED.
+                            bool hit_error = false;
+                            VerifyImageLayout(cb_node, image_node, image_view_state->normalized_subresource_range,
+                                              image_view_ci.subresourceRange.aspectMask, image_layout, VK_IMAGE_LAYOUT_UNDEFINED,
+                                              caller, kVUIDUndefined, "VUID-VkDescriptorImageInfo-imageLayout-00344", &hit_error);
+                            if (hit_error) {
+                                auto set = descriptor_set->GetSet();
+                                return LogError(
+                                    set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                    "%s encountered the following validation error at %s time: Image layout specified "
+                                    "at vkUpdateDescriptorSet* or vkCmdPushDescriptorSet* time "
+                                    "doesn't match actual image layout at time descriptor is used. See previous error callback for "
+                                    "specific details.",
+                                    report_data->FormatHandle(set).c_str(), caller);
+                            }
                         }
-                    }
 
-                    if (!disabled.image_layout_validation) {
-                        auto image_node = image_view_state->image_state.get();
-                        assert(image_node);
-                        // Verify Image Layout
-                        // No "invalid layout" VUID required for this call, since the optimal_layout parameter is UNDEFINED.
-                        bool hit_error = false;
-                        VerifyImageLayout(cb_node, image_node, image_view_state->normalized_subresource_range,
-                                          image_view_ci.subresourceRange.aspectMask, image_layout, VK_IMAGE_LAYOUT_UNDEFINED,
-                                          caller, kVUIDUndefined, "VUID-VkDescriptorImageInfo-imageLayout-00344", &hit_error);
-                        if (hit_error) {
-                            *error =
-                                "Image layout specified at vkUpdateDescriptorSet* or vkCmdPushDescriptorSet* time "
-                                "doesn't match actual image layout at time descriptor is used. See previous error callback for "
-                                "specific details.";
-                            return false;
+                        // Verify Sample counts
+                        if ((reqs & DESCRIPTOR_REQ_SINGLE_SAMPLE) && image_view_state->samples != VK_SAMPLE_COUNT_1_BIT) {
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32
+                                            " requires bound image to have VK_SAMPLE_COUNT_1_BIT but got %s.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            string_VkSampleCountFlagBits(image_view_state->samples));
                         }
-                    }
-
-                    // Verify Sample counts
-                    if ((reqs & DESCRIPTOR_REQ_SINGLE_SAMPLE) && image_view_state->samples != VK_SAMPLE_COUNT_1_BIT) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index
-                                  << " requires bound image to have VK_SAMPLE_COUNT_1_BIT but got "
-                                  << string_VkSampleCountFlagBits(image_view_state->samples) << ".";
-                        *error = error_str.str();
-                        return false;
-                    }
-                    if ((reqs & DESCRIPTOR_REQ_MULTI_SAMPLE) && image_view_state->samples == VK_SAMPLE_COUNT_1_BIT) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index
-                                  << " requires bound image to have multiple samples, but got VK_SAMPLE_COUNT_1_BIT.";
-                        *error = error_str.str();
-                        return false;
+                        if ((reqs & DESCRIPTOR_REQ_MULTI_SAMPLE) && image_view_state->samples == VK_SAMPLE_COUNT_1_BIT) {
+                            auto set = descriptor_set->GetSet();
+                            return LogError(
+                                set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                "%s encountered the following validation error at %s time: Descriptor in binding #%" PRIu32
+                                " index %" PRIu32 " requires bound image to have multiple samples, but got VK_SAMPLE_COUNT_1_BIT.",
+                                report_data->FormatHandle(set).c_str(), caller, binding, index);
+                        }
                     }
                 } else if (descriptor_class == DescriptorClass::TexelBuffer) {
                     auto texel_buffer = static_cast<const TexelDescriptor *>(descriptor);
                     auto buffer_view = texel_buffer->GetBufferView();
                     auto buffer_view_state = texel_buffer->GetBufferViewState();
 
-                    if (!buffer_view_state || buffer_view_state->destroyed) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " is using bufferView "
-                                  << report_data->FormatHandle(buffer_view).c_str() << " that is invalid or has been destroyed.";
-                        *error = error_str.str();
-                        return false;
-                    }
-                    auto buffer = buffer_view_state->create_info.buffer;
-                    auto buffer_state = buffer_view_state->buffer_state.get();
-                    if (buffer_state->destroyed) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " is using buffer "
-                                  << report_data->FormatHandle(buffer).c_str() << " that has been destroyed.";
-                        *error = error_str.str();
-                        return false;
-                    }
-                    auto format_bits = DescriptorRequirementsBitsFromFormat(buffer_view_state->create_info.format);
+                    if (buffer_view) {
+                        if (!buffer_view_state || buffer_view_state->destroyed) {
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32
+                                            " is using bufferView %s that is invalid or has been destroyed.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            report_data->FormatHandle(buffer_view).c_str());
+                        }
+                        auto buffer = buffer_view_state->create_info.buffer;
+                        auto buffer_state = buffer_view_state->buffer_state.get();
+                        if (buffer_state->destroyed) {
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32 " is using buffer %s that has been destroyed.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            report_data->FormatHandle(buffer).c_str());
+                        }
+                        auto format_bits = DescriptorRequirementsBitsFromFormat(buffer_view_state->create_info.format);
 
-                    if (!(reqs & format_bits)) {
-                        // bad component type
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " requires "
-                                  << StringDescriptorReqComponentType(reqs) << " component type, but bound descriptor format is "
-                                  << string_VkFormat(buffer_view_state->create_info.format) << ".";
-                        *error = error_str.str();
-                        return false;
+                        if (!(reqs & format_bits)) {
+                            // bad component type
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: Descriptor in "
+                                            "binding #%" PRIu32 " index %" PRIu32
+                                            " requires %s component type, but bound descriptor format is %s.",
+                                            report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                            StringDescriptorReqComponentType(reqs),
+                                            string_VkFormat(buffer_view_state->create_info.format));
+                        }
+                    }
+                } else if (descriptor_class == DescriptorClass::AccelerationStructure) {
+                    // Verify that acceleration structures are valid
+                    auto acc = static_cast<const AccelerationStructureDescriptor *>(descriptor)->GetAccelerationStructure();
+                    auto acc_node =
+                        static_cast<const AccelerationStructureDescriptor *>(descriptor)->GetAccelerationStructureState();
+                    if (!acc_node || acc_node->destroyed) {
+                        auto set = descriptor_set->GetSet();
+                        return LogError(
+                            set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                            "%s encountered the following validation error at %s time: Descriptor in binding #%" PRIu32
+                            " index %" PRIu32 " is using acceleration structure %s that is invalid or has been destroyed.",
+                            report_data->FormatHandle(set).c_str(), caller, binding, index, report_data->FormatHandle(acc).c_str());
+                    } else {
+                        for (auto mem_binding : acc_node->GetBoundMemory()) {
+                            if (mem_binding->destroyed) {
+                                auto set = descriptor_set->GetSet();
+                                return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                                "%s encountered the following validation error at %s time: Descriptor in "
+                                                "binding #%" PRIu32 " index %" PRIu32
+                                                " is using acceleration structure %s that references invalid memory %s.",
+                                                report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                                report_data->FormatHandle(acc).c_str(),
+                                                report_data->FormatHandle(mem_binding->mem).c_str());
+                            }
+                        }
                     }
                 }
                 if (descriptor_class == DescriptorClass::ImageSampler || descriptor_class == DescriptorClass::PlainSampler) {
@@ -915,25 +993,121 @@ bool CoreChecks::ValidateDescriptorSetBindingData(const CMD_BUFFER_STATE *cb_nod
                         sampler_state = static_cast<const SamplerDescriptor *>(descriptor)->GetSamplerState();
                     }
                     if (!sampler_state || sampler_state->destroyed) {
-                        std::stringstream error_str;
-                        error_str << "Descriptor in binding #" << binding << " index " << index << " is using sampler "
-                                  << report_data->FormatHandle(sampler).c_str() << " that is invalid or has been destroyed.";
-                        *error = error_str.str();
-                        return false;
+                        auto set = descriptor_set->GetSet();
+                        return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                        "%s encountered the following validation error at %s time: Descriptor in "
+                                        "binding #%" PRIu32 " index %" PRIu32
+                                        " is using sampler %s that is invalid or has been destroyed.",
+                                        report_data->FormatHandle(set).c_str(), caller, binding, index,
+                                        report_data->FormatHandle(sampler).c_str());
                     } else {
                         if (sampler_state->samplerConversion && !descriptor->IsImmutableSampler()) {
-                            std::stringstream error_str;
-                            error_str << "sampler (" << sampler << ") in the descriptor set (" << descriptor_set->GetSet()
-                                      << ") contains a YCBCR conversion (" << sampler_state->samplerConversion
-                                      << ") , then the sampler MUST also exists as an immutable sampler.";
-                            *error = error_str.str();
+                            auto set = descriptor_set->GetSet();
+                            return LogError(set, kVUID_Core_DrawState_DescriptorSetNotUpdated,
+                                            "%s encountered the following validation error at %s time: sampler (%s) "
+                                            "in the descriptor set (%s) caontains a YCBCR conversion (%s), then the sampler MUST "
+                                            "also exist as an immutable sampler.",
+                                            report_data->FormatHandle(set).c_str(), caller,
+                                            report_data->FormatHandle(sampler).c_str(),
+                                            report_data->FormatHandle(descriptor_set->GetSet()).c_str(),
+                                            report_data->FormatHandle(sampler_state->samplerConversion).c_str());
+                        }
+                    }
+                    // TODO: Validate 04015 for DescriptorClass::PlainSampler
+                    if (descriptor_class == DescriptorClass::ImageSampler) {
+                        const IMAGE_VIEW_STATE *image_view_state;
+                        image_view_state = static_cast<const ImageSamplerDescriptor *>(descriptor)->GetImageViewState();
+                        if ((sampler_state->createInfo.borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
+                             sampler_state->createInfo.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT) &&
+                            (sampler_state->customCreateInfo.format == VK_FORMAT_UNDEFINED)) {
+                            if (image_view_state->create_info.format == VK_FORMAT_B4G4R4A4_UNORM_PACK16 ||
+                                image_view_state->create_info.format == VK_FORMAT_B5G6R5_UNORM_PACK16 ||
+                                image_view_state->create_info.format == VK_FORMAT_B5G5R5A1_UNORM_PACK16) {
+                                auto set = descriptor_set->GetSet();
+                                LogObjectList objlist(set);
+                                objlist.add(sampler);
+                                objlist.add(image_view_state->image_view);
+                                return LogError(objlist, "VUID-VkSamplerCustomBorderColorCreateInfoEXT-format-04015",
+                                                "%s encountered the following validation error at %s time: Sampler %s in "
+                                                "binding #%" PRIu32 " index %" PRIu32
+                                                " has a custom border color with format = VK_FORMAT_UNDEFINED and is used to "
+                                                "sample an image view %s with format %s",
+                                                report_data->FormatHandle(set).c_str(), caller,
+                                                report_data->FormatHandle(sampler).c_str(), binding, index,
+                                                report_data->FormatHandle(image_view_state->image_view).c_str(),
+                                                string_VkFormat(image_view_state->create_info.format));
+                            }
+                        }
+                        VkFilter sampler_mag_filter = sampler_state->createInfo.magFilter;
+                        VkFilter sampler_min_filter = sampler_state->createInfo.minFilter;
+                        if ((sampler_mag_filter == VK_FILTER_LINEAR || sampler_min_filter == VK_FILTER_LINEAR) &&
+                            !(image_view_state->format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+                            auto set = descriptor_set->GetSet();
+                            LogObjectList objlist(set);
+                            objlist.add(sampler);
+                            objlist.add(image_view_state->image_view);
+                            return LogError(objlist, vuids.linear_sampler,
+                                            "sampler (%s) in descriptor set (%s) "
+                                            "is set to use VK_FILTER_LINEAR, then image view's (%s"
+                                            ") format (%s) MUST "
+                                            "contain VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT in its format features.",
+                                            report_data->FormatHandle(sampler).c_str(), report_data->FormatHandle(set).c_str(),
+                                            report_data->FormatHandle(image_view_state->image_view).c_str(),
+                                            string_VkFormat(image_view_state->create_info.format));
+                        }
+                        if ((sampler_mag_filter == VK_FILTER_CUBIC_EXT || sampler_min_filter == VK_FILTER_CUBIC_EXT) &&
+                            !(image_view_state->format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_CUBIC_BIT_EXT)) {
+                            auto set = descriptor_set->GetSet();
+                            LogObjectList objlist(set);
+                            objlist.add(sampler);
+                            objlist.add(image_view_state->image_view);
+                            return LogError(objlist, vuids.cubic_sampler,
+                                            "sampler (%s) in descriptor set (%s) "
+                                            "is set to use VK_FILTER_CUBIC_EXT, then image view's (%s"
+                                            ") format (%s) MUST "
+                                            "contain VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_CUBIC_BIT_EXT in its format features.",
+                                            report_data->FormatHandle(sampler).c_str(), report_data->FormatHandle(set).c_str(),
+                                            report_data->FormatHandle(image_view_state->image_view).c_str(),
+                                            string_VkFormat(image_view_state->create_info.format));
+                        }
+
+                        const IMAGE_STATE *image_state;
+                        image_state = GetImageState(image_view_state->create_info.image);
+                        if ((image_state->createInfo.flags & VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV) &&
+                            (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE ||
+                             sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE ||
+                             sampler_state->createInfo.addressModeW != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)) {
+                            std::string address_mode_letter =
+                                (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                                    ? "U"
+                                    : (sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) ? "V" : "W";
+                            VkSamplerAddressMode address_mode =
+                                (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                                    ? sampler_state->createInfo.addressModeU
+                                    : (sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                                          ? sampler_state->createInfo.addressModeV
+                                          : sampler_state->createInfo.addressModeW;
+                            auto set = descriptor_set->GetSet();
+                            LogObjectList objlist(set);
+                            objlist.add(sampler);
+                            objlist.add(image_state->image);
+                            objlist.add(image_view_state->image_view);
+                            return LogError(
+                                objlist, vuids.corner_sampled_address_mode,
+                                "image (%s) in image view (%s) in descriptor set (%s) is created with flag "
+                                "VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV and can only be sampled using "
+                                "VK_SAMPLER_ADDRESS_MODE_CLAMP_EDGE, but sampler (%s) has createInfo.addressMode%s set to %s.",
+                                report_data->FormatHandle(image_state->image).c_str(),
+                                report_data->FormatHandle(image_view_state->image_view).c_str(),
+                                report_data->FormatHandle(set).c_str(), report_data->FormatHandle(sampler).c_str(),
+                                address_mode_letter.c_str(), string_VkSamplerAddressMode(address_mode));
                         }
                     }
                 }
             }
         }
     }
-    return true;
+    return false;
 }
 
 // Set is being deleted or updates so invalidate all bound cmd buffers
@@ -1011,38 +1185,37 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
     // Verify dst layout still valid
     if (dst_layout->destroyed) {
         *error_code = "VUID-VkCopyDescriptorSet-dstSet-parameter";
-        string_sprintf(error_msg,
-                       "Cannot call %s to perform copy update on dstSet %s"
-                       " created with destroyed %s.",
-                       func_name, report_data->FormatHandle(dst_set->GetSet()).c_str(),
-                       report_data->FormatHandle(dst_layout->GetDescriptorSetLayout()).c_str());
+        std::ostringstream str;
+        str << "Cannot call " << func_name << " to perform copy update on dstSet " << report_data->FormatHandle(dst_set->GetSet())
+            << " created with destroyed " << report_data->FormatHandle(dst_layout->GetDescriptorSetLayout()) << ".";
+        *error_msg = str.str();
         return false;
     }
 
     // Verify src layout still valid
     if (src_layout->destroyed) {
         *error_code = "VUID-VkCopyDescriptorSet-srcSet-parameter";
-        string_sprintf(error_msg,
-                       "Cannot call %s to perform copy update of dstSet %s"
-                       " from srcSet %s"
-                       " created with destroyed %s.",
-                       func_name, report_data->FormatHandle(dst_set->GetSet()).c_str(),
-                       report_data->FormatHandle(src_set->GetSet()).c_str(),
-                       report_data->FormatHandle(src_layout->GetDescriptorSetLayout()).c_str());
+        std::ostringstream str;
+        str << "Cannot call " << func_name << " to perform copy update on dstSet " << report_data->FormatHandle(dst_set->GetSet())
+            << " from srcSet " << report_data->FormatHandle(src_set->GetSet()) << " created with destroyed "
+            << report_data->FormatHandle(src_layout->GetDescriptorSetLayout()) << ".";
+        *error_msg = str.str();
         return false;
     }
 
     if (!dst_layout->HasBinding(update->dstBinding)) {
         *error_code = "VUID-VkCopyDescriptorSet-dstBinding-00347";
         std::stringstream error_str;
-        error_str << "DescriptorSet " << dst_set->GetSet() << " does not have copy update dest binding of " << update->dstBinding;
+        error_str << "DescriptorSet " << report_data->FormatHandle(dst_set->GetSet())
+                  << " does not have copy update dest binding of " << update->dstBinding;
         *error_msg = error_str.str();
         return false;
     }
     if (!src_set->HasBinding(update->srcBinding)) {
         *error_code = "VUID-VkCopyDescriptorSet-srcBinding-00345";
         std::stringstream error_str;
-        error_str << "DescriptorSet " << dst_set->GetSet() << " does not have copy update src binding of " << update->srcBinding;
+        error_str << "DescriptorSet " << report_data->FormatHandle(src_set->GetSet())
+                  << " does not have copy update src binding of " << update->srcBinding;
         *error_msg = error_str.str();
         return false;
     }
@@ -1053,8 +1226,8 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         // TODO : Re-using Free Idle error code, need copy update idle error code
         *error_code = "VUID-vkFreeDescriptorSets-pDescriptorSets-00309";
         std::stringstream error_str;
-        error_str << "Cannot call " << func_name << " to perform copy update on descriptor set " << dst_set->GetSet()
-                  << " that is in use by a command buffer";
+        error_str << "Cannot call " << func_name << " to perform copy update on descriptor set "
+                  << report_data->FormatHandle(dst_set->GetSet()) << " that is in use by a command buffer";
         *error_msg = error_str.str();
         return false;
     }
@@ -1065,9 +1238,10 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         // SRC update out of bounds
         *error_code = "VUID-VkCopyDescriptorSet-srcArrayElement-00346";
         std::stringstream error_str;
-        error_str << "Attempting copy update from descriptorSet " << update->srcSet << " binding#" << update->srcBinding
-                  << " with offset index of " << src_set->GetGlobalIndexRangeFromBinding(update->srcBinding).start
-                  << " plus update array offset of " << update->srcArrayElement << " and update of " << update->descriptorCount
+        error_str << "Attempting copy update from descriptorSet " << report_data->FormatHandle(update->srcSet) << " binding#"
+                  << update->srcBinding << " with offset index of "
+                  << src_set->GetGlobalIndexRangeFromBinding(update->srcBinding).start << " plus update array offset of "
+                  << update->srcArrayElement << " and update of " << update->descriptorCount
                   << " descriptors oversteps total number of descriptors in set: " << src_set->GetTotalDescriptorCount();
         *error_msg = error_str.str();
         return false;
@@ -1077,33 +1251,35 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         // DST update out of bounds
         *error_code = "VUID-VkCopyDescriptorSet-dstArrayElement-00348";
         std::stringstream error_str;
-        error_str << "Attempting copy update to descriptorSet " << dst_set->GetSet() << " binding#" << update->dstBinding
-                  << " with offset index of " << dst_layout->GetGlobalIndexRangeFromBinding(update->dstBinding).start
-                  << " plus update array offset of " << update->dstArrayElement << " and update of " << update->descriptorCount
+        error_str << "Attempting copy update to descriptorSet " << report_data->FormatHandle(dst_set->GetSet()) << " binding#"
+                  << update->dstBinding << " with offset index of "
+                  << dst_layout->GetGlobalIndexRangeFromBinding(update->dstBinding).start << " plus update array offset of "
+                  << update->dstArrayElement << " and update of " << update->descriptorCount
                   << " descriptors oversteps total number of descriptors in set: " << dst_layout->GetTotalDescriptorCount();
         *error_msg = error_str.str();
         return false;
     }
     // Check that types match
-    // TODO : Base default error case going from here is "VUID-VkAcquireNextImageInfoKHR-semaphore-parameter"2ba which covers all
+    // TODO : Base default error case going from here is "VUID-VkAcquireNextImageInfoKHR-semaphore-parameter" 2ba which covers all
     // consistency issues, need more fine-grained error codes
     *error_code = "VUID-VkCopyDescriptorSet-srcSet-00349";
     auto src_type = src_set->GetTypeFromBinding(update->srcBinding);
     auto dst_type = dst_layout->GetTypeFromBinding(update->dstBinding);
     if (src_type != dst_type) {
+        *error_code = "VUID-VkCopyDescriptorSet-dstBinding-02632";
         std::stringstream error_str;
-        error_str << "Attempting copy update to descriptorSet " << dst_set->GetSet() << " binding #" << update->dstBinding
-                  << " with type " << string_VkDescriptorType(dst_type) << " from descriptorSet " << src_set->GetSet()
-                  << " binding #" << update->srcBinding << " with type " << string_VkDescriptorType(src_type)
-                  << ". Types do not match";
+        error_str << "Attempting copy update to descriptorSet " << report_data->FormatHandle(dst_set->GetSet()) << " binding #"
+                  << update->dstBinding << " with type " << string_VkDescriptorType(dst_type) << " from descriptorSet "
+                  << report_data->FormatHandle(src_set->GetSet()) << " binding #" << update->srcBinding << " with type "
+                  << string_VkDescriptorType(src_type) << ". Types do not match";
         *error_msg = error_str.str();
         return false;
     }
     // Verify consistency of src & dst bindings if update crosses binding boundaries
-    if ((!VerifyUpdateConsistency(DescriptorSetLayout::ConstBindingIterator(src_layout, update->srcBinding),
+    if ((!VerifyUpdateConsistency(report_data, DescriptorSetLayout::ConstBindingIterator(src_layout, update->srcBinding),
                                   update->srcArrayElement, update->descriptorCount, "copy update from", src_set->GetSet(),
                                   error_msg)) ||
-        (!VerifyUpdateConsistency(DescriptorSetLayout::ConstBindingIterator(dst_layout, update->dstBinding),
+        (!VerifyUpdateConsistency(report_data, DescriptorSetLayout::ConstBindingIterator(dst_layout, update->dstBinding),
                                   update->dstArrayElement, update->descriptorCount, "copy update to", dst_set->GetSet(),
                                   error_msg))) {
         return false;
@@ -1113,11 +1289,11 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         !(dst_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT)) {
         *error_code = "VUID-VkCopyDescriptorSet-srcSet-01918";
         std::stringstream error_str;
-        error_str << "If pname:srcSet's (" << update->srcSet
+        error_str << "If pname:srcSet's (" << report_data->FormatHandle(update->srcSet)
                   << ") layout was created with the "
                      "ename:VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT flag "
                      "set, then pname:dstSet's ("
-                  << update->dstSet
+                  << report_data->FormatHandle(update->dstSet)
                   << ") layout must: also have been created with the "
                      "ename:VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT flag set";
         *error_msg = error_str.str();
@@ -1128,11 +1304,11 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         (dst_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT)) {
         *error_code = "VUID-VkCopyDescriptorSet-srcSet-01919";
         std::stringstream error_str;
-        error_str << "If pname:srcSet's (" << update->srcSet
+        error_str << "If pname:srcSet's (" << report_data->FormatHandle(update->srcSet)
                   << ") layout was created without the "
                      "ename:VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT flag "
                      "set, then pname:dstSet's ("
-                  << update->dstSet
+                  << report_data->FormatHandle(update->dstSet)
                   << ") layout must: also have been created without the "
                      "ename:VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT flag set";
         *error_msg = error_str.str();
@@ -1143,11 +1319,11 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         !(dst_set->GetPoolState()->createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT)) {
         *error_code = "VUID-VkCopyDescriptorSet-srcSet-01920";
         std::stringstream error_str;
-        error_str << "If the descriptor pool from which pname:srcSet (" << update->srcSet
+        error_str << "If the descriptor pool from which pname:srcSet (" << report_data->FormatHandle(update->srcSet)
                   << ") was allocated was created "
                      "with the ename:VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT flag "
                      "set, then the descriptor pool from which pname:dstSet ("
-                  << update->dstSet
+                  << report_data->FormatHandle(update->dstSet)
                   << ") was allocated must: "
                      "also have been created with the ename:VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT flag set";
         *error_msg = error_str.str();
@@ -1158,11 +1334,11 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet *update, const Des
         (dst_set->GetPoolState()->createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT)) {
         *error_code = "VUID-VkCopyDescriptorSet-srcSet-01921";
         std::stringstream error_str;
-        error_str << "If the descriptor pool from which pname:srcSet (" << update->srcSet
+        error_str << "If the descriptor pool from which pname:srcSet (" << report_data->FormatHandle(update->srcSet)
                   << ") was allocated was created "
                      "without the ename:VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT flag "
                      "set, then the descriptor pool from which pname:dstSet ("
-                  << update->dstSet
+                  << report_data->FormatHandle(update->dstSet)
                   << ") was allocated must: "
                      "also have been created without the ename:VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT_EXT flag set";
         *error_msg = error_str.str();
@@ -1236,9 +1412,9 @@ void cvdescriptorset::DescriptorSet::PerformCopyUpdate(ValidationStateTracker *d
 // Prereq: This should be called for a set that has been confirmed to be active for the given cb_node, meaning it's going
 //   to be used in a draw by the given cb_node
 void cvdescriptorset::DescriptorSet::UpdateDrawState(ValidationStateTracker *device_data, CMD_BUFFER_STATE *cb_node,
-                                                     const PIPELINE_STATE *pipe,
+                                                     CMD_TYPE cmd_type, const PIPELINE_STATE *pipe,
                                                      const std::map<uint32_t, descriptor_req> &binding_req_map) {
-    if (!device_data->disabled.command_buffer_state) {
+    if (!device_data->disabled[command_buffer_state] && !IsPushDescriptor()) {
         // bind cb to this descriptor set
         // Add bindings for descriptor set, the set's pool, and individual objects in the set
         if (device_data->AddCommandBufferBinding(cb_bindings, VulkanTypedHandle(set_, kVulkanObjectTypeDescriptorSet, this),
@@ -1251,7 +1427,7 @@ void cvdescriptorset::DescriptorSet::UpdateDrawState(ValidationStateTracker *dev
 
     // Descriptor UpdateDrawState functions do two things - associate resources to the command buffer,
     // and call image layout validation callbacks. If both are disabled, skip the entire loop.
-    if (device_data->disabled.command_buffer_state && device_data->disabled.image_layout_validation) {
+    if (device_data->disabled[command_buffer_state] && device_data->disabled[image_layout_validation]) {
         return;
     }
 
@@ -1265,7 +1441,8 @@ void cvdescriptorset::DescriptorSet::UpdateDrawState(ValidationStateTracker *dev
         auto flags = p_layout_->GetDescriptorBindingFlagsFromIndex(index);
         if (flags & (VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT_EXT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT_EXT)) {
             if (!(flags & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT_EXT)) {
-                cb_node->validate_descriptorsets_in_queuesubmit[set_][pipe->pipeline][binding] = binding_req_pair.second;
+                cb_node->validate_descriptorsets_in_queuesubmit[set_][pipe->pipeline].insert(
+                    {binding, {binding_req_pair.second, cmd_type}});
             }
             continue;
         }
@@ -1395,11 +1572,14 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
 
     format = image_node->createInfo.format;
     usage = image_node->createInfo.usage;
+    const auto stencil_usage_info = lvl_find_in_chain<VkImageStencilUsageCreateInfo>(image_node->createInfo.pNext);
+    if (stencil_usage_info) {
+        usage |= stencil_usage_info->stencilUsage;
+    }
+
     // Validate that memory is bound to image
-    // TODO: This should have its own valid usage id apart from 2524 which is from CreateImageView case. The only
-    //  the error here occurs is if memory bound to a created imageView has been freed.
-    if (ValidateMemoryIsBoundToImage(image_node, func_name, "VUID-VkImageViewCreateInfo-image-01020")) {
-        *error_code = "VUID-VkImageViewCreateInfo-image-01020";
+    if (ValidateMemoryIsBoundToImage(image_node, func_name, "UNASSIGNED-CoreValidation-BoundResourceFreedMemoryAccess")) {
+        *error_code = "UNASSIGNED-CoreValidation-BoundResourceFreedMemoryAccess";
         *error_msg = "No memory bound to image.";
         return false;
     }
@@ -1423,7 +1603,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             if ((aspect_mask & VK_IMAGE_ASPECT_COLOR_BIT) != VK_IMAGE_ASPECT_COLOR_BIT) {
                 std::stringstream error_str;
                 error_str
-                    << "ImageView (" << report_data->FormatHandle(image_view).c_str()
+                    << "ImageView (" << report_data->FormatHandle(image_view)
                     << ") uses layout VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL but does not have VK_IMAGE_ASPECT_COLOR_BIT set.";
                 *error_msg = error_str.str();
                 return false;
@@ -1431,7 +1611,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             // format must NOT be DS
             if (ds) {
                 std::stringstream error_str;
-                error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str()
+                error_str << "ImageView (" << report_data->FormatHandle(image_view)
                           << ") uses layout VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL but the image format is "
                           << string_VkFormat(format) << " which is not a color format.";
                 *error_msg = error_str.str();
@@ -1445,7 +1625,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                 if (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) {
                     // both  must NOT be set
                     std::stringstream error_str;
-                    error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str()
+                    error_str << "ImageView (" << report_data->FormatHandle(image_view)
                               << ") has both STENCIL and DEPTH aspects set";
                     *error_msg = error_str.str();
                     return false;
@@ -1453,7 +1633,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             } else if (!(aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT)) {
                 // Neither were set
                 std::stringstream error_str;
-                error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str() << ") has layout "
+                error_str << "ImageView (" << report_data->FormatHandle(image_view) << ") has layout "
                           << string_VkImageLayout(image_layout) << " but does not have STENCIL or DEPTH aspects set";
                 *error_msg = error_str.str();
                 return false;
@@ -1461,7 +1641,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             // format must be DS
             if (!ds) {
                 std::stringstream error_str;
-                error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str() << ") has layout "
+                error_str << "ImageView (" << report_data->FormatHandle(image_view) << ") has layout "
                           << string_VkImageLayout(image_layout) << " but the image format is " << string_VkFormat(format)
                           << " which is not a depth/stencil format.";
                 *error_msg = error_str.str();
@@ -1475,7 +1655,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                     if (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) {
                         // both  must NOT be set
                         std::stringstream error_str;
-                        error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str() << ") has layout "
+                        error_str << "ImageView (" << report_data->FormatHandle(image_view) << ") has layout "
                                   << string_VkImageLayout(image_layout) << " and is using depth/stencil image of format "
                                   << string_VkFormat(format)
                                   << " but it has both STENCIL and DEPTH aspects set, which is illegal. When using a depth/stencil "
@@ -1494,11 +1674,18 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
     //  As we're switching per-type, if any type has specific layout requirements, check those here as well
     // TODO : The various image usage bit requirements are in general spec language for VkImageUsageFlags bit block in 11.3 Images
     // under vkCreateImage()
-    // TODO : Need to also validate case "VUID-VkWriteDescriptorSet-descriptorType-00336" where STORAGE_IMAGE & INPUT_ATTACH types
-    // must have been created with identify swizzle
     const char *error_usage_bit = nullptr;
     switch (type) {
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+            if (iv_state->samplerConversion != VK_NULL_HANDLE) {
+                *error_code = "VUID-VkWriteDescriptorSet-descriptorType-01946";
+                std::stringstream error_str;
+                error_str << "ImageView (" << report_data->FormatHandle(image_view) << ")"
+                          << "used as a VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE can't be created with VkSamplerYcbcrConversion";
+                *error_msg = error_str.str();
+                return false;
+            }
+            // drop through
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
             if (!(usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
                 error_usage_bit = "VK_IMAGE_USAGE_SAMPLED_BIT";
@@ -1515,7 +1702,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                 // TODO : Need to create custom enum error codes for these cases
                 if (image_node->shared_presentable) {
                     if (VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR != image_layout) {
-                        error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str()
+                        error_str << "ImageView (" << report_data->FormatHandle(image_view)
                                   << ") of VK_DESCRIPTOR_TYPE_STORAGE_IMAGE type with a front-buffered image is being updated with "
                                      "layout "
                                   << string_VkImageLayout(image_layout)
@@ -1526,7 +1713,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                         return false;
                     }
                 } else if (VK_IMAGE_LAYOUT_GENERAL != image_layout) {
-                    error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str()
+                    error_str << "ImageView (" << report_data->FormatHandle(image_view)
                               << ") of VK_DESCRIPTOR_TYPE_STORAGE_IMAGE type is being updated with layout "
                               << string_VkImageLayout(image_layout)
                               << " but according to spec section 13.1 Descriptor Types, 'Load and store operations on storage "
@@ -1549,9 +1736,9 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
     }
     if (error_usage_bit) {
         std::stringstream error_str;
-        error_str << "ImageView (" << report_data->FormatHandle(image_view).c_str() << ") with usage mask " << std::hex
-                  << std::showbase << usage << " being used for a descriptor update of type " << string_VkDescriptorType(type)
-                  << " does not have " << error_usage_bit << " set.";
+        error_str << "ImageView (" << report_data->FormatHandle(image_view) << ") with usage mask " << std::hex << std::showbase
+                  << usage << " being used for a descriptor update of type " << string_VkDescriptorType(type) << " does not have "
+                  << error_usage_bit << " set.";
         *error_msg = error_str.str();
         return false;
     }
@@ -1583,8 +1770,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             std::stringstream error_str;
             error_str << "Descriptor update with descriptorType " << string_VkDescriptorType(type)
                       << " is being updated with invalid imageLayout " << string_VkImageLayout(image_layout) << " for image "
-                      << report_data->FormatHandle(image).c_str() << " in imageView "
-                      << report_data->FormatHandle(image_view).c_str()
+                      << report_data->FormatHandle(image) << " in imageView " << report_data->FormatHandle(image_view)
                       << ". Allowed layouts are: VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, "
                       << "VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL";
             for (auto &ext_layout : extended_layouts) {
@@ -1592,6 +1778,21 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                     error_str << ", " << string_VkImageLayout(ext_layout.layout);
                 }
             }
+            *error_msg = error_str.str();
+            return false;
+        }
+    }
+
+    if ((type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) || (type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+        const VkComponentMapping components = iv_state->create_info.components;
+        if (IsIdentitySwizzle(components) == false) {
+            *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00336";
+            std::stringstream error_str;
+            error_str << "ImageView (" << report_data->FormatHandle(image_view) << ") has a non-identiy swizzle component, "
+                      << " r swizzle = " << string_VkComponentSwizzle(components.r) << ","
+                      << " g swizzle = " << string_VkComponentSwizzle(components.g) << ","
+                      << " b swizzle = " << string_VkComponentSwizzle(components.b) << ","
+                      << " a swizzle = " << string_VkComponentSwizzle(components.a) << ".";
             *error_msg = error_str.str();
             return false;
         }
@@ -1774,6 +1975,33 @@ void cvdescriptorset::TexelDescriptor::UpdateDrawState(ValidationStateTracker *d
     }
 }
 
+cvdescriptorset::AccelerationStructureDescriptor::AccelerationStructureDescriptor(const VkDescriptorType type)
+    : acc_(VK_NULL_HANDLE) {
+    updated = false;
+    descriptor_class = AccelerationStructure;
+}
+void cvdescriptorset::AccelerationStructureDescriptor::WriteUpdate(const ValidationStateTracker *dev_data,
+                                                                   const VkWriteDescriptorSet *update, const uint32_t index) {
+    const auto *accInfo = lvl_find_in_chain<VkWriteDescriptorSetAccelerationStructureKHR>(update->pNext);
+
+    updated = true;
+    acc_ = accInfo->pAccelerationStructures[index];
+    acc_state_ = dev_data->GetConstCastShared<ACCELERATION_STRUCTURE_STATE>(acc_);
+}
+
+void cvdescriptorset::AccelerationStructureDescriptor::CopyUpdate(const ValidationStateTracker *dev_data, const Descriptor *src) {
+    auto acc_desc = static_cast<const AccelerationStructureDescriptor *>(src);
+    updated = true;
+    acc_ = acc_desc->acc_;
+    acc_state_ = dev_data->GetConstCastShared<ACCELERATION_STRUCTURE_STATE>(acc_);
+}
+
+void cvdescriptorset::AccelerationStructureDescriptor::UpdateDrawState(ValidationStateTracker *dev_data,
+                                                                       CMD_BUFFER_STATE *cb_node) {
+    auto acc_node = GetAccelerationStructureState();
+    if (acc_node) dev_data->AddCommandBufferBindingAccelerationStructure(cb_node, acc_node);
+}
+
 // This is a helper function that iterates over a set of Write and Copy updates, pulls the DescriptorSet* for updated
 //  sets, and then calls their respective Validate[Write|Copy]Update functions.
 // If the update hits an issue for which the callback returns "true", meaning that the call down the chain should
@@ -1796,6 +2024,24 @@ bool CoreChecks::ValidateUpdateDescriptorSets(uint32_t write_count, const VkWrit
             if (!ValidateWriteUpdate(set_node, &p_wds[i], func_name, &error_code, &error_str)) {
                 skip |= LogError(dest_set, error_code, "%s failed write update validation for %s with error: %s.", func_name,
                                  report_data->FormatHandle(dest_set).c_str(), error_str.c_str());
+            }
+        }
+        if (p_wds[i].pNext) {
+            const auto *pnext_struct = lvl_find_in_chain<VkWriteDescriptorSetAccelerationStructureKHR>(p_wds[i].pNext);
+            if (pnext_struct) {
+                for (uint32_t j = 0; j < pnext_struct->accelerationStructureCount; ++j) {
+                    const ACCELERATION_STRUCTURE_STATE *as_state =
+                        GetAccelerationStructureState(pnext_struct->pAccelerationStructures[j]);
+                    if (as_state && as_state->is_khr &&
+                        (as_state->create_infoKHR.sType == VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR &&
+                         as_state->create_infoKHR.type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)) {
+                        skip |=
+                            LogError(dest_set, "VUID-VkWriteDescriptorSetAccelerationStructureKHR-pAccelerationStructures-02764",
+                                     "%s: Each acceleration structure in pAccelerationStructures must have been"
+                                     "created with VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR.",
+                                     func_name);
+                    }
+                }
             }
         }
     }
@@ -1943,12 +2189,14 @@ std::string cvdescriptorset::DescriptorSet::StringifySetAndLayout() const {
     std::string out;
     auto layout_handle = p_layout_->GetDescriptorSetLayout();
     if (IsPushDescriptor()) {
-        string_sprintf(&out, "Push Descriptors defined with VkDescriptorSetLayout %s",
-                       state_data_->report_data->FormatHandle(layout_handle).c_str());
+        std::ostringstream str;
+        str << "Push Descriptors defined with VkDescriptorSetLayout " << state_data_->report_data->FormatHandle(layout_handle);
+        out = str.str();
     } else {
-        string_sprintf(&out, "VkDescriptorSet %s allocated with VkDescriptorSetLayout %s",
-                       state_data_->report_data->FormatHandle(set_).c_str(),
-                       state_data_->report_data->FormatHandle(layout_handle).c_str());
+        std::ostringstream str;
+        str << "VkDescriptorSet " << state_data_->report_data->FormatHandle(set_) << " allocated with VkDescriptorSetLayout "
+            << state_data_->report_data->FormatHandle(layout_handle);
+        out = str.str();
     }
     return out;
 };
@@ -1971,8 +2219,8 @@ bool CoreChecks::ValidatePushDescriptorsUpdate(const DescriptorSet *push_set, ui
 
 // For the given buffer, verify that its creation parameters are appropriate for the given type
 //  If there's an error, update the error_msg string with details and return false, else return true
-bool cvdescriptorset::ValidateBufferUsage(BUFFER_STATE const *buffer_node, VkDescriptorType type, std::string *error_code,
-                                          std::string *error_msg) {
+bool cvdescriptorset::ValidateBufferUsage(debug_report_data *report_data, BUFFER_STATE const *buffer_node, VkDescriptorType type,
+                                          std::string *error_code, std::string *error_msg) {
     // Verify that usage bits set correctly for given type
     auto usage = buffer_node->createInfo.usage;
     const char *error_usage_bit = nullptr;
@@ -2008,9 +2256,9 @@ bool cvdescriptorset::ValidateBufferUsage(BUFFER_STATE const *buffer_node, VkDes
     }
     if (error_usage_bit) {
         std::stringstream error_str;
-        error_str << "Buffer (" << buffer_node->buffer << ") with usage mask " << std::hex << std::showbase << usage
-                  << " being used for a descriptor update of type " << string_VkDescriptorType(type) << " does not have "
-                  << error_usage_bit << " set.";
+        error_str << "Buffer (" << report_data->FormatHandle(buffer_node->buffer) << ") with usage mask " << std::hex
+                  << std::showbase << usage << " being used for a descriptor update of type " << string_VkDescriptorType(type)
+                  << " does not have " << error_usage_bit << " set.";
         *error_msg = error_str.str();
         return false;
     }
@@ -2035,7 +2283,7 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         return false;
     }
     // Verify usage bits
-    if (!cvdescriptorset::ValidateBufferUsage(buffer_node, type, error_code, error_msg)) {
+    if (!cvdescriptorset::ValidateBufferUsage(report_data, buffer_node, type, error_code, error_msg)) {
         // error_msg will have been updated by ValidateBufferUsage()
         return false;
     }
@@ -2044,7 +2292,7 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         *error_code = "VUID-VkDescriptorBufferInfo-offset-00340";
         std::stringstream error_str;
         error_str << "VkDescriptorBufferInfo offset of " << buffer_info->offset << " is greater than or equal to buffer "
-                  << buffer_node->buffer << " size of " << buffer_node->createInfo.size;
+                  << report_data->FormatHandle(buffer_node->buffer) << " size of " << buffer_node->createInfo.size;
         *error_msg = error_str.str();
         return false;
     }
@@ -2053,7 +2301,8 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         if (!buffer_info->range) {
             *error_code = "VUID-VkDescriptorBufferInfo-range-00341";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is not VK_WHOLE_SIZE and is zero, which is not allowed.";
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer)
+                      << " VkDescriptorBufferInfo range is not VK_WHOLE_SIZE and is zero, which is not allowed.";
             *error_msg = error_str.str();
             return false;
         }
@@ -2061,8 +2310,9 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         if (buffer_info->range > (buffer_node->createInfo.size - buffer_info->offset)) {
             *error_code = "VUID-VkDescriptorBufferInfo-range-00342";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is " << buffer_info->range << " which is greater than buffer size ("
-                      << buffer_node->createInfo.size << ") minus requested offset of " << buffer_info->offset;
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer) << " VkDescriptorBufferInfo range is "
+                      << buffer_info->range << " which is greater than buffer size (" << buffer_node->createInfo.size
+                      << ") minus requested offset of " << buffer_info->offset;
             *error_msg = error_str.str();
             return false;
         }
@@ -2074,14 +2324,16 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         if (buffer_info->range != VK_WHOLE_SIZE && buffer_info->range > max_ub_range) {
             *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00332";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is " << buffer_info->range
-                      << " which is greater than this device's maxUniformBufferRange (" << max_ub_range << ")";
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer) << " VkDescriptorBufferInfo range is "
+                      << buffer_info->range << " which is greater than this device's maxUniformBufferRange (" << max_ub_range
+                      << ")";
             *error_msg = error_str.str();
             return false;
         } else if (buffer_info->range == VK_WHOLE_SIZE && (buffer_node->createInfo.size - buffer_info->offset) > max_ub_range) {
             *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00332";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is VK_WHOLE_SIZE but effective range "
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer)
+                      << " VkDescriptorBufferInfo range is VK_WHOLE_SIZE but effective range "
                       << "(" << (buffer_node->createInfo.size - buffer_info->offset) << ") is greater than this device's "
                       << "maxUniformBufferRange (" << max_ub_range << ")";
             *error_msg = error_str.str();
@@ -2092,14 +2344,16 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
         if (buffer_info->range != VK_WHOLE_SIZE && buffer_info->range > max_sb_range) {
             *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00333";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is " << buffer_info->range
-                      << " which is greater than this device's maxStorageBufferRange (" << max_sb_range << ")";
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer) << " VkDescriptorBufferInfo range is "
+                      << buffer_info->range << " which is greater than this device's maxStorageBufferRange (" << max_sb_range
+                      << ")";
             *error_msg = error_str.str();
             return false;
         } else if (buffer_info->range == VK_WHOLE_SIZE && (buffer_node->createInfo.size - buffer_info->offset) > max_sb_range) {
             *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00333";
             std::stringstream error_str;
-            error_str << "VkDescriptorBufferInfo range is VK_WHOLE_SIZE but effective range "
+            error_str << "For buffer " << report_data->FormatHandle(buffer_node->buffer)
+                      << " VkDescriptorBufferInfo range is VK_WHOLE_SIZE but effective range "
                       << "(" << (buffer_node->createInfo.size - buffer_info->offset) << ") is greater than this device's "
                       << "maxStorageBufferRange (" << max_sb_range << ")";
             *error_msg = error_str.str();
@@ -2108,6 +2362,21 @@ bool CoreChecks::ValidateBufferUpdate(VkDescriptorBufferInfo const *buffer_info,
     }
     return true;
 }
+
+bool CoreChecks::ValidateAccelerationStructureUpdate(VkAccelerationStructureKHR acc, const char *func_name, std::string *error_code,
+                                                     std::string *error_msg) const {
+    // First make sure that acceleration structure is valid
+    auto acc_node = GetAccelerationStructureState(acc);
+    // Any invalid acc struct should already be caught by object_tracker
+    assert(acc_node);
+    if (ValidateMemoryIsBoundToAccelerationStructure(acc_node, func_name, kVUIDUndefined)) {
+        *error_code = kVUIDUndefined;
+        *error_msg = "No memory bound to acceleration structure.";
+        return false;
+    }
+    return true;
+}
+
 // Verify that the contents of the update are ok, but don't perform actual update
 bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, const DescriptorSet *src_set,
                                           VkDescriptorType src_type, uint32_t src_index, const DescriptorSet *dst_set,
@@ -2148,7 +2417,8 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                     if (!ValidateSampler(update_sampler)) {
                         *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00325";
                         std::stringstream error_str;
-                        error_str << "Attempted copy update to sampler descriptor with invalid sampler: " << update_sampler << ".";
+                        error_str << "Attempted copy update to sampler descriptor with invalid sampler: "
+                                  << report_data->FormatHandle(update_sampler) << ".";
                         *error_msg = error_str.str();
                         return false;
                     }
@@ -2169,7 +2439,8 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                     if (!ValidateSampler(update_sampler)) {
                         *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00325";
                         std::stringstream error_str;
-                        error_str << "Attempted copy update to sampler descriptor with invalid sampler: " << update_sampler << ".";
+                        error_str << "Attempted copy update to sampler descriptor with invalid sampler: "
+                                  << report_data->FormatHandle(update_sampler) << ".";
                         *error_msg = error_str.str();
                         return false;
                     }
@@ -2179,11 +2450,14 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                 // Validate image
                 auto image_view = img_samp_desc->GetImageView();
                 auto image_layout = img_samp_desc->GetImageLayout();
-                if (!ValidateImageUpdate(image_view, image_layout, src_type, func_name, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted copy update to combined image sampler descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (image_view) {
+                    if (!ValidateImageUpdate(image_view, image_layout, src_type, func_name, error_code, error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted copy update to combined image sampler descriptor failed due to: "
+                                  << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2195,11 +2469,13 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                 auto img_desc = static_cast<const ImageDescriptor *>(src_desc);
                 auto image_view = img_desc->GetImageView();
                 auto image_layout = img_desc->GetImageLayout();
-                if (!ValidateImageUpdate(image_view, image_layout, src_type, func_name, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted copy update to image descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (image_view) {
+                    if (!ValidateImageUpdate(image_view, image_layout, src_type, func_name, error_code, error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted copy update to image descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2209,20 +2485,24 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                 const auto src_desc = src_set->GetDescriptorFromGlobalIndex(src_index + di);
                 if (!src_desc->updated) continue;
                 auto buffer_view = static_cast<const TexelDescriptor *>(src_desc)->GetBufferView();
-                auto bv_state = device_data->GetBufferViewState(buffer_view);
-                if (!bv_state) {
-                    *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00323";
-                    std::stringstream error_str;
-                    error_str << "Attempted copy update to texel buffer descriptor with invalid buffer view: " << buffer_view;
-                    *error_msg = error_str.str();
-                    return false;
-                }
-                auto buffer = bv_state->create_info.buffer;
-                if (!cvdescriptorset::ValidateBufferUsage(GetBufferState(buffer), src_type, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted copy update to texel buffer descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (buffer_view) {
+                    auto bv_state = device_data->GetBufferViewState(buffer_view);
+                    if (!bv_state) {
+                        *error_code = "VUID-VkWriteDescriptorSet-descriptorType-02994";
+                        std::stringstream error_str;
+                        error_str << "Attempted copy update to texel buffer descriptor with invalid buffer view: "
+                                  << report_data->FormatHandle(buffer_view);
+                        *error_msg = error_str.str();
+                        return false;
+                    }
+                    auto buffer = bv_state->create_info.buffer;
+                    if (!cvdescriptorset::ValidateBufferUsage(report_data, GetBufferState(buffer), src_type, error_code,
+                                                              error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted copy update to texel buffer descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2232,11 +2512,14 @@ bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet *update, con
                 const auto src_desc = src_set->GetDescriptorFromGlobalIndex(src_index + di);
                 if (!src_desc->updated) continue;
                 auto buffer = static_cast<const BufferDescriptor *>(src_desc)->GetBuffer();
-                if (!cvdescriptorset::ValidateBufferUsage(GetBufferState(buffer), src_type, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted copy update to buffer descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (buffer) {
+                    if (!cvdescriptorset::ValidateBufferUsage(report_data, GetBufferState(buffer), src_type, error_code,
+                                                              error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted copy update to buffer descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2339,7 +2622,8 @@ const BindingReqMap &cvdescriptorset::PrefilterBindRequestMap::FilteredMap(const
 //  descriptor updates and verify that for any binding boundaries that are crossed, the next binding(s) are all consistent
 //  Consistency means that their type, stage flags, and whether or not they use immutable samplers matches
 //  If so, return true. If not, fill in error_msg and return false
-bool cvdescriptorset::VerifyUpdateConsistency(DescriptorSetLayout::ConstBindingIterator current_binding, uint32_t offset,
+bool cvdescriptorset::VerifyUpdateConsistency(debug_report_data *report_data,
+                                              DescriptorSetLayout::ConstBindingIterator current_binding, uint32_t offset,
                                               uint32_t update_count, const char *type, const VkDescriptorSet set,
                                               std::string *error_msg) {
     bool pass = true;
@@ -2384,7 +2668,7 @@ bool cvdescriptorset::VerifyUpdateConsistency(DescriptorSetLayout::ConstBindingI
         if (current_binding.Layout()->IsPushDescriptor()) {
             error_str << " push descriptors";
         } else {
-            error_str << " descriptor set " << set;
+            error_str << " descriptor set " << report_data->FormatHandle(set);
         }
         error_str << " binding #" << orig_binding.Binding() << " with #" << update_count
                   << " descriptors being updated but this update oversteps the bounds of this binding and the next binding is "
@@ -2403,8 +2687,10 @@ bool CoreChecks::ValidateWriteUpdate(const DescriptorSet *dest_set, const VkWrit
     // Verify dst layout still valid
     if (dest_layout->destroyed) {
         *error_code = "VUID-VkWriteDescriptorSet-dstSet-00320";
-        string_sprintf(error_msg, "Cannot call %s to perform write update on %s which has been destroyed", func_name,
-                       dest_set->StringifySetAndLayout().c_str());
+        std::ostringstream str;
+        str << "Cannot call " << func_name << " to perform write update on " << dest_set->StringifySetAndLayout()
+            << " which has been destroyed";
+        *error_msg = str.str();
         return false;
     }
     // Verify dst binding exists
@@ -2544,7 +2830,7 @@ bool CoreChecks::ValidateWriteUpdate(const DescriptorSet *dest_set, const VkWrit
     }
 
     // Verify consecutive bindings match (if needed)
-    if (!VerifyUpdateConsistency(DescriptorSetLayout::ConstBindingIterator(dest_layout, update->dstBinding),
+    if (!VerifyUpdateConsistency(report_data, DescriptorSetLayout::ConstBindingIterator(dest_layout, update->dstBinding),
                                  update->dstArrayElement, update->descriptorCount, "write update to", dest_set->GetSet(),
                                  error_msg)) {
         // TODO : Should break out "consecutive binding updates" language into valid usage statements
@@ -2577,63 +2863,70 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet *dest_set, const 
                 auto image_layout = update->pImageInfo[di].imageLayout;
                 auto sampler = update->pImageInfo[di].sampler;
                 auto iv_state = GetImageViewState(image_view);
-                auto image_state = iv_state->image_state.get();
                 ImageSamplerDescriptor *desc = (ImageSamplerDescriptor *)dest_set->GetDescriptorFromGlobalIndex(index + di);
-                if (!ValidateImageUpdate(image_view, image_layout, update->descriptorType, func_name, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to combined image sampler descriptor failed due to: "
-                              << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
-                }
-                if (device_extensions.vk_khr_sampler_ycbcr_conversion) {
-                    if (desc->IsImmutableSampler()) {
-                        auto sampler_state = GetSamplerState(desc->GetSampler());
-                        if (iv_state && sampler_state) {
-                            if (iv_state->samplerConversion != sampler_state->samplerConversion) {
-                                *error_code = "VUID-VkWriteDescriptorSet-descriptorType-01948";
+                if (image_view) {
+                    auto image_state = iv_state->image_state.get();
+                    if (!ValidateImageUpdate(image_view, image_layout, update->descriptorType, func_name, error_code, error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to combined image sampler descriptor failed due to: "
+                                  << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
+                    if (device_extensions.vk_khr_sampler_ycbcr_conversion) {
+                        if (desc->IsImmutableSampler()) {
+                            auto sampler_state = GetSamplerState(desc->GetSampler());
+                            if (iv_state && sampler_state) {
+                                if (iv_state->samplerConversion != sampler_state->samplerConversion) {
+                                    *error_code = "VUID-VkWriteDescriptorSet-descriptorType-01948";
+                                    std::stringstream error_str;
+                                    error_str
+                                        << "Attempted write update to combined image sampler and image view and sampler ycbcr "
+                                           "conversions are not identical, sampler: "
+                                        << report_data->FormatHandle(desc->GetSampler())
+                                        << " image view: " << report_data->FormatHandle(iv_state->image_view) << ".";
+                                    *error_msg = error_str.str();
+                                    return false;
+                                }
+                            }
+                        } else {
+                            if (iv_state && (iv_state->samplerConversion != VK_NULL_HANDLE)) {
+                                *error_code = "VUID-VkWriteDescriptorSet-descriptorType-02738";
                                 std::stringstream error_str;
-                                error_str << "Attempted write update to combined image sampler and image view and sampler ycbcr "
-                                             "conversions are not identical, sampler: "
-                                          << desc->GetSampler() << " image view: " << iv_state->image_view << ".";
+                                error_str << "Because dstSet (" << report_data->FormatHandle(update->dstSet)
+                                          << ") is bound to image view (" << report_data->FormatHandle(iv_state->image_view)
+                                          << ") that includes a YCBCR conversion, it must have been allocated with a layout that "
+                                             "includes an immutable sampler.";
                                 *error_msg = error_str.str();
                                 return false;
                             }
                         }
-                    } else {
-                        if (iv_state && (iv_state->samplerConversion != VK_NULL_HANDLE)) {
-                            *error_code = "VUID-VkWriteDescriptorSet-descriptorType-02738";
+                    }
+                    if (sampler && !desc->IsImmutableSampler() && FormatIsMultiplane(image_state->createInfo.format)) {
+                        // multiplane formats must be created with mutable format bit
+                        if (0 == (image_state->createInfo.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
+                            *error_code = "VUID-VkDescriptorImageInfo-sampler-01564";
                             std::stringstream error_str;
-                            error_str << "Because dstSet (" << update->dstSet << ") is bound to image view ("
-                                      << iv_state->image_view
-                                      << ") that includes a YCBCR conversion, it must have been allocated with a layout that "
-                                         "includes an immutable sampler.";
+                            error_str << "image " << report_data->FormatHandle(image_state->image)
+                                      << " combined image sampler is a multi-planar "
+                                      << "format and was not was not created with the VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT";
                             *error_msg = error_str.str();
                             return false;
                         }
-                    }
-                }
-                if (sampler && !desc->IsImmutableSampler() && FormatIsMultiplane(image_state->createInfo.format)) {
-                    // multiplane formats must be created with mutable format bit
-                    if (0 == (image_state->createInfo.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
-                        *error_code = "VUID-VkDescriptorImageInfo-sampler-01564";
-                        std::stringstream error_str;
-                        error_str << "image " << HandleToUint64(image_state->image) << " combined image sampler is a multi-planar "
-                                  << "format and was not was not created with the VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT";
-                        *error_msg = error_str.str();
-                        return false;
-                    }
-                    // image view need aspect mask for only the planes supported of format
-                    VkImageAspectFlags legal_aspect_flags = (VK_IMAGE_ASPECT_PLANE_0_BIT | VK_IMAGE_ASPECT_PLANE_1_BIT);
-                    legal_aspect_flags |= (FormatPlaneCount(image_state->createInfo.format) == 3) ? VK_IMAGE_ASPECT_PLANE_2_BIT : 0;
-                    if (0 != (iv_state->create_info.subresourceRange.aspectMask & (~legal_aspect_flags))) {
-                        *error_code = "VUID-VkDescriptorImageInfo-sampler-01564";
-                        std::stringstream error_str;
-                        error_str << "image " << HandleToUint64(image_state->image) << " combined image sampler is a multi-planar "
-                                  << "format and " << HandleToUint64(iv_state->image_view) << " aspectMask must only include "
-                                  << string_VkImageAspectFlags(legal_aspect_flags).c_str();
-                        *error_msg = error_str.str();
-                        return false;
+                        // image view need aspect mask for only the planes supported of format
+                        VkImageAspectFlags legal_aspect_flags = (VK_IMAGE_ASPECT_PLANE_0_BIT | VK_IMAGE_ASPECT_PLANE_1_BIT);
+                        legal_aspect_flags |=
+                            (FormatPlaneCount(image_state->createInfo.format) == 3) ? VK_IMAGE_ASPECT_PLANE_2_BIT : 0;
+                        if (0 != (iv_state->create_info.subresourceRange.aspectMask & (~legal_aspect_flags))) {
+                            *error_code = "VUID-VkDescriptorImageInfo-sampler-01564";
+                            std::stringstream error_str;
+                            error_str << "image " << report_data->FormatHandle(image_state->image)
+                                      << " combined image sampler is a multi-planar "
+                                      << "format and " << report_data->FormatHandle(iv_state->image_view)
+                                      << " aspectMask must only include " << string_VkImageAspectFlags(legal_aspect_flags);
+                            *error_msg = error_str.str();
+                            return false;
+                        }
                     }
                 }
             }
@@ -2647,7 +2940,7 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet *dest_set, const 
                         *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00325";
                         std::stringstream error_str;
                         error_str << "Attempted write update to sampler descriptor with invalid sampler: "
-                                  << update->pImageInfo[di].sampler << ".";
+                                  << report_data->FormatHandle(update->pImageInfo[di].sampler) << ".";
                         *error_msg = error_str.str();
                         return false;
                     }
@@ -2667,11 +2960,13 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet *dest_set, const 
             for (uint32_t di = 0; di < update->descriptorCount; ++di) {
                 auto image_view = update->pImageInfo[di].imageView;
                 auto image_layout = update->pImageInfo[di].imageLayout;
-                if (!ValidateImageUpdate(image_view, image_layout, update->descriptorType, func_name, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to image descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (image_view) {
+                    if (!ValidateImageUpdate(image_view, image_layout, update->descriptorType, func_name, error_code, error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to image descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2680,29 +2975,33 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet *dest_set, const 
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
             for (uint32_t di = 0; di < update->descriptorCount; ++di) {
                 auto buffer_view = update->pTexelBufferView[di];
-                auto bv_state = GetBufferViewState(buffer_view);
-                if (!bv_state) {
-                    *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00323";
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to texel buffer descriptor with invalid buffer view: " << buffer_view;
-                    *error_msg = error_str.str();
-                    return false;
-                }
-                auto buffer = bv_state->create_info.buffer;
-                auto buffer_state = GetBufferState(buffer);
-                // Verify that buffer underlying the view hasn't been destroyed prematurely
-                if (!buffer_state) {
-                    *error_code = "VUID-VkWriteDescriptorSet-descriptorType-00323";
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to texel buffer descriptor failed because underlying buffer (" << buffer
-                              << ") has been destroyed: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
-                } else if (!cvdescriptorset::ValidateBufferUsage(buffer_state, update->descriptorType, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to texel buffer descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (buffer_view) {
+                    auto bv_state = GetBufferViewState(buffer_view);
+                    if (!bv_state) {
+                        *error_code = "VUID-VkWriteDescriptorSet-descriptorType-02994";
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to texel buffer descriptor with invalid buffer view: "
+                                  << report_data->FormatHandle(buffer_view);
+                        *error_msg = error_str.str();
+                        return false;
+                    }
+                    auto buffer = bv_state->create_info.buffer;
+                    auto buffer_state = GetBufferState(buffer);
+                    // Verify that buffer underlying the view hasn't been destroyed prematurely
+                    if (!buffer_state) {
+                        *error_code = "VUID-VkWriteDescriptorSet-descriptorType-02994";
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to texel buffer descriptor failed because underlying buffer ("
+                                  << report_data->FormatHandle(buffer) << ") has been destroyed: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    } else if (!cvdescriptorset::ValidateBufferUsage(report_data, buffer_state, update->descriptorType, error_code,
+                                                                     error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to texel buffer descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
@@ -2712,20 +3011,32 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet *dest_set, const 
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: {
             for (uint32_t di = 0; di < update->descriptorCount; ++di) {
-                if (!ValidateBufferUpdate(update->pBufferInfo + di, update->descriptorType, func_name, error_code, error_msg)) {
-                    std::stringstream error_str;
-                    error_str << "Attempted write update to buffer descriptor failed due to: " << error_msg->c_str();
-                    *error_msg = error_str.str();
-                    return false;
+                if (update->pBufferInfo[di].buffer) {
+                    if (!ValidateBufferUpdate(update->pBufferInfo + di, update->descriptorType, func_name, error_code, error_msg)) {
+                        std::stringstream error_str;
+                        error_str << "Attempted write update to buffer descriptor failed due to: " << error_msg->c_str();
+                        *error_msg = error_str.str();
+                        return false;
+                    }
                 }
             }
             break;
         }
         case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT:
             break;
-        case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV:
-            // XXX TODO
-            break;
+        case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV: {
+            const auto *accInfo = lvl_find_in_chain<VkWriteDescriptorSetAccelerationStructureKHR>(update->pNext);
+            for (uint32_t di = 0; di < update->descriptorCount; ++di) {
+                if (!ValidateAccelerationStructureUpdate(accInfo->pAccelerationStructures[di], func_name, error_code, error_msg)) {
+                    std::stringstream error_str;
+                    error_str << "Attempted write update to acceleration structure descriptor failed due to: "
+                              << error_msg->c_str();
+                    *error_msg = error_str.str();
+                    return false;
+                }
+            }
+
+        } break;
         default:
             assert(0);  // We've already verified update type so should never get here
             break;

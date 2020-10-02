@@ -63,7 +63,7 @@ bool ImageSubresourceLayoutMap::SubresourceLayout::operator==(const ImageSubreso
 }
 ImageSubresourceLayoutMap::ImageSubresourceLayoutMap(const IMAGE_STATE& image_state)
     : image_state_(image_state),
-      encoder_(image_state.range_encoder),
+      encoder_(image_state.subresource_encoder),
       layouts_(encoder_.SubresourceCount()),
       initial_layout_states_(),
       initial_layout_state_map_(encoder_.SubresourceCount()) {}
@@ -220,7 +220,7 @@ const InitialLayoutState* ImageSubresourceLayoutMap::GetSubresourceInitialLayout
 
 // TODO: make sure this paranoia check is sufficient and not too much.
 uintptr_t ImageSubresourceLayoutMap::CompatibilityKey() const {
-    return (reinterpret_cast<const uintptr_t>(&image_state_) ^ encoder_.AspectMask());
+    return (reinterpret_cast<uintptr_t>(&image_state_) ^ encoder_.AspectMask());
 }
 
 bool ImageSubresourceLayoutMap::UpdateFrom(const ImageSubresourceLayoutMap& other) {
