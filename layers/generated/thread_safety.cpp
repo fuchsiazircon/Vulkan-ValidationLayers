@@ -7150,6 +7150,23 @@ void ThreadSafety::PostCallRecordSetBufferCollectionConstraintsFUCHSIA(
     FinishReadObject(collection, "vkSetBufferCollectionConstraintsFUCHSIA");
 }
 
+void ThreadSafety::PreCallRecordSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkImageConstraintsInfoFUCHSIA*        pImageConstraintsInfo) {
+    StartReadObjectParentInstance(device, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+    StartReadObject(collection, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkImageConstraintsInfoFUCHSIA*        pImageConstraintsInfo,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+    FinishReadObject(collection, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+}
+
 void ThreadSafety::PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIA(
     VkDevice                                    device,
     VkBufferCollectionFUCHSIA                   collection,
@@ -7198,6 +7215,23 @@ void ThreadSafety::PostCallRecordGetBufferCollectionPropertiesFUCHSIA(
     VkResult                                    result) {
     FinishReadObjectParentInstance(device, "vkGetBufferCollectionPropertiesFUCHSIA");
     FinishReadObject(collection, "vkGetBufferCollectionPropertiesFUCHSIA");
+}
+
+void ThreadSafety::PreCallRecordGetBufferCollectionProperties2FUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    VkBufferCollectionProperties2FUCHSIA*       pProperties) {
+    StartReadObjectParentInstance(device, "vkGetBufferCollectionProperties2FUCHSIA");
+    StartReadObject(collection, "vkGetBufferCollectionProperties2FUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordGetBufferCollectionProperties2FUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    VkBufferCollectionProperties2FUCHSIA*       pProperties,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkGetBufferCollectionProperties2FUCHSIA");
+    FinishReadObject(collection, "vkGetBufferCollectionProperties2FUCHSIA");
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
 
