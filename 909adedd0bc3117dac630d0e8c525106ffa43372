@@ -16,6 +16,23 @@
       "message": "Also, don\u0027t you need to manually re-run the generator?",
       "revId": "909adedd0bc3117dac630d0e8c525106ffa43372",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "38947341_14fb545b",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 4
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-10-08T21:09:42Z",
+      "side": 1,
+      "message": "yes indeed.  sent follow-up CL to you John",
+      "revId": "909adedd0bc3117dac630d0e8c525106ffa43372",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
