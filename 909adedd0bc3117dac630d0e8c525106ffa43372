@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "aae790d0_3d200318",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 4
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 18051
+      },
+      "writtenOn": "2020-10-08T20:53:01Z",
+      "side": 1,
+      "message": "Also, don\u0027t you need to manually re-run the generator?",
+      "revId": "909adedd0bc3117dac630d0e8c525106ffa43372",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
