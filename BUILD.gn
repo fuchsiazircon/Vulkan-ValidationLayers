@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import("//build/python/python_action.gni")
 import("//build_overrides/vulkan_validation_layers.gni")
 
 vulkan_undefine_configs = []
@@ -134,14 +135,14 @@ chassis_sources = [
   "$vulkan_headers_dir/include/vulkan/vulkan.h",
   "layers/generated/chassis.cpp",
   "layers/generated/chassis.h",
-  "layers/layer_options.h",
-  "layers/layer_options.cpp",
-  "layers/vk_layer_settings_ext.h",
   "layers/generated/layer_chassis_dispatch.cpp",
   "layers/generated/layer_chassis_dispatch.h",
   "layers/generated/thread_safety.h",
   "layers/generated/vk_safe_struct.cpp",
   "layers/generated/vk_safe_struct.h",
+  "layers/layer_options.cpp",
+  "layers/layer_options.h",
+  "layers/vk_layer_settings_ext.h",
 ]
 
 layers = [ [
@@ -155,15 +156,11 @@ layers = [ [
     ] ]
 
 if (!is_android) {
-  action("vulkan_gen_json_files") {
+  python_action("vulkan_gen_json_files") {
     script = "build-gn/generate_vulkan_layers_json.py"
 
-    json_names = [
-      "VkLayer_khronos_validation.json",
-    ]
-    sources = [
-      "$vulkan_headers_dir/include/vulkan/vulkan_core.h",
-    ]
+    json_names = [ "VkLayer_khronos_validation.json" ]
+    sources = [ "$vulkan_headers_dir/include/vulkan/vulkan_core.h" ]
     outputs = []
     foreach(json_name, json_names) {
       sources += [ "layers/json/$json_name.in" ]
@@ -176,6 +173,7 @@ if (!is_android) {
     if (is_fuchsia) {
       args += [ "--no-path-prefix" ]
     }
+
     # The layer JSON files are part of the necessary data deps.
     data = outputs
   }
@@ -200,7 +198,10 @@ source_set("vulkan_layer_utils") {
     "layers/vk_layer_utils.h",
   ]
   if (is_fuchsia) {
-    sources += [ "layers/vk_layer_utils_minimal.cpp", "layers/vk_layer_utils_minimal.h" ]
+    sources += [
+      "layers/vk_layer_utils_minimal.cpp",
+      "layers/vk_layer_utils_minimal.h",
+    ]
   }
   public_configs = [
     "$vulkan_headers_dir:vulkan_headers_config",
@@ -210,9 +211,7 @@ source_set("vulkan_layer_utils") {
 
   configs -= vulkan_undefine_configs
   if (is_fuchsia) {
-    public_deps += [
-      "//third_party/Vulkan-Loader:dlopen_fuchsia",
-    ]
+    public_deps += [ "//third_party/Vulkan-Loader:dlopen_fuchsia" ]
   } else {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
@@ -262,9 +261,7 @@ foreach(layer_info, layers) {
     configs -= vulkan_undefine_configs
     configs += [ ":generated_layers_config" ]
     public_configs = [ ":vulkan_layer_config" ]
-    deps = [
-      ":vulkan_layer_utils",
-    ]
+    deps = [ ":vulkan_layer_utils" ]
     if (layer_info[2] != "") {
       deps += layer_info[2]
     }
@@ -325,9 +322,7 @@ source_set("micro_layer_common") {
   public_deps = []
   configs -= vulkan_undefine_configs
   if (is_fuchsia) {
-    public_deps = [
-      "//third_party/Vulkan-Loader:dlopen_fuchsia",
-    ]
+    public_deps = [ "//third_party/Vulkan-Loader:dlopen_fuchsia" ]
   } else {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
