@@ -7646,24 +7646,6 @@ struct safe_VkBufferCollectionCreateInfoFUCHSIA {
 #endif // VK_USE_PLATFORM_FUCHSIA
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
-struct safe_VkFuchsiaImageFormatFUCHSIA {
-    VkStructureType sType;
-    const void* pNext;
-    const void* imageFormat;
-    uint32_t imageFormatSize;
-    safe_VkFuchsiaImageFormatFUCHSIA(const VkFuchsiaImageFormatFUCHSIA* in_struct);
-    safe_VkFuchsiaImageFormatFUCHSIA(const safe_VkFuchsiaImageFormatFUCHSIA& copy_src);
-    safe_VkFuchsiaImageFormatFUCHSIA& operator=(const safe_VkFuchsiaImageFormatFUCHSIA& copy_src);
-    safe_VkFuchsiaImageFormatFUCHSIA();
-    ~safe_VkFuchsiaImageFormatFUCHSIA();
-    void initialize(const VkFuchsiaImageFormatFUCHSIA* in_struct);
-    void initialize(const safe_VkFuchsiaImageFormatFUCHSIA* copy_src);
-    VkFuchsiaImageFormatFUCHSIA *ptr() { return reinterpret_cast<VkFuchsiaImageFormatFUCHSIA *>(this); }
-    VkFuchsiaImageFormatFUCHSIA const *ptr() const { return reinterpret_cast<VkFuchsiaImageFormatFUCHSIA const *>(this); }
-};
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
 struct safe_VkImportMemoryBufferCollectionFUCHSIA {
     VkStructureType sType;
     const void* pNext;
