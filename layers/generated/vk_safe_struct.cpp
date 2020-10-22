@@ -32784,69 +32784,6 @@ void safe_VkBufferCollectionCreateInfoFUCHSIA::initialize(const safe_VkBufferCol
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 
-safe_VkFuchsiaImageFormatFUCHSIA::safe_VkFuchsiaImageFormatFUCHSIA(const VkFuchsiaImageFormatFUCHSIA* in_struct) :
-    sType(in_struct->sType),
-    imageFormat(in_struct->imageFormat),
-    imageFormatSize(in_struct->imageFormatSize)
-{
-    pNext = SafePnextCopy(in_struct->pNext);
-}
-
-safe_VkFuchsiaImageFormatFUCHSIA::safe_VkFuchsiaImageFormatFUCHSIA() :
-    sType(VK_STRUCTURE_TYPE_FUCHSIA_IMAGE_FORMAT_FUCHSIA),
-    pNext(nullptr),
-    imageFormat(nullptr)
-{}
-
-safe_VkFuchsiaImageFormatFUCHSIA::safe_VkFuchsiaImageFormatFUCHSIA(const safe_VkFuchsiaImageFormatFUCHSIA& copy_src)
-{
-    sType = copy_src.sType;
-    imageFormat = copy_src.imageFormat;
-    imageFormatSize = copy_src.imageFormatSize;
-    pNext = SafePnextCopy(copy_src.pNext);
-}
-
-safe_VkFuchsiaImageFormatFUCHSIA& safe_VkFuchsiaImageFormatFUCHSIA::operator=(const safe_VkFuchsiaImageFormatFUCHSIA& copy_src)
-{
-    if (&copy_src == this) return *this;
-
-    if (pNext)
-        FreePnextChain(pNext);
-
-    sType = copy_src.sType;
-    imageFormat = copy_src.imageFormat;
-    imageFormatSize = copy_src.imageFormatSize;
-    pNext = SafePnextCopy(copy_src.pNext);
-
-    return *this;
-}
-
-safe_VkFuchsiaImageFormatFUCHSIA::~safe_VkFuchsiaImageFormatFUCHSIA()
-{
-    if (pNext)
-        FreePnextChain(pNext);
-}
-
-void safe_VkFuchsiaImageFormatFUCHSIA::initialize(const VkFuchsiaImageFormatFUCHSIA* in_struct)
-{
-    sType = in_struct->sType;
-    imageFormat = in_struct->imageFormat;
-    imageFormatSize = in_struct->imageFormatSize;
-    pNext = SafePnextCopy(in_struct->pNext);
-}
-
-void safe_VkFuchsiaImageFormatFUCHSIA::initialize(const safe_VkFuchsiaImageFormatFUCHSIA* copy_src)
-{
-    sType = copy_src->sType;
-    imageFormat = copy_src->imageFormat;
-    imageFormatSize = copy_src->imageFormatSize;
-    pNext = SafePnextCopy(copy_src->pNext);
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-
 safe_VkImportMemoryBufferCollectionFUCHSIA::safe_VkImportMemoryBufferCollectionFUCHSIA(const VkImportMemoryBufferCollectionFUCHSIA* in_struct) :
     sType(in_struct->sType),
     collection(in_struct->collection),
@@ -36326,9 +36263,6 @@ void *SafePnextCopy(const void *pNext) {
             break;
 #endif // VK_USE_PLATFORM_ANDROID_KHR
 #ifdef VK_USE_PLATFORM_FUCHSIA
-        case VK_STRUCTURE_TYPE_FUCHSIA_IMAGE_FORMAT_FUCHSIA:
-            safe_pNext = new safe_VkFuchsiaImageFormatFUCHSIA(reinterpret_cast<const VkFuchsiaImageFormatFUCHSIA *>(pNext));
-            break;
         case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA:
             safe_pNext = new safe_VkImportMemoryBufferCollectionFUCHSIA(reinterpret_cast<const VkImportMemoryBufferCollectionFUCHSIA *>(pNext));
             break;
@@ -37121,9 +37055,6 @@ void FreePnextChain(const void *pNext) {
             break;
 #endif // VK_USE_PLATFORM_ANDROID_KHR
 #ifdef VK_USE_PLATFORM_FUCHSIA
-        case VK_STRUCTURE_TYPE_FUCHSIA_IMAGE_FORMAT_FUCHSIA:
-            delete reinterpret_cast<const safe_VkFuchsiaImageFormatFUCHSIA *>(header);
-            break;
         case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA:
             delete reinterpret_cast<const safe_VkImportMemoryBufferCollectionFUCHSIA *>(header);
             break;
