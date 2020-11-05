@@ -1,0 +1,44 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0c177a34_2441ce58",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 2
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-11-05T16:13:44Z",
+      "side": 1,
+      "message": "Include the bug number and specific motivation for this change. How was this verified as working ?",
+      "revId": "754b8e90d216adcc4fe52ff694e69ab560ebe60e",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "ce307adb_4062620e",
+        "filename": "build-gn/generate_vulkan_layers_json.py",
+        "patchSetId": 2
+      },
+      "lineNbr": 41,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2020-11-05T16:13:44Z",
+      "side": 1,
+      "message": "add Fuchsia here",
+      "range": {
+        "startLine": 41,
+        "startChar": 0,
+        "endLine": 41,
+        "endChar": 40
+      },
+      "revId": "754b8e90d216adcc4fe52ff694e69ab560ebe60e",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
