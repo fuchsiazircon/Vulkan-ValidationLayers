@@ -2073,6 +2073,13 @@ VkResult DispatchGetSemaphoreZirconHandleFUCHSIA(
     const VkSemaphoreGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
     zx_handle_t*                                pZirconHandle);
 #endif // VK_USE_PLATFORM_FUCHSIA
+void DispatchCmdWriteCompactImageMemorySizeFUCHSIA(
+    VkCommandBuffer                             commandBuffer,
+    VkImage                                     image,
+    VkImageLayout                               imageLayout,
+    VkBuffer                                    buffer,
+    VkDeviceSize                                bufferOffset,
+    const VkImageSubresourceLayers*             pSubresourceLayers);
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 VkResult DispatchCreateAccelerationStructureKHR(
     VkDevice                                    device,

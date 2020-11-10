@@ -7301,6 +7301,32 @@ void ThreadSafety::PostCallRecordGetSemaphoreZirconHandleFUCHSIA(
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
 
+void ThreadSafety::PreCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
+    VkCommandBuffer                             commandBuffer,
+    VkImage                                     image,
+    VkImageLayout                               imageLayout,
+    VkBuffer                                    buffer,
+    VkDeviceSize                                bufferOffset,
+    const VkImageSubresourceLayers*             pSubresourceLayers) {
+    StartWriteObject(commandBuffer, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    StartReadObject(image, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    StartReadObject(buffer, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
+    VkCommandBuffer                             commandBuffer,
+    VkImage                                     image,
+    VkImageLayout                               imageLayout,
+    VkBuffer                                    buffer,
+    VkDeviceSize                                bufferOffset,
+    const VkImageSubresourceLayers*             pSubresourceLayers) {
+    FinishWriteObject(commandBuffer, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    FinishReadObject(image, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    FinishReadObject(buffer, "vkCmdWriteCompactImageMemorySizeFUCHSIA");
+    // Host access to commandBuffer must be externally synchronized
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 void ThreadSafety::PreCallRecordCreateAccelerationStructureKHR(
