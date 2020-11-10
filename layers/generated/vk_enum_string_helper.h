@@ -1953,6 +1953,8 @@ static inline const char* string_VkImageCreateFlagBits(VkImageCreateFlagBits inp
             return "VK_IMAGE_CREATE_ALIAS_BIT";
         case VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT:
             return "VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT";
+        case VK_IMAGE_CREATE_COMPACT_BIT_FUCHSIA:
+            return "VK_IMAGE_CREATE_COMPACT_BIT_FUCHSIA";
         case VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV:
             return "VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV";
         case VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT:
