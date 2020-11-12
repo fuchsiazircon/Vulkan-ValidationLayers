@@ -2547,6 +2547,12 @@ bool PreCallValidateGetPhysicalDeviceDirectFBPresentationSupportEXT(
     uint32_t                                    queueFamilyIndex,
     IDirectFB*                                  dfb) const;
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
+bool PreCallValidateModifyMemoryRangesFUCHSIA(
+    VkDevice                                    device,
+    VkMemoryOpFlagsFUCHSIA                      op,
+    uint32_t                                    memoryRangeCount,
+    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
+    VkMemoryOpResultFUCHSIA*                    pOpResults) const;
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 bool PreCallValidateCreateBufferCollectionFUCHSIA(

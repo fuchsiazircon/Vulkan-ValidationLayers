@@ -3906,6 +3906,42 @@ template <> struct LvlSTypeMap<VK_STRUCTURE_TYPE_DIRECTFB_SURFACE_CREATE_INFO_EX
 };
 
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
+// Map type VkPhysicalDeviceMemoryControlPropertiesFUCHSIA to id VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA
+template <> struct LvlTypeMap<VkPhysicalDeviceMemoryControlPropertiesFUCHSIA> {
+    static const VkStructureType kSType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA;
+};
+
+template <> struct LvlSTypeMap<VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA> {
+    typedef VkPhysicalDeviceMemoryControlPropertiesFUCHSIA Type;
+};
+
+// Map type VkMemoryRangeFUCHSIA to id VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA
+template <> struct LvlTypeMap<VkMemoryRangeFUCHSIA> {
+    static const VkStructureType kSType = VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA;
+};
+
+template <> struct LvlSTypeMap<VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA> {
+    typedef VkMemoryRangeFUCHSIA Type;
+};
+
+// Map type VkMemoryOpResultFUCHSIA to id VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA
+template <> struct LvlTypeMap<VkMemoryOpResultFUCHSIA> {
+    static const VkStructureType kSType = VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA;
+};
+
+template <> struct LvlSTypeMap<VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA> {
+    typedef VkMemoryOpResultFUCHSIA Type;
+};
+
+// Map type VkControlOpsMemoryAllocateInfoFUCHSIA to id VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA
+template <> struct LvlTypeMap<VkControlOpsMemoryAllocateInfoFUCHSIA> {
+    static const VkStructureType kSType = VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA;
+};
+
+template <> struct LvlSTypeMap<VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA> {
+    typedef VkControlOpsMemoryAllocateInfoFUCHSIA Type;
+};
+
 #ifdef VK_USE_PLATFORM_FUCHSIA
 // Map type VkBufferCollectionCreateInfoFUCHSIA to id VK_STRUCTURE_TYPE_BUFFER_COLLECTION_CREATE_INFO_FUCHSIA
 template <> struct LvlTypeMap<VkBufferCollectionCreateInfoFUCHSIA> {

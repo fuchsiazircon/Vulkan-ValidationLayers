@@ -32724,6 +32724,268 @@ void safe_VkDirectFBSurfaceCreateInfoEXT::initialize(const safe_VkDirectFBSurfac
 }
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
 
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    wholeMemoryOperations(in_struct->wholeMemoryOperations),
+    endMemoryOperations(in_struct->endMemoryOperations),
+    startMemoryOperations(in_struct->startMemoryOperations),
+    arbitraryMemoryOperations(in_struct->arbitraryMemoryOperations),
+    initialMemoryOperations(in_struct->initialMemoryOperations),
+    memoryOperationGranularity(in_struct->memoryOperationGranularity),
+    memoryTypeBits(in_struct->memoryTypeBits)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    wholeMemoryOperations = copy_src.wholeMemoryOperations;
+    endMemoryOperations = copy_src.endMemoryOperations;
+    startMemoryOperations = copy_src.startMemoryOperations;
+    arbitraryMemoryOperations = copy_src.arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src.initialMemoryOperations;
+    memoryOperationGranularity = copy_src.memoryOperationGranularity;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::operator=(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    wholeMemoryOperations = copy_src.wholeMemoryOperations;
+    endMemoryOperations = copy_src.endMemoryOperations;
+    startMemoryOperations = copy_src.startMemoryOperations;
+    arbitraryMemoryOperations = copy_src.arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src.initialMemoryOperations;
+    memoryOperationGranularity = copy_src.memoryOperationGranularity;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::~safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::initialize(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    wholeMemoryOperations = in_struct->wholeMemoryOperations;
+    endMemoryOperations = in_struct->endMemoryOperations;
+    startMemoryOperations = in_struct->startMemoryOperations;
+    arbitraryMemoryOperations = in_struct->arbitraryMemoryOperations;
+    initialMemoryOperations = in_struct->initialMemoryOperations;
+    memoryOperationGranularity = in_struct->memoryOperationGranularity;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::initialize(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    wholeMemoryOperations = copy_src->wholeMemoryOperations;
+    endMemoryOperations = copy_src->endMemoryOperations;
+    startMemoryOperations = copy_src->startMemoryOperations;
+    arbitraryMemoryOperations = copy_src->arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src->initialMemoryOperations;
+    memoryOperationGranularity = copy_src->memoryOperationGranularity;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA(const VkMemoryRangeFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    memory(in_struct->memory),
+    offset(in_struct->offset),
+    size(in_struct->size)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA(const safe_VkMemoryRangeFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    memory = copy_src.memory;
+    offset = copy_src.offset;
+    size = copy_src.size;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkMemoryRangeFUCHSIA& safe_VkMemoryRangeFUCHSIA::operator=(const safe_VkMemoryRangeFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memory = copy_src.memory;
+    offset = copy_src.offset;
+    size = copy_src.size;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkMemoryRangeFUCHSIA::~safe_VkMemoryRangeFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkMemoryRangeFUCHSIA::initialize(const VkMemoryRangeFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    memory = in_struct->memory;
+    offset = in_struct->offset;
+    size = in_struct->size;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkMemoryRangeFUCHSIA::initialize(const safe_VkMemoryRangeFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    memory = copy_src->memory;
+    offset = copy_src->offset;
+    size = copy_src->size;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA(const VkMemoryOpResultFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    discardedOffset(in_struct->discardedOffset),
+    discardedSize(in_struct->discardedSize)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA(const safe_VkMemoryOpResultFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    discardedOffset = copy_src.discardedOffset;
+    discardedSize = copy_src.discardedSize;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkMemoryOpResultFUCHSIA& safe_VkMemoryOpResultFUCHSIA::operator=(const safe_VkMemoryOpResultFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    discardedOffset = copy_src.discardedOffset;
+    discardedSize = copy_src.discardedSize;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkMemoryOpResultFUCHSIA::~safe_VkMemoryOpResultFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkMemoryOpResultFUCHSIA::initialize(const VkMemoryOpResultFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    discardedOffset = in_struct->discardedOffset;
+    discardedSize = in_struct->discardedSize;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkMemoryOpResultFUCHSIA::initialize(const safe_VkMemoryOpResultFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    discardedOffset = copy_src->discardedOffset;
+    discardedSize = copy_src->discardedSize;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    supportedOperations(in_struct->supportedOperations),
+    initialOperations(in_struct->initialOperations)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    supportedOperations = copy_src.supportedOperations;
+    initialOperations = copy_src.initialOperations;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA& safe_VkControlOpsMemoryAllocateInfoFUCHSIA::operator=(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    supportedOperations = copy_src.supportedOperations;
+    initialOperations = copy_src.initialOperations;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::~safe_VkControlOpsMemoryAllocateInfoFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkControlOpsMemoryAllocateInfoFUCHSIA::initialize(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    supportedOperations = in_struct->supportedOperations;
+    initialOperations = in_struct->initialOperations;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkControlOpsMemoryAllocateInfoFUCHSIA::initialize(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    supportedOperations = copy_src->supportedOperations;
+    initialOperations = copy_src->initialOperations;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 
@@ -36237,6 +36499,12 @@ void *SafePnextCopy(const void *pNext) {
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_ROBUSTNESS_FEATURES_EXT:
             safe_pNext = new safe_VkPhysicalDeviceImageRobustnessFeaturesEXT(reinterpret_cast<const VkPhysicalDeviceImageRobustnessFeaturesEXT *>(pNext));
             break;
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA:
+            safe_pNext = new safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(reinterpret_cast<const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA:
+            safe_pNext = new safe_VkControlOpsMemoryAllocateInfoFUCHSIA(reinterpret_cast<const VkControlOpsMemoryAllocateInfoFUCHSIA *>(pNext));
+            break;
 #ifdef VK_ENABLE_BETA_EXTENSIONS
         case VK_STRUCTURE_TYPE_DEFERRED_OPERATION_INFO_KHR:
             safe_pNext = new safe_VkDeferredOperationInfoKHR(reinterpret_cast<const VkDeferredOperationInfoKHR *>(pNext));
@@ -37028,6 +37296,12 @@ void FreePnextChain(const void *pNext) {
             break;
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_ROBUSTNESS_FEATURES_EXT:
             delete reinterpret_cast<const safe_VkPhysicalDeviceImageRobustnessFeaturesEXT *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA:
+            delete reinterpret_cast<const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA:
+            delete reinterpret_cast<const safe_VkControlOpsMemoryAllocateInfoFUCHSIA *>(header);
             break;
 #ifdef VK_ENABLE_BETA_EXTENSIONS
         case VK_STRUCTURE_TYPE_DEFERRED_OPERATION_INFO_KHR:
