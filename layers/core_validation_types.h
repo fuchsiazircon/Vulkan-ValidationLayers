@@ -210,6 +210,7 @@ struct DEVICE_MEMORY_STATE : public BASE_NODE {
     bool is_import;
     bool is_import_ahb;  // The VUID check depends on if the imported memory is for AHB
     bool unprotected;    // can't be used for protected memory
+    bool supports_memory_control;
     VkExternalMemoryHandleTypeFlags export_handle_type_flags;
     VkExternalMemoryHandleTypeFlags import_handle_type_flags;
     std::unordered_set<VulkanTypedHandle> obj_bindings;  // objects bound to this memory
@@ -238,6 +239,7 @@ struct DEVICE_MEMORY_STATE : public BASE_NODE {
           is_import(false),
           is_import_ahb(false),
           unprotected(true),
+          supports_memory_control(false),
           export_handle_type_flags(0),
           import_handle_type_flags(0),
           mapped_range{},
