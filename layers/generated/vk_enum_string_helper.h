@@ -240,6 +240,8 @@ static inline const char* string_VkStructureType(VkStructureType input_value)
             return "VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO";
         case VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT:
             return "VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT";
+        case VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA:
+            return "VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA";
         case VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_NV:
             return "VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_NV";
         case VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR:
@@ -530,8 +532,12 @@ static inline const char* string_VkStructureType(VkStructureType input_value)
             return "VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT";
         case VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO:
             return "VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO";
+        case VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA:
+            return "VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA";
         case VK_STRUCTURE_TYPE_MEMORY_PRIORITY_ALLOCATE_INFO_EXT:
             return "VK_STRUCTURE_TYPE_MEMORY_PRIORITY_ALLOCATE_INFO_EXT";
+        case VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA:
+            return "VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA";
         case VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2:
             return "VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2";
         case VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR:
@@ -668,6 +674,8 @@ static inline const char* string_VkStructureType(VkStructureType input_value)
             return "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES";
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT:
             return "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT";
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA:
+            return "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA";
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT:
             return "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT";
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2:
@@ -6841,6 +6849,43 @@ static inline std::string string_VkImageFormatConstraintsFlagsFUCHSIA(VkImageFor
     return ret;
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
+
+static inline const char* string_VkMemoryOpFlagBitsFUCHSIA(VkMemoryOpFlagBitsFUCHSIA input_value)
+{
+    switch ((VkMemoryOpFlagBitsFUCHSIA)input_value)
+    {
+        case VK_MEMORY_OP_COMMIT_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_COMMIT_BIT_FUCHSIA";
+        case VK_MEMORY_OP_DECOMMIT_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_DECOMMIT_BIT_FUCHSIA";
+        case VK_MEMORY_OP_LOCK_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_LOCK_BIT_FUCHSIA";
+        case VK_MEMORY_OP_PIN_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_PIN_BIT_FUCHSIA";
+        case VK_MEMORY_OP_UNLOCK_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_UNLOCK_BIT_FUCHSIA";
+        case VK_MEMORY_OP_UNPIN_BIT_FUCHSIA:
+            return "VK_MEMORY_OP_UNPIN_BIT_FUCHSIA";
+        default:
+            return "Unhandled VkMemoryOpFlagBitsFUCHSIA";
+    }
+}
+
+static inline std::string string_VkMemoryOpFlagsFUCHSIA(VkMemoryOpFlagsFUCHSIA input_value)
+{
+    std::string ret;
+    int index = 0;
+    while(input_value) {
+        if (input_value & 1) {
+            if( !ret.empty()) ret.append("|");
+            ret.append(string_VkMemoryOpFlagBitsFUCHSIA(static_cast<VkMemoryOpFlagBitsFUCHSIA>(1 << index)));
+        }
+        ++index;
+        input_value >>= 1;
+    }
+    if( ret.empty()) ret.append(string_VkMemoryOpFlagBitsFUCHSIA(static_cast<VkMemoryOpFlagBitsFUCHSIA>(0)));
+    return ret;
+}
 
 
 #ifdef VK_ENABLE_BETA_EXTENSIONS
