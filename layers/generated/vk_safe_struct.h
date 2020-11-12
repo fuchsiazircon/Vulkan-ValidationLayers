@@ -7628,6 +7628,76 @@ struct safe_VkDirectFBSurfaceCreateInfoEXT {
 };
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
 
+struct safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkMemoryOpFlagsFUCHSIA wholeMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA endMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA startMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA arbitraryMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA initialMemoryOperations;
+    VkDeviceSize memoryOperationGranularity;
+    uint32_t memoryTypeBits;
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& operator=(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA();
+    ~safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA();
+    void initialize(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct);
+    void initialize(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* copy_src);
+    VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *ptr() { return reinterpret_cast<VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(this); }
+    VkPhysicalDeviceMemoryControlPropertiesFUCHSIA const *ptr() const { return reinterpret_cast<VkPhysicalDeviceMemoryControlPropertiesFUCHSIA const *>(this); }
+};
+
+struct safe_VkMemoryRangeFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkDeviceMemory memory;
+    VkDeviceSize offset;
+    VkDeviceSize size;
+    safe_VkMemoryRangeFUCHSIA(const VkMemoryRangeFUCHSIA* in_struct);
+    safe_VkMemoryRangeFUCHSIA(const safe_VkMemoryRangeFUCHSIA& copy_src);
+    safe_VkMemoryRangeFUCHSIA& operator=(const safe_VkMemoryRangeFUCHSIA& copy_src);
+    safe_VkMemoryRangeFUCHSIA();
+    ~safe_VkMemoryRangeFUCHSIA();
+    void initialize(const VkMemoryRangeFUCHSIA* in_struct);
+    void initialize(const safe_VkMemoryRangeFUCHSIA* copy_src);
+    VkMemoryRangeFUCHSIA *ptr() { return reinterpret_cast<VkMemoryRangeFUCHSIA *>(this); }
+    VkMemoryRangeFUCHSIA const *ptr() const { return reinterpret_cast<VkMemoryRangeFUCHSIA const *>(this); }
+};
+
+struct safe_VkMemoryOpResultFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkDeviceSize discardedOffset;
+    VkDeviceSize discardedSize;
+    safe_VkMemoryOpResultFUCHSIA(const VkMemoryOpResultFUCHSIA* in_struct);
+    safe_VkMemoryOpResultFUCHSIA(const safe_VkMemoryOpResultFUCHSIA& copy_src);
+    safe_VkMemoryOpResultFUCHSIA& operator=(const safe_VkMemoryOpResultFUCHSIA& copy_src);
+    safe_VkMemoryOpResultFUCHSIA();
+    ~safe_VkMemoryOpResultFUCHSIA();
+    void initialize(const VkMemoryOpResultFUCHSIA* in_struct);
+    void initialize(const safe_VkMemoryOpResultFUCHSIA* copy_src);
+    VkMemoryOpResultFUCHSIA *ptr() { return reinterpret_cast<VkMemoryOpResultFUCHSIA *>(this); }
+    VkMemoryOpResultFUCHSIA const *ptr() const { return reinterpret_cast<VkMemoryOpResultFUCHSIA const *>(this); }
+};
+
+struct safe_VkControlOpsMemoryAllocateInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkMemoryOpFlagsFUCHSIA supportedOperations;
+    VkMemoryOpFlagsFUCHSIA initialOperations;
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA& operator=(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA();
+    ~safe_VkControlOpsMemoryAllocateInfoFUCHSIA();
+    void initialize(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA* copy_src);
+    VkControlOpsMemoryAllocateInfoFUCHSIA *ptr() { return reinterpret_cast<VkControlOpsMemoryAllocateInfoFUCHSIA *>(this); }
+    VkControlOpsMemoryAllocateInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkControlOpsMemoryAllocateInfoFUCHSIA const *>(this); }
+};
+
 #ifdef VK_USE_PLATFORM_FUCHSIA
 struct safe_VkBufferCollectionCreateInfoFUCHSIA {
     VkStructureType sType;

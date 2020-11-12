@@ -7111,6 +7111,25 @@ void ThreadSafety::PostCallRecordCreateDirectFBSurfaceEXT(
 }
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
 
+void ThreadSafety::PreCallRecordModifyMemoryRangesFUCHSIA(
+    VkDevice                                    device,
+    VkMemoryOpFlagsFUCHSIA                      op,
+    uint32_t                                    memoryRangeCount,
+    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
+    VkMemoryOpResultFUCHSIA*                    pOpResults) {
+    StartReadObjectParentInstance(device, "vkModifyMemoryRangesFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordModifyMemoryRangesFUCHSIA(
+    VkDevice                                    device,
+    VkMemoryOpFlagsFUCHSIA                      op,
+    uint32_t                                    memoryRangeCount,
+    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
+    VkMemoryOpResultFUCHSIA*                    pOpResults,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkModifyMemoryRangesFUCHSIA");
+}
+
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 void ThreadSafety::PreCallRecordCreateBufferCollectionFUCHSIA(

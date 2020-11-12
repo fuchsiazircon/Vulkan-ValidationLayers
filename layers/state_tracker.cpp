@@ -738,6 +738,11 @@ void ValidationStateTracker::AddMemObjInfo(void *object, const VkDeviceMemory me
         mem_info->export_handle_type_flags = export_info->handleTypes;
     }
 
+    auto supports_memory_control = lvl_find_in_chain<VkControlOpsMemoryAllocateInfoFUCHSIA>(pAllocateInfo->pNext);
+    if (supports_memory_control && supports_memory_control->supportedOperations) {
+        mem_info->supports_memory_control = true;;
+    }
+
     // Assumes validation already for only a single import operation in the pNext
 #ifdef VK_USE_PLATFORM_WIN32_KHR
     auto win32_import = lvl_find_in_chain<VkImportMemoryWin32HandleInfoKHR>(pAllocateInfo->pNext);

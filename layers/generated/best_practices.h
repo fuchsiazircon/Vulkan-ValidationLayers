@@ -1514,6 +1514,15 @@ void PostCallRecordCreateDirectFBSurfaceEXT(
 
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
 
+void PostCallRecordModifyMemoryRangesFUCHSIA(
+    VkDevice                                    device,
+    VkMemoryOpFlagsFUCHSIA                      op,
+    uint32_t                                    memoryRangeCount,
+    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
+    VkMemoryOpResultFUCHSIA*                    pOpResults,
+    VkResult                                    result);
+
+
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 void PostCallRecordCreateBufferCollectionFUCHSIA(
