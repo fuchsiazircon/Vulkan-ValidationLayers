@@ -7968,6 +7968,34 @@ void DispatchCmdWriteCompactImageMemorySizeFUCHSIA(
 
 }
 
+VkResult DispatchModifyMemoryRangesFUCHSIA(
+    VkDevice                                    device,
+    VkMemoryOpFlagsFUCHSIA                      op,
+    uint32_t                                    memoryRangeCount,
+    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
+    VkMemoryOpResultFUCHSIA*                    pOpResults)
+{
+    auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
+    if (!wrap_handles) return layer_data->device_dispatch_table.ModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
+    safe_VkMemoryRangeFUCHSIA *local_pMemoryRanges = NULL;
+    {
+        if (pMemoryRanges) {
+            local_pMemoryRanges = new safe_VkMemoryRangeFUCHSIA[memoryRangeCount];
+            for (uint32_t index0 = 0; index0 < memoryRangeCount; ++index0) {
+                local_pMemoryRanges[index0].initialize(&pMemoryRanges[index0]);
+                if (pMemoryRanges[index0].memory) {
+                    local_pMemoryRanges[index0].memory = layer_data->Unwrap(pMemoryRanges[index0].memory);
+                }
+            }
+        }
+    }
+    VkResult result = layer_data->device_dispatch_table.ModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, (const VkMemoryRangeFUCHSIA*)local_pMemoryRanges, pOpResults);
+    if (local_pMemoryRanges) {
+        delete[] local_pMemoryRanges;
+    }
+    return result;
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 VkResult DispatchCreateAccelerationStructureKHR(
