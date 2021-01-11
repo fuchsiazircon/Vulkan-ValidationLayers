@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import("//build_overrides/build.gni")
 import("//build_overrides/vulkan_validation_layers.gni")
 
 vulkan_undefine_configs = []
@@ -228,7 +229,7 @@ source_set("vulkan_layer_utils") {
     public_deps += [
       "//third_party/Vulkan-Loader:dlopen_fuchsia",
     ]
-  } else {
+  } else if (build_with_chromium) {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
   }
@@ -270,7 +271,7 @@ foreach(layer_info, layers) {
     if (is_fuchsia) {
       configs -= [ "//build/config/fuchsia:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
-    } else {
+    } else if (build_with_chromium) {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
     }
@@ -291,7 +292,7 @@ foreach(layer_info, layers) {
     if (is_linux || is_android || is_fuchsia) {
       ldflags += [ "-Wl,-Bsymbolic,--exclude-libs,ALL" ]
     }
-    if (!is_fuchsia && use_x11) {
+    if (!is_fuchsia && (defined(use_x11) && use_x11)) {
       defines += [ "VK_USE_PLATFORM_XLIB_KHR" ]
     }
     if (is_android) {
@@ -334,16 +335,15 @@ source_set("micro_layer_common") {
     "layers/vk_layer_utils_minimal.h",
   ]
   public_configs += [
-    "$vulkan_headers_dir:vulkan_headers_config",
     ":vulkan_internal_config",
   ]
-  public_deps = []
+  public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
   configs -= vulkan_undefine_configs
   if (is_fuchsia) {
-    public_deps = [
+    public_deps += [
       "//third_party/Vulkan-Loader:dlopen_fuchsia",
     ]
-  } else {
+  } else if (build_with_chromium) {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
   }
