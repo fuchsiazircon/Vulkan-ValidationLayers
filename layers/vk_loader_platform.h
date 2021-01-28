@@ -29,7 +29,7 @@
 #endif  // _WIN32
 
 #if defined(__Fuchsia__)
-#include "dlopen_fuchsia.h"
+//#include "dlopen_fuchsia.h"
 #endif  // defined(__Fuchsia__)
 
 #include "vulkan/vk_platform.h"
@@ -107,7 +107,7 @@ static inline char *loader_platform_dirname(char *path) { return dirname(path); 
 typedef void *loader_platform_dl_handle;
 static inline loader_platform_dl_handle loader_platform_open_library_or_driver(const char *libPath, bool driver) {
 #ifdef __Fuchsia__
-    return dlopen_fuchsia(libPath, RTLD_LAZY | RTLD_LOCAL, driver);
+    return NULL;//dlopen_fuchsia(libPath, RTLD_LAZY | RTLD_LOCAL, driver);
 #else
     // When loading the library, we use RTLD_LAZY so that not all symbols have to be
     // resolved at this time (which improves performance). Note that if not all symbols
@@ -121,7 +121,7 @@ static inline loader_platform_dl_handle loader_platform_open_library(const char 
 }
 static inline const char *loader_platform_open_library_error(const char *libPath) {
 #ifdef __Fuchsia__
-    return dlerror_fuchsia();
+    return NULL;// dlerror_fuchsia();
 #else
     return dlerror();
 #endif
