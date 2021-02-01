@@ -33641,7 +33641,8 @@ safe_VkImageConstraintsInfoFUCHSIA::safe_VkImageConstraintsInfoFUCHSIA(const VkI
     maxBufferCount(in_struct->maxBufferCount),
     minBufferCountForCamping(in_struct->minBufferCountForCamping),
     minBufferCountForDedicatedSlack(in_struct->minBufferCountForDedicatedSlack),
-    minBufferCountForSharedSlack(in_struct->minBufferCountForSharedSlack)
+    minBufferCountForSharedSlack(in_struct->minBufferCountForSharedSlack),
+    flags(in_struct->flags)
 {
     pNext = SafePnextCopy(in_struct->pNext);
     if (createInfoCount && in_struct->pCreateInfos) {
@@ -33676,6 +33677,7 @@ safe_VkImageConstraintsInfoFUCHSIA::safe_VkImageConstraintsInfoFUCHSIA(const saf
     minBufferCountForCamping = copy_src.minBufferCountForCamping;
     minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
     minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
     pNext = SafePnextCopy(copy_src.pNext);
     if (createInfoCount && copy_src.pCreateInfos) {
         pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
@@ -33711,6 +33713,7 @@ safe_VkImageConstraintsInfoFUCHSIA& safe_VkImageConstraintsInfoFUCHSIA::operator
     minBufferCountForCamping = copy_src.minBufferCountForCamping;
     minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
     minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
     pNext = SafePnextCopy(copy_src.pNext);
     if (createInfoCount && copy_src.pCreateInfos) {
         pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
@@ -33749,6 +33752,7 @@ void safe_VkImageConstraintsInfoFUCHSIA::initialize(const VkImageConstraintsInfo
     minBufferCountForCamping = in_struct->minBufferCountForCamping;
     minBufferCountForDedicatedSlack = in_struct->minBufferCountForDedicatedSlack;
     minBufferCountForSharedSlack = in_struct->minBufferCountForSharedSlack;
+    flags = in_struct->flags;
     pNext = SafePnextCopy(in_struct->pNext);
     if (createInfoCount && in_struct->pCreateInfos) {
         pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
@@ -33775,6 +33779,7 @@ void safe_VkImageConstraintsInfoFUCHSIA::initialize(const safe_VkImageConstraint
     minBufferCountForCamping = copy_src->minBufferCountForCamping;
     minBufferCountForDedicatedSlack = copy_src->minBufferCountForDedicatedSlack;
     minBufferCountForSharedSlack = copy_src->minBufferCountForSharedSlack;
+    flags = copy_src->flags;
     pNext = SafePnextCopy(copy_src->pNext);
     if (createInfoCount && copy_src->pCreateInfos) {
         pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
