@@ -7883,6 +7883,7 @@ struct safe_VkImageConstraintsInfoFUCHSIA {
     uint32_t minBufferCountForCamping;
     uint32_t minBufferCountForDedicatedSlack;
     uint32_t minBufferCountForSharedSlack;
+    VkImageConstraintsInfoFlagsFUCHSIA flags;
     safe_VkImageConstraintsInfoFUCHSIA(const VkImageConstraintsInfoFUCHSIA* in_struct);
     safe_VkImageConstraintsInfoFUCHSIA(const safe_VkImageConstraintsInfoFUCHSIA& copy_src);
     safe_VkImageConstraintsInfoFUCHSIA& operator=(const safe_VkImageConstraintsInfoFUCHSIA& copy_src);
