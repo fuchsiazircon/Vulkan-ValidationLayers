@@ -6853,38 +6853,38 @@ static inline std::string string_VkMemoryOpFlagsFUCHSIA(VkMemoryOpFlagsFUCHSIA i
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-static inline const char* string_VkImageFormatConstraintsFlagBitsFUCHSIA(VkImageFormatConstraintsFlagBitsFUCHSIA input_value)
+static inline const char* string_VkImageConstraintsInfoFlagBitsFUCHSIA(VkImageConstraintsInfoFlagBitsFUCHSIA input_value)
 {
-    switch ((VkImageFormatConstraintsFlagBitsFUCHSIA)input_value)
+    switch ((VkImageConstraintsInfoFlagBitsFUCHSIA)input_value)
     {
-        case VK_IMAGE_FORMAT_CONSTRAINTS_CPU_READ_OFTEN_FUCHSIA:
-            return "VK_IMAGE_FORMAT_CONSTRAINTS_CPU_READ_OFTEN_FUCHSIA";
-        case VK_IMAGE_FORMAT_CONSTRAINTS_CPU_READ_RARELY_FUCHSIA:
-            return "VK_IMAGE_FORMAT_CONSTRAINTS_CPU_READ_RARELY_FUCHSIA";
-        case VK_IMAGE_FORMAT_CONSTRAINTS_CPU_WRITE_OFTEN_FUCHSIA:
-            return "VK_IMAGE_FORMAT_CONSTRAINTS_CPU_WRITE_OFTEN_FUCHSIA";
-        case VK_IMAGE_FORMAT_CONSTRAINTS_CPU_WRITE_RARELY_FUCHSIA:
-            return "VK_IMAGE_FORMAT_CONSTRAINTS_CPU_WRITE_RARELY_FUCHSIA";
-        case VK_IMAGE_FORMAT_CONSTRAINTS_PROTECTED_OPTIONAL_FUCHSIA:
-            return "VK_IMAGE_FORMAT_CONSTRAINTS_PROTECTED_OPTIONAL_FUCHSIA";
+        case VK_IMAGE_CONSTRAINTS_INFO_CPU_READ_OFTEN_FUCHSIA:
+            return "VK_IMAGE_CONSTRAINTS_INFO_CPU_READ_OFTEN_FUCHSIA";
+        case VK_IMAGE_CONSTRAINTS_INFO_CPU_READ_RARELY_FUCHSIA:
+            return "VK_IMAGE_CONSTRAINTS_INFO_CPU_READ_RARELY_FUCHSIA";
+        case VK_IMAGE_CONSTRAINTS_INFO_CPU_WRITE_OFTEN_FUCHSIA:
+            return "VK_IMAGE_CONSTRAINTS_INFO_CPU_WRITE_OFTEN_FUCHSIA";
+        case VK_IMAGE_CONSTRAINTS_INFO_CPU_WRITE_RARELY_FUCHSIA:
+            return "VK_IMAGE_CONSTRAINTS_INFO_CPU_WRITE_RARELY_FUCHSIA";
+        case VK_IMAGE_CONSTRAINTS_INFO_PROTECTED_OPTIONAL_FUCHSIA:
+            return "VK_IMAGE_CONSTRAINTS_INFO_PROTECTED_OPTIONAL_FUCHSIA";
         default:
-            return "Unhandled VkImageFormatConstraintsFlagBitsFUCHSIA";
+            return "Unhandled VkImageConstraintsInfoFlagBitsFUCHSIA";
     }
 }
 
-static inline std::string string_VkImageFormatConstraintsFlagsFUCHSIA(VkImageFormatConstraintsFlagsFUCHSIA input_value)
+static inline std::string string_VkImageConstraintsInfoFlagsFUCHSIA(VkImageConstraintsInfoFlagsFUCHSIA input_value)
 {
     std::string ret;
     int index = 0;
     while(input_value) {
         if (input_value & 1) {
             if( !ret.empty()) ret.append("|");
-            ret.append(string_VkImageFormatConstraintsFlagBitsFUCHSIA(static_cast<VkImageFormatConstraintsFlagBitsFUCHSIA>(1 << index)));
+            ret.append(string_VkImageConstraintsInfoFlagBitsFUCHSIA(static_cast<VkImageConstraintsInfoFlagBitsFUCHSIA>(1 << index)));
         }
         ++index;
         input_value >>= 1;
     }
-    if( ret.empty()) ret.append(string_VkImageFormatConstraintsFlagBitsFUCHSIA(static_cast<VkImageFormatConstraintsFlagBitsFUCHSIA>(0)));
+    if( ret.empty()) ret.append(string_VkImageConstraintsInfoFlagBitsFUCHSIA(static_cast<VkImageConstraintsInfoFlagBitsFUCHSIA>(0)));
     return ret;
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
