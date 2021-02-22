@@ -5010,6 +5010,18 @@ void PostCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
     VkDeviceSize                                bufferOffset,
     const VkImageSubresourceLayers*             pSubresourceLayers);
 
+void PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset);
+
+void PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset);
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 void PreCallRecordCreateAccelerationStructureKHR(

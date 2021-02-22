@@ -7996,6 +7996,22 @@ void DispatchCmdWriteCompactImageMemorySizeFUCHSIA(
 
 }
 
+void DispatchTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset)
+{
+    auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
+    if (!wrap_handles) return layer_data->device_dispatch_table.TrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+    {
+        image = layer_data->Unwrap(image);
+        memory = layer_data->Unwrap(memory);
+    }
+    layer_data->device_dispatch_table.TrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 VkResult DispatchCreateAccelerationStructureKHR(

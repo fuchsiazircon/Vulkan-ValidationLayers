@@ -2050,6 +2050,11 @@ bool PreCallValidateCmdWriteCompactImageMemorySizeFUCHSIA(
     VkBuffer                                    buffer,
     VkDeviceSize                                bufferOffset,
     const VkImageSubresourceLayers*             pSubresourceLayers) const;
+bool PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset) const;
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 bool PreCallValidateCreateAccelerationStructureKHR(
     VkDevice                                    device,
