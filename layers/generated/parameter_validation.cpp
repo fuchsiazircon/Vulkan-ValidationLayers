@@ -12409,26 +12409,6 @@ bool StatelessValidation::PreCallValidateGetSemaphoreZirconHandleFUCHSIA(
 
 #endif // VK_USE_PLATFORM_FUCHSIA
 
-bool StatelessValidation::PreCallValidateCmdWriteCompactImageMemorySizeFUCHSIA(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image,
-    VkImageLayout                               imageLayout,
-    VkBuffer                                    buffer,
-    VkDeviceSize                                bufferOffset,
-    const VkImageSubresourceLayers*             pSubresourceLayers) const {
-    bool skip = false;
-    if (!device_extensions.vk_fuchsia_compact_image) skip |= OutputExtensionError("vkCmdWriteCompactImageMemorySizeFUCHSIA", VK_FUCHSIA_COMPACT_IMAGE_EXTENSION_NAME);
-    skip |= validate_required_handle("vkCmdWriteCompactImageMemorySizeFUCHSIA", "image", image);
-    skip |= validate_ranged_enum("vkCmdWriteCompactImageMemorySizeFUCHSIA", "imageLayout", "VkImageLayout", AllVkImageLayoutEnums, imageLayout, kVUIDUndefined);
-    skip |= validate_required_handle("vkCmdWriteCompactImageMemorySizeFUCHSIA", "buffer", buffer);
-    skip |= validate_required_pointer("vkCmdWriteCompactImageMemorySizeFUCHSIA", "pSubresourceLayers", pSubresourceLayers, kVUIDUndefined);
-    if (pSubresourceLayers != NULL)
-    {
-        skip |= validate_flags("vkCmdWriteCompactImageMemorySizeFUCHSIA", "pSubresourceLayers->aspectMask", "VkImageAspectFlagBits", AllVkImageAspectFlagBits, pSubresourceLayers->aspectMask, kRequiredFlags, "VUID-VkImageSubresourceLayers-aspectMask-parameter", "VUID-VkImageSubresourceLayers-aspectMask-requiredbitmask");
-    }
-    return skip;
-}
-
 bool StatelessValidation::PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,

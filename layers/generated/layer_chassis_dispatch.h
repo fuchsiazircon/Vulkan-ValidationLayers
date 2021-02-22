@@ -2079,13 +2079,6 @@ VkResult DispatchGetSemaphoreZirconHandleFUCHSIA(
     const VkSemaphoreGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
     zx_handle_t*                                pZirconHandle);
 #endif // VK_USE_PLATFORM_FUCHSIA
-void DispatchCmdWriteCompactImageMemorySizeFUCHSIA(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image,
-    VkImageLayout                               imageLayout,
-    VkBuffer                                    buffer,
-    VkDeviceSize                                bufferOffset,
-    const VkImageSubresourceLayers*             pSubresourceLayers);
 void DispatchTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,

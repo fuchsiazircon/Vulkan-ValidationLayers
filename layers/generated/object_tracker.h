@@ -2641,13 +2641,6 @@ bool PreCallValidateGetSemaphoreZirconHandleFUCHSIA(
     const VkSemaphoreGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
     zx_handle_t*                                pZirconHandle) const;
 #endif // VK_USE_PLATFORM_FUCHSIA
-bool PreCallValidateCmdWriteCompactImageMemorySizeFUCHSIA(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image,
-    VkImageLayout                               imageLayout,
-    VkBuffer                                    buffer,
-    VkDeviceSize                                bufferOffset,
-    const VkImageSubresourceLayers*             pSubresourceLayers) const;
 bool PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,
