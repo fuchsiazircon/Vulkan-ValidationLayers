@@ -4994,22 +4994,6 @@ void PostCallRecordGetSemaphoreZirconHandleFUCHSIA(
     VkResult                                    result);
 #endif // VK_USE_PLATFORM_FUCHSIA
 
-void PreCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image,
-    VkImageLayout                               imageLayout,
-    VkBuffer                                    buffer,
-    VkDeviceSize                                bufferOffset,
-    const VkImageSubresourceLayers*             pSubresourceLayers);
-
-void PostCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image,
-    VkImageLayout                               imageLayout,
-    VkBuffer                                    buffer,
-    VkDeviceSize                                bufferOffset,
-    const VkImageSubresourceLayers*             pSubresourceLayers);
-
 void PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,
