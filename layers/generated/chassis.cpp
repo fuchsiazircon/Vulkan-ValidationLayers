@@ -10565,6 +10565,29 @@ VKAPI_ATTR void VKAPI_CALL CmdWriteCompactImageMemorySizeFUCHSIA(
     }
 }
 
+VKAPI_ATTR void VKAPI_CALL TrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset) {
+    auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
+    bool skip = false;
+    for (auto intercept : layer_data->object_dispatch) {
+        auto lock = intercept->read_lock();
+        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+        if (skip) return;
+    }
+    for (auto intercept : layer_data->object_dispatch) {
+        auto lock = intercept->write_lock();
+        intercept->PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+    }
+    DispatchTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+    for (auto intercept : layer_data->object_dispatch) {
+        auto lock = intercept->write_lock();
+        intercept->PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+    }
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateAccelerationStructureKHR(
@@ -11493,6 +11516,7 @@ const std::unordered_map<std::string, function_data> name_to_funcptr_map = {
     {"vkGetSemaphoreZirconHandleFUCHSIA", {kFuncTypeDev, (void*)GetSemaphoreZirconHandleFUCHSIA}},
 #endif
     {"vkCmdWriteCompactImageMemorySizeFUCHSIA", {kFuncTypeDev, (void*)CmdWriteCompactImageMemorySizeFUCHSIA}},
+    {"vkTrimCompactImageDeviceMemoryFUCHSIA", {kFuncTypeDev, (void*)TrimCompactImageDeviceMemoryFUCHSIA}},
 #ifdef VK_ENABLE_BETA_EXTENSIONS
     {"vkCreateAccelerationStructureKHR", {kFuncTypeDev, (void*)CreateAccelerationStructureKHR}},
 #endif

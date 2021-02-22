@@ -7346,6 +7346,26 @@ void ThreadSafety::PostCallRecordCmdWriteCompactImageMemorySizeFUCHSIA(
     // Host access to commandBuffer must be externally synchronized
 }
 
+void ThreadSafety::PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset) {
+    StartReadObjectParentInstance(device, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+    StartReadObject(image, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+    StartReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset) {
+    FinishReadObjectParentInstance(device, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+    FinishReadObject(image, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+    FinishReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 void ThreadSafety::PreCallRecordCreateAccelerationStructureKHR(

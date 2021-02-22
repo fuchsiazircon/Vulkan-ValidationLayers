@@ -12429,6 +12429,18 @@ bool StatelessValidation::PreCallValidateCmdWriteCompactImageMemorySizeFUCHSIA(
     return skip;
 }
 
+bool StatelessValidation::PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset) const {
+    bool skip = false;
+    if (!device_extensions.vk_fuchsia_compact_image) skip |= OutputExtensionError("vkTrimCompactImageDeviceMemoryFUCHSIA", VK_FUCHSIA_COMPACT_IMAGE_EXTENSION_NAME);
+    skip |= validate_required_handle("vkTrimCompactImageDeviceMemoryFUCHSIA", "image", image);
+    skip |= validate_required_handle("vkTrimCompactImageDeviceMemoryFUCHSIA", "memory", memory);
+    return skip;
+}
+
 
 
 #ifdef VK_ENABLE_BETA_EXTENSIONS
