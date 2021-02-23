@@ -7978,7 +7978,7 @@ VkResult DispatchGetSemaphoreZirconHandleFUCHSIA(
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
 
-void DispatchTrimCompactImageDeviceMemoryFUCHSIA(
+VkResult DispatchTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,
     VkDeviceMemory                              memory,
@@ -7990,8 +7990,9 @@ void DispatchTrimCompactImageDeviceMemoryFUCHSIA(
         image = layer_data->Unwrap(image);
         memory = layer_data->Unwrap(memory);
     }
-    layer_data->device_dispatch_table.TrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
+    VkResult result = layer_data->device_dispatch_table.TrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
 
+    return result;
 }
 
 #ifdef VK_ENABLE_BETA_EXTENSIONS
