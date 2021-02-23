@@ -5004,7 +5004,8 @@ void PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,
     VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset);
+    VkDeviceSize                                memoryOffset,
+    VkResult                                    result);
 
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 

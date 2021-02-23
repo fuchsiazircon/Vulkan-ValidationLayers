@@ -2809,6 +2809,20 @@ void BestPractices::PostCallRecordGetSemaphoreZirconHandleFUCHSIA(
 
 #endif // VK_USE_PLATFORM_FUCHSIA
 
+void BestPractices::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
+    VkDevice                                    device,
+    VkImage                                     image,
+    VkDeviceMemory                              memory,
+    VkDeviceSize                                memoryOffset,
+    VkResult                                    result) {
+    ValidationStateTracker::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset, result);
+    if (result != VK_SUCCESS) {
+        static const std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY};
+        static const std::vector<VkResult> success_codes = {};
+        ValidateReturnCodes("vkTrimCompactImageDeviceMemoryFUCHSIA", result, error_codes, success_codes);
+    }
+}
+
 #ifdef VK_ENABLE_BETA_EXTENSIONS
 
 void BestPractices::PostCallRecordCreateAccelerationStructureKHR(

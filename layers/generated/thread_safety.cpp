@@ -7334,7 +7334,8 @@ void ThreadSafety::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
     VkDevice                                    device,
     VkImage                                     image,
     VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset) {
+    VkDeviceSize                                memoryOffset,
+    VkResult                                    result) {
     FinishReadObjectParentInstance(device, "vkTrimCompactImageDeviceMemoryFUCHSIA");
     FinishReadObject(image, "vkTrimCompactImageDeviceMemoryFUCHSIA");
     FinishReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
