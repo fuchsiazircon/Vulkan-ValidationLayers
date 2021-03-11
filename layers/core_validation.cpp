@@ -3175,6 +3175,21 @@ bool CoreChecks::PreCallValidateAllocateMemory(VkDevice device, const VkMemoryAl
             skip |= LogError(device, "VUID-VkMemoryAllocateInfo-allocationSize-00638", "vkAllocateMemory: allocationSize is 0.");
         };
     }
+    if (device_extensions.vk_fuchsia_buffer_collection) {
+        auto import_fbc_info = lvl_find_in_chain<VkImportMemoryBufferCollectionFUCHSIA>(pAllocateInfo->pNext);
+        auto mem_ded_alloc_info = lvl_find_in_chain<VkMemoryDedicatedAllocateInfo>(pAllocateInfo->pNext);
+        if (import_fbc_info) {
+
+            // Checks for allocations without a dedicated allocation requirement
+            if ((nullptr == mem_ded_alloc_info) || ((VK_NULL_HANDLE == mem_ded_alloc_info->image) && (VK_NULL_HANDLE == mem_ded_alloc_info->buffer))) {
+                skip |= LogError(
+                    device, "VUID-VkMemoryAllocateInfo-pNext-02384",
+                    "vkAllocateMemory: VkMemoryAllocateInfo struct with chained VkImportMemoryBufferCollectionFUCHSIA "
+                    "struct without a dedicated allocation requirement");
+            }
+        }
+
+    }
 
     auto chained_flags_struct = lvl_find_in_chain<VkMemoryAllocateFlagsInfo>(pAllocateInfo->pNext);
     if (chained_flags_struct && chained_flags_struct->flags == VK_MEMORY_ALLOCATE_DEVICE_MASK_BIT) {
