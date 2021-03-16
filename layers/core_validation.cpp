@@ -3181,7 +3181,7 @@ bool CoreChecks::PreCallValidateAllocateMemory(VkDevice device, const VkMemoryAl
         if (import_fbc_info) {
 
             // Checks for allocations without a dedicated allocation requirement
-            if ((nullptr == mem_ded_alloc_info) || (VK_NULL_HANDLE == mem_ded_alloc_info->image)) {
+            if ((nullptr == mem_ded_alloc_info) || ((VK_NULL_HANDLE == mem_ded_alloc_info->image) && (VK_NULL_HANDLE == mem_ded_alloc_info->buffer))) {
                 skip |= LogError(
                     device, "VUID-VkMemoryAllocateInfo-pNext-02384",
                     "vkAllocateMemory: VkMemoryAllocateInfo struct with chained VkImportMemoryBufferCollectionFUCHSIA "
