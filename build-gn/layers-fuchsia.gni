@@ -44,31 +44,9 @@ import("//build_overrides/vulkan_validation_layers.gni")
 
 vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
 
-# This argument is going through a build transition. Use _for_transition target
-# below instead.
 vulkan_validation_layers = {
   public_deps = [
     "//third_party/Vulkan-ValidationLayers:vulkan_validation_layers",
     "//third_party/Vulkan-ValidationLayers:vulkan_layer_khronos_validation_json",
-  ]
-}
-
-vulkan_validation_layers_for_transition = {
-  loadable_modules = [
-    {
-      name = "VkLayer_khronos_validation.so"
-    },
-  ]
-
-  resources = [
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_khronos_validation.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_khronos_validation.json"
-    },
-  ]
-
-  public_deps = [
-    "//third_party/Vulkan-ValidationLayers:vulkan_gen_json_files",
-    "//third_party/Vulkan-ValidationLayers:vulkan_validation_layers",
   ]
 }
