@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "680005d4_9bfdf050",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 1
+      },
+      "lineNbr": 54,
+      "author": {
+        "id": 29355
+      },
+      "writtenOn": "2021-04-02T00:47:04Z",
+      "side": 1,
+      "message": "Note: Discuss _all_vulkan_layer_scopes in src/graphics/lib/compute/gn/build_rules_for_fuchsia.gni:181.",
+      "revId": "22c18015b8e7efbb5502343768497db3836d3bee",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
