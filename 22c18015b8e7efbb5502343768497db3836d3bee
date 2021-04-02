@@ -16,6 +16,24 @@
       "message": "Note: Discuss _all_vulkan_layer_scopes in src/graphics/lib/compute/gn/build_rules_for_fuchsia.gni:181.",
       "revId": "22c18015b8e7efbb5502343768497db3836d3bee",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "6d23a2fc_da31a230",
+        "filename": "build-gn/layers-fuchsia.gni",
+        "patchSetId": 1
+      },
+      "lineNbr": 54,
+      "author": {
+        "id": 24521
+      },
+      "writtenOn": "2021-04-02T01:06:21Z",
+      "side": 1,
+      "message": "Hmm, I think turn them into groups with deps.\nAs an aside I don\u0027t understand why the public_deps in //third_party/Vulkan-ValidationLayers:vulkan_* need to be public_deps and not deps.",
+      "parentUuid": "680005d4_9bfdf050",
+      "revId": "22c18015b8e7efbb5502343768497db3836d3bee",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
