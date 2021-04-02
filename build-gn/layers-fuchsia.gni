@@ -23,22 +23,13 @@
 # package that is part of the Fuchsia system build.
 #
 # To use it, import this gni file and add the entries of the
-# 'vulkan_validation_layers' scope to the package's 'loadable_modules',
-# 'resources', and 'public_deps' parameters.
+# 'vulkan_validation_layers' scope to the package's 'public_deps' parameters.
 #
 # Example BUILD.gn file:
 #
 # import("//src/graphics/lib/vulkan/layers.gni")
 #
 # package("my_funky_vulkan_using_program") {
-#   loadable_modules = [
-#     ...
-#     ] + vulkan_validation_layers.loadable_modules
-#
-#   resources = [
-#     ...
-#     ] + vulkan_validation_layers.resources
-#
 #   public_deps = [
 #     ...
 #     ] + vulkan_validation_layers.public_deps
@@ -56,22 +47,9 @@ vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
 # This argument is going through a build transition. Use _for_transition target
 # below instead.
 vulkan_validation_layers = {
-  loadable_modules = [
-    {
-      name = "VkLayer_khronos_validation.so"
-    },
-  ]
-
-  resources = [
-    {
-      path = rebase_path("$vulkan_data_dir/VkLayer_khronos_validation.json")
-      dest = "vulkan/explicit_layer.d/VkLayer_khronos_validation.json"
-    },
-  ]
-
   public_deps = [
-    "//third_party/Vulkan-ValidationLayers:vulkan_gen_json_files",
     "//third_party/Vulkan-ValidationLayers:vulkan_validation_layers",
+    "//third_party/Vulkan-ValidationLayers:vulkan_layer_khronos_validation_json",
   ]
 }
 

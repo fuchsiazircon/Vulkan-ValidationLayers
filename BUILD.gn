@@ -349,6 +349,15 @@ source_set("micro_layer_common") {
   }
 }
 
+if (is_fuchsia) {
+  import("//build/dist/resource.gni")
+  resource("vulkan_layer_khronos_validation_json") {
+    data_deps = [ "//third_party/Vulkan-ValidationLayers:vulkan_gen_json_files" ]
+    sources = [ "$vulkan_data_dir/VkLayer_khronos_validation.json" ]
+    outputs = [ "data/vulkan/explicit_layer.d/VkLayer_khronos_validation.json" ]
+  }
+}
+
 group("tests") {
   # TODO(MA-684)
 }
