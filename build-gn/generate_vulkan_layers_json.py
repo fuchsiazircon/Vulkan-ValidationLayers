@@ -35,10 +35,16 @@ def glob_slash(dirname):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--icd', action='store_true')
+<<<<<<< HEAD   (01a3f2 Fix return type for VK_FUCHSIA_compact_image Trim command)
     parser.add_argument('--no-path-prefix', action='store_true')
     parser.add_argument('--platform', type=str, default=platform.system(),
         help='Target platform to build validation layers for: '
              'Linux|Darwin|Windows|Fuchsia|...')
+=======
+    parser.add_argument('--platform', type=str, default=platform.system(),
+        help='Target platform to build validation layers for: '
+             'Linux|Darwin|Windows|...')
+>>>>>>> BRANCH (d78df3 build: BUILD.md: Restore XCode SPIRV-Tools config line)
     parser.add_argument('source_dir')
     parser.add_argument('target_dir')
     parser.add_argument('version_header', help='path to vulkan_core.h')
@@ -99,9 +105,15 @@ def main():
         return 1
 
     # Set json file prefix and suffix for generating files, default to Linux.
+<<<<<<< HEAD   (01a3f2 Fix return type for VK_FUCHSIA_compact_image Trim command)
     if args.no_path_prefix:
         relative_path_prefix = ''
     elif args.platform == 'Windows':
+=======
+    relative_path_prefix = '../lib'
+    file_type_suffix = '.so'
+    if args.platform == 'Windows':
+>>>>>>> BRANCH (d78df3 build: BUILD.md: Restore XCode SPIRV-Tools config line)
         relative_path_prefix = r'..\\'  # json-escaped, hence two backslashes.
     else:
         relative_path_prefix = '../lib'

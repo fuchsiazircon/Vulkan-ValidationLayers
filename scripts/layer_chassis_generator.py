@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -i
 #
-# Copyright (c) 2015-2020 Valve Corporation
-# Copyright (c) 2015-2020 LunarG, Inc.
-# Copyright (c) 2015-2020 Google Inc.
+# Copyright (c) 2015-2021 Valve Corporation
+# Copyright (c) 2015-2021 LunarG, Inc.
+# Copyright (c) 2015-2021 Google Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -74,6 +74,7 @@ class LayerChassisGeneratorOptions(GeneratorOptions):
                  addExtensions = None,
                  removeExtensions = None,
                  emitExtensions = None,
+                 emitSpirv = None,
                  sortProcedure = regSortFeatures,
                  prefixText = "",
                  genFuncPointers = True,
@@ -100,17 +101,19 @@ class LayerChassisGeneratorOptions(GeneratorOptions):
                 addExtensions = addExtensions,
                 removeExtensions = removeExtensions,
                 emitExtensions = emitExtensions,
+                emitSpirv = emitSpirv,
                 sortProcedure = sortProcedure)
-        self.prefixText      = prefixText
-        self.genFuncPointers = genFuncPointers
-        self.protectFile     = protectFile
-        self.protectFeature  = protectFeature
-        self.apicall         = apicall
-        self.apientry        = apientry
-        self.apientryp       = apientryp
-        self.indentFuncProto = indentFuncProto
+        self.prefixText        = prefixText
+        self.genFuncPointers   = genFuncPointers
+        self.protectFile       = protectFile
+        self.protectFeature    = protectFeature
+        self.apicall           = apicall
+        self.apientry          = apientry
+        self.apientryp         = apientryp
+        self.indentFuncProto   = indentFuncProto
         self.indentFuncPointer = indentFuncPointer
-        self.alignFuncParam  = alignFuncParam
+        self.alignFuncParam    = alignFuncParam
+        self.helper_file_type  = helper_file_type
 
 # LayerChassisOutputGenerator - subclass of OutputGenerator.
 # Generates a LayerFactory layer that intercepts all API entrypoints
@@ -217,8 +220,6 @@ class LayerChassisOutputGenerator(OutputGenerator):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unordered_map>
-#include <unordered_set>
 #include <algorithm>
 #include <memory>
 
@@ -249,7 +250,7 @@ struct HashedUint64 {
     size_t operator()(const uint64_t &t) const { return t >> HASHED_UINT64_SHIFT; }
 
     static uint64_t hash(uint64_t id) {
-        uint64_t h = (uint64_t)std::hash<uint64_t>()(id);
+        uint64_t h = (uint64_t)layer_data::hash<uint64_t>()(id);
         id |= h << HASHED_UINT64_SHIFT;
         return id;
     }
@@ -282,11 +283,11 @@ enum LayerObjectTypeId {
 };
 
 struct TEMPLATE_STATE {
-    VkDescriptorUpdateTemplateKHR desc_update_template;
+    VkDescriptorUpdateTemplate desc_update_template;
     safe_VkDescriptorUpdateTemplateCreateInfo create_info;
     bool destroyed;
 
-    TEMPLATE_STATE(VkDescriptorUpdateTemplateKHR update_template, safe_VkDescriptorUpdateTemplateCreateInfo *pCreateInfo)
+    TEMPLATE_STATE(VkDescriptorUpdateTemplate update_template, safe_VkDescriptorUpdateTemplateCreateInfo *pCreateInfo)
         : desc_update_template(update_template), create_info(*pCreateInfo), destroyed(false) {}
 };
 
@@ -311,7 +312,6 @@ typedef enum ValidationCheckEnables {
 } ValidationCheckEnables;
 
 typedef enum VkValidationFeatureEnable {
-    VK_VALIDATION_FEATURE_ENABLE_SHADER_DEBUG_PRINTF,
     VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION,
 } VkValidationFeatureEnable;
 
@@ -354,6 +354,7 @@ class ValidationObject {
     public:
         uint32_t api_version;
         debug_report_data* report_data = nullptr;
+        std::vector<std::vector<ValidationObject*>> intercept_vectors;
 
         VkLayerInstanceDispatchTable instance_dispatch_table;
         VkLayerDispatchTable device_dispatch_table;
@@ -377,6 +378,8 @@ class ValidationObject {
         ValidationObject(){};
         // Destructor
         virtual ~ValidationObject() {};
+
+        void InitObjectDispatchVectors();
 
         ReadWriteLock validation_object_mutex;
         virtual read_lock_guard_t read_lock() {
@@ -431,8 +434,8 @@ class ValidationObject {
         bool LogError(const LogObjectList &objects, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -449,8 +452,8 @@ class ValidationObject {
         bool LogError(HANDLE_T src_object, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -468,8 +471,8 @@ class ValidationObject {
         bool LogWarning(const LogObjectList &objects, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -486,8 +489,8 @@ class ValidationObject {
         bool LogWarning(HANDLE_T src_object, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -504,8 +507,8 @@ class ValidationObject {
         bool LogPerformanceWarning(const LogObjectList &objects, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -522,8 +525,8 @@ class ValidationObject {
         bool LogPerformanceWarning(HANDLE_T src_object, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -540,8 +543,8 @@ class ValidationObject {
         bool LogInfo(const LogObjectList &objects, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -558,8 +561,8 @@ class ValidationObject {
         bool LogInfo(HANDLE_T src_object, const std::string &vuid_text, const char *format, ...) const {
             std::unique_lock<std::mutex> lock(report_data->debug_output_mutex);
             // Avoid logging cost if msg is to be ignored
-            if (!(report_data->active_severities & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) ||
-                !(report_data->active_types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
+            if (!LogMsgEnabled(report_data, vuid_text, VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT,
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) {
                 return false;
             }
             va_list argptr;
@@ -577,18 +580,18 @@ class ValidationObject {
         // Reverse map display handles
         vl_concurrent_unordered_map<VkDisplayKHR, uint64_t, 0> display_id_reverse_mapping;
         // Wrapping Descriptor Template Update structures requires access to the template createinfo structs
-        std::unordered_map<uint64_t, std::unique_ptr<TEMPLATE_STATE>> desc_template_createinfo_map;
+        layer_data::unordered_map<uint64_t, std::unique_ptr<TEMPLATE_STATE>> desc_template_createinfo_map;
         struct SubpassesUsageStates {
-            std::unordered_set<uint32_t> subpasses_using_color_attachment;
-            std::unordered_set<uint32_t> subpasses_using_depthstencil_attachment;
+            layer_data::unordered_set<uint32_t> subpasses_using_color_attachment;
+            layer_data::unordered_set<uint32_t> subpasses_using_depthstencil_attachment;
         };
         // Uses unwrapped handles
-        std::unordered_map<VkRenderPass, SubpassesUsageStates> renderpasses_states;
+        layer_data::unordered_map<VkRenderPass, SubpassesUsageStates> renderpasses_states;
         // Map of wrapped swapchain handles to arrays of wrapped swapchain image IDs
         // Each swapchain has an immutable list of wrapped swapchain image IDs -- always return these IDs if they exist
-        std::unordered_map<VkSwapchainKHR, std::vector<VkImage>> swapchain_wrapped_image_handle_map;
+        layer_data::unordered_map<VkSwapchainKHR, std::vector<VkImage>> swapchain_wrapped_image_handle_map;
         // Map of wrapped descriptor pools to set of wrapped descriptor sets allocated from each pool
-        std::unordered_map<VkDescriptorPool, std::unordered_set<VkDescriptorSet>> pool_descriptor_sets_map;
+        layer_data::unordered_map<VkDescriptorPool, layer_data::unordered_set<VkDescriptorSet>> pool_descriptor_sets_map;
 
 
         // Unwrap a handle.
@@ -635,10 +638,10 @@ class ValidationObject {
 // This file is ***GENERATED***.  Do Not Edit.
 // See layer_chassis_generator.py for modifications.
 
-/* Copyright (c) 2015-2020 The Khronos Group Inc.
- * Copyright (c) 2015-2020 Valve Corporation
- * Copyright (c) 2015-2020 LunarG, Inc.
- * Copyright (c) 2015-2020 Google Inc.
+/* Copyright (c) 2015-2021 The Khronos Group Inc.
+ * Copyright (c) 2015-2021 Valve Corporation
+ * Copyright (c) 2015-2021 LunarG, Inc.
+ * Copyright (c) 2015-2021 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -655,12 +658,10 @@ class ValidationObject {
  * Author: Mark Lobodzinski <mark@lunarg.com>
  */"""
 
-    inline_custom_source_preamble = """
+    inline_custom_source_preamble_1 = """
 
 #include <string.h>
 #include <mutex>
-
-#define VALIDATION_ERROR_MAP_IMPL
 
 #include "chassis.h"
 #include "layer_options.h"
@@ -682,6 +683,8 @@ bool wrap_handles = true;
 // Include layer validation object definitions
 #include "best_practices_validation.h"
 #include "core_validation.h"
+#include "corechecks_optick_instrumentation.h"
+#include "command_counter.h"
 #include "gpu_validation.h"
 #include "object_lifetime_validation.h"
 #include "debug_printf.h"
@@ -689,12 +692,20 @@ bool wrap_handles = true;
 #include "synchronization_validation.h"
 #include "thread_safety.h"
 
+// This header file must be included after the above validation object class definitions
+#include "chassis_dispatch_helper.h"
+
 // Global list of sType,size identifiers
 std::vector<std::pair<uint32_t, uint32_t>> custom_stype_info{};
 
-namespace vulkan_layer_chassis {
+#ifdef INSTRUMENT_OPTICK
+static const bool use_optick_instrumentation = true;
+#else
+static const bool use_optick_instrumentation = false;
+#endif"""
 
-using std::unordered_map;
+    inline_custom_source_preamble_2 = """
+namespace vulkan_layer_chassis {
 
 static const VkLayerProperties global_layer = {
     OBJECT_LAYER_NAME, VK_LAYER_API_VERSION, 1, "LunarG validation Layer",
@@ -719,7 +730,7 @@ typedef struct {
     void* funcptr;
 } function_data;
 
-extern const std::unordered_map<std::string, function_data> name_to_funcptr_map;
+extern const layer_data::unordered_map<std::string, function_data> name_to_funcptr_map;
 
 // Manually written functions
 
@@ -920,7 +931,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *pCreat
     auto object_tracker_obj = new ObjectLifetimes;
     object_tracker_obj->RegisterValidationObject(!local_disables[object_tracking], api_version, report_data, local_object_dispatch);
 
-    auto core_checks_obj = new CoreChecks;
+    auto core_checks_obj = use_optick_instrumentation ? new CoreChecksOptickInstrumented : new CoreChecks;
     core_checks_obj->RegisterValidationObject(!local_disables[core_checks], api_version, report_data, local_object_dispatch);
 
     auto best_practices_obj = new BestPractices;
@@ -1111,7 +1122,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
     auto object_tracker_obj = new ObjectLifetimes;
     object_tracker_obj->InitDeviceValidationObject(!disables[object_tracking], instance_interceptor, device_interceptor);
 
-    auto core_checks_obj = new CoreChecks;
+    auto core_checks_obj = use_optick_instrumentation ? new CoreChecksOptickInstrumented : new CoreChecks;
     core_checks_obj->InitDeviceValidationObject(!disables[core_checks], instance_interceptor, device_interceptor);
 
     auto best_practices_obj = new BestPractices;
@@ -1143,6 +1154,8 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
         auto lock = intercept->write_lock();
         intercept->PostCallRecordCreateDevice(gpu, pCreateInfo, pAllocator, pDevice, result);
     }
+
+    device_interceptor->InitObjectDispatchVectors();
 
     DeviceExtensionWhitelist(device_interceptor, pCreateInfo, *pDevice);
 
@@ -1287,6 +1300,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateRayTracingPipelinesNV(
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateRayTracingPipelinesKHR(
     VkDevice                                    device,
+    VkDeferredOperationKHR                      deferredOperation,
     VkPipelineCache                             pipelineCache,
     uint32_t                                    createInfoCount,
     const VkRayTracingPipelineCreateInfoKHR*    pCreateInfos,
@@ -1300,21 +1314,21 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateRayTracingPipelinesKHR(
     for (auto intercept : layer_data->object_dispatch) {
         crtpl_state[intercept->container_type].pCreateInfos = pCreateInfos;
         auto lock = intercept->read_lock();
-        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidateCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos,
+        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidateCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos,
                                                                       pAllocator, pPipelines, &(crtpl_state[intercept->container_type]));
         if (skip) return VK_ERROR_VALIDATION_FAILED_EXT;
     }
     for (auto intercept : layer_data->object_dispatch) {
         auto lock = intercept->write_lock();
-        intercept->PreCallRecordCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator,
+        intercept->PreCallRecordCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator,
                                                             pPipelines, &(crtpl_state[intercept->container_type]));
     }
 
-    VkResult result = DispatchCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
+    VkResult result = DispatchCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
 
     for (auto intercept : layer_data->object_dispatch) {
         auto lock = intercept->write_lock();
-        intercept->PostCallRecordCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator,
+        intercept->PostCallRecordCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator,
                                                              pPipelines, result, &(crtpl_state[intercept->container_type]));
     }
     return result;
@@ -1595,14 +1609,14 @@ VKAPI_ATTR VkResult VKAPI_CALL GetValidationCacheDataEXT(
         };
 
         // Allow additional state parameter for CreateRayTracingPipelinesKHR
-        virtual bool PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, void* pipe_state) const {
-            return PreCallValidateCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
+        virtual bool PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR deferredOperation, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, void* pipe_state) const {
+            return PreCallValidateCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
         };
-        virtual void PreCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, void* ccpl_state) {
-            PreCallRecordCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
+        virtual void PreCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR deferredOperation, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, void* ccpl_state) {
+            PreCallRecordCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines);
         };
-        virtual void PostCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, VkResult result, void* pipe_state) {
-            PostCallRecordCreateRayTracingPipelinesKHR(device, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines, result);
+        virtual void PostCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR deferredOperation, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkRayTracingPipelineCreateInfoKHR* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines, VkResult result, void* pipe_state) {
+            PostCallRecordCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, createInfoCount, pCreateInfos, pAllocator, pPipelines, result);
         };
 
         // Allow modification of a down-chain parameter for CreatePipelineLayout
@@ -1635,7 +1649,7 @@ VKAPI_ATTR VkResult VKAPI_CALL GetValidationCacheDataEXT(
         };
 
         // Modify a parameter to CreateDevice
-        virtual void PreCallRecordCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDevice* pDevice, safe_VkDeviceCreateInfo *modified_create_info) {
+        virtual void PreCallRecordCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDevice* pDevice, void *modified_create_info) {
             PreCallRecordCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
         };
 """
@@ -1695,6 +1709,49 @@ VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVe
     return VK_SUCCESS;
 }"""
 
+    inline_dispatch_vector_macro_defs = """
+
+#define INTERCEPTIDNAME(name) InterceptId ## name
+#define BUILD_DISPATCH_VECTOR(name) \\
+    for (auto item : object_dispatch) { \\
+        auto intercept_vector = &intercept_vectors[INTERCEPTIDNAME(name)];  \\
+        switch (item->container_type) { \\
+            case LayerObjectTypeThreading:  \\
+                if (typeid(&ThreadSafety::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);  \\
+                break;  \\
+            case LayerObjectTypeParameterValidation:    \\
+                if (typeid(&StatelessValidation::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);   \\
+                break;  \\
+            case LayerObjectTypeObjectTracker:  \\
+                if (typeid(&ObjectLifetimes::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);   \\
+                break;  \\
+            case LayerObjectTypeCoreValidation: \\
+                if (typeid(&CoreChecks::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);    \\
+                break;  \\
+            case LayerObjectTypeCommandCounter: \\
+                if (typeid(&CommandCounter::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);    \\
+                break;  \\
+            case LayerObjectTypeBestPractices:  \\
+                if (typeid(&BestPractices::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);     \\
+                break;  \\
+            case LayerObjectTypeGpuAssisted:    \\
+                if (typeid(&GpuAssisted::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);   \\
+                break;  \\
+            case LayerObjectTypeDebugPrintf:    \\
+                if (typeid(&DebugPrintf::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);   \\
+                break;  \\
+            case LayerObjectTypeSyncValidation: \\
+                if (typeid(&SyncValidator::name) != typeid(&ValidationObject::name)) intercept_vector->push_back(item);     \\
+                break;  \\
+            case LayerObjectTypeInstance: \\
+            case LayerObjectTypeDevice:   \\
+                break;  \\
+            default:    \\
+                /* Chassis codegen needs to be updated for unknown validation object type */ \\
+                assert(0);  \\
+        }   \\
+    }"""
+
 
     def __init__(self,
                  errFile = sys.stderr,
@@ -1704,7 +1761,9 @@ VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVe
         # Internal state - accumulators for different inner block text
         self.sections = dict([(section, []) for section in self.ALL_SECTIONS])
         self.intercepts = []
-        self.layer_factory = ''                     # String containing base layer factory class definition
+        self.intercept_enums = ''
+        self.dispatch_vector_fcns = ''
+        self.virtual_fcn_defs = ''
 
     # Check if the parameter passed in is a pointer to an array
     def paramIsArray(self, param):
@@ -1725,41 +1784,67 @@ VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVe
         # Output Copyright
         write(self.inline_copyright_message, file=self.outFile)
         # Multiple inclusion protection
-        self.header = False
-        if (self.genOpts.filename and 'h' == self.genOpts.filename[-1]):
-            self.header = True
+        self.chassis_header = False
+        self.helper_header = False
+        self.chassis_source = False
+        if ('layer_chassis_header' == self.genOpts.helper_file_type):
+            self.chassis_header = True
             write('#pragma once', file=self.outFile)
             self.newline()
-        if self.header:
             write(self.inline_custom_header_preamble, file=self.outFile)
+        elif ('layer_chassis_helper_header' == self.genOpts.helper_file_type):
+            self.helper_header = True
+            write('#pragma once', file=self.outFile)
         else:
-            write(self.inline_custom_source_preamble, file=self.outFile)
-        self.layer_factory += self.inline_custom_header_class_definition
+            self.chassis_source = True
+            write(self.inline_custom_source_preamble_1, file=self.outFile)
+            write(self.inline_custom_source_preamble_2, file=self.outFile)
+
     #
     #
     def endFile(self):
         # Finish C++ namespace and multiple inclusion protection
         self.newline()
-        if not self.header:
+        if self.chassis_source:
             # Record intercepted procedures
             write('// Map of intercepted ApiName to its associated function data', file=self.outFile)
             write('#ifdef _MSC_VER', file=self.outFile)
             write('#pragma warning( suppress: 6262 ) // VS analysis: this uses more than 16 kiB, which is fine here at global scope', file=self.outFile)
             write('#endif', file=self.outFile)
-            write('const std::unordered_map<std::string, function_data> name_to_funcptr_map = {', file=self.outFile)
+            write('const layer_data::unordered_map<std::string, function_data> name_to_funcptr_map = {', file=self.outFile)
             write('\n'.join(self.intercepts), file=self.outFile)
             write('};\n', file=self.outFile)
             self.newline()
             write('} // namespace vulkan_layer_chassis', file=self.outFile)
-        if self.header:
-            self.newline()
-            # Output Layer Factory Class Definitions
-            self.layer_factory += self.inline_custom_validation_class_definitions
-            self.layer_factory += '};\n\n'
-            self.layer_factory += 'extern small_unordered_map<void*, ValidationObject*, 2> layer_data_map;'
-            write(self.layer_factory, file=self.outFile)
-        else:
             write(self.inline_custom_source_postamble, file=self.outFile)
+        elif self.chassis_header:
+            self.newline()
+            chassis_hdr_content = ''
+            chassis_hdr_content += self.inline_custom_header_class_definition
+            chassis_hdr_content += self.virtual_fcn_defs
+            chassis_hdr_content += self.inline_custom_validation_class_definitions
+            chassis_hdr_content += '};\n\n'
+            chassis_hdr_content += 'extern small_unordered_map<void*, ValidationObject*, 2> layer_data_map;'
+            write(chassis_hdr_content, file=self.outFile)
+        elif self.helper_header:
+            self.newline()
+            helper_content =  '// This source code creates dispatch vectors for each chassis api intercept,\n'
+            helper_content += '// i.e., PreCallValidateFoo, PreCallRecordFoo, PostCallRecordFoo, etc., ensuring that \n'
+            helper_content += '// each vector contains only the validation objects that override that particular base \n'
+            helper_content += '// class virtual function. Preventing non-overridden calls from reaching the default\n'
+            helper_content += '// functions saved about 5% in multithreaded applications.\n\n'
+            helper_content += 'typedef enum InterceptId{\n'
+            helper_content += self.intercept_enums
+            helper_content += '    InterceptIdCount,\n'
+            helper_content += '} InterceptId;\n'
+            helper_content += self.inline_dispatch_vector_macro_defs
+            helper_content += '\n\n'
+            helper_content += 'void ValidationObject::InitObjectDispatchVectors() {\n'
+            helper_content += '    intercept_vectors.resize(InterceptIdCount);\n\n'
+            helper_content += self.dispatch_vector_fcns;
+            helper_content += '};\n'
+            write(helper_content, file=self.outFile)
+
         # Finish processing in superclass
         OutputGenerator.endFile(self)
 
@@ -1774,22 +1859,23 @@ VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVe
 
     def endFeature(self):
         # Actually write the interface to the output file.
-        if (self.emit):
-            self.newline()
-            # If type declarations are needed by other features based on this one, it may be necessary to suppress the ExtraProtect,
-            # or move it below the 'for section...' loop.
-            if (self.featureExtraProtect != None):
-                write('#ifdef', self.featureExtraProtect, file=self.outFile)
-            for section in self.TYPE_SECTIONS:
-                contents = self.sections[section]
-                if contents:
-                    write('\n'.join(contents), file=self.outFile)
-                    self.newline()
-            if (self.sections['command']):
-                write('\n'.join(self.sections['command']), end=u'', file=self.outFile)
+        if not self.helper_header:
+            if (self.emit):
                 self.newline()
-            if (self.featureExtraProtect != None):
-                write('#endif //', self.featureExtraProtect, file=self.outFile)
+                # If type declarations are needed by other features based on this one, it may be necessary to suppress the ExtraProtect,
+                # or move it below the 'for section...' loop.
+                if (self.featureExtraProtect != None):
+                    write('#ifdef', self.featureExtraProtect, file=self.outFile)
+                for section in self.TYPE_SECTIONS:
+                    contents = self.sections[section]
+                    if contents:
+                        write('\n'.join(contents), file=self.outFile)
+                        self.newline()
+                if (self.sections['command']):
+                    write('\n'.join(self.sections['command']), end=u'', file=self.outFile)
+                    self.newline()
+                if (self.featureExtraProtect != None):
+                    write('#endif //', self.featureExtraProtect, file=self.outFile)
         # Finish processing in superclass
         OutputGenerator.endFeature(self)
     #
@@ -1853,112 +1939,135 @@ VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVe
         if name in ignore_functions:
             return
 
-        if self.header: # In the header declare all intercepts
+        dispatchable_type = cmdinfo.elem.find('param/type').text
+
+        if self.chassis_header: # In the header declare all intercepts
             self.appendSection('command', '')
             self.appendSection('command', self.makeCDecls(cmdinfo.elem)[0])
             if (self.featureExtraProtect != None):
-                self.layer_factory += '#ifdef %s\n' % self.featureExtraProtect
+                self.virtual_fcn_defs += '#ifdef %s\n' % self.featureExtraProtect
             # Update base class with virtual function declarations
             if 'ValidationCache' not in name:
-                self.layer_factory += self.BaseClassCdecl(cmdinfo.elem, name)
+                self.virtual_fcn_defs += self.BaseClassCdecl(cmdinfo.elem, name)
             if (self.featureExtraProtect != None):
-                self.layer_factory += '#endif\n'
-            return
+                self.virtual_fcn_defs += '#endif\n'
+        elif self.helper_header:
+            if (self.featureExtraProtect != None):
+                self.dispatch_vector_fcns += '#ifdef %s\n' % self.featureExtraProtect
+            if name not in self.manual_functions and dispatchable_type != 'VkInstance' and dispatchable_type != 'VkPhysicalDevice':
+                fcn_name = name[2:]
+                self.intercept_enums += '    InterceptIdPreCallValidate%s,\n' % fcn_name
+                self.intercept_enums += '    InterceptIdPreCallRecord%s,\n' % fcn_name
+                self.intercept_enums += '    InterceptIdPostCallRecord%s,\n' % fcn_name
 
-        dispatchable_type = cmdinfo.elem.find('param/type').text
-        special_case_instance_APIs = [
-            'vkCreateInstance',
-            'vkEnumerateInstanceVersion',
-            'vkEnumerateInstanceLayerProperties',
-            'vkEnumerateInstanceExtensionProperties',
-            ]
-        if dispatchable_type == 'VkInstance' or name in special_case_instance_APIs:
-            function_type = 'kFuncTypeInst'
-        elif dispatchable_type == 'VkPhysicalDevice':
-            function_type = 'kFuncTypePdev'
-        else:
-            function_type = 'kFuncTypeDev'
+                for prefix in ['PreCallValidate', 'PreCallRecord', 'PostCallRecord']:
+                    self.dispatch_vector_fcns += '    BUILD_DISPATCH_VECTOR(%s%s);\n' % (prefix, name[2:])
+            if (self.featureExtraProtect != None):
+                self.dispatch_vector_fcns += '#endif\n'
+        elif self.chassis_source:
+            special_case_instance_APIs = [
+                'vkCreateInstance',
+                'vkEnumerateInstanceVersion',
+                'vkEnumerateInstanceLayerProperties',
+                'vkEnumerateInstanceExtensionProperties',
+                ]
+            if dispatchable_type == 'VkInstance' or name in special_case_instance_APIs:
+                function_type = 'kFuncTypeInst'
+            elif dispatchable_type == 'VkPhysicalDevice':
+                function_type = 'kFuncTypePdev'
+            else:
+                function_type = 'kFuncTypeDev'
 
-        if name in self.manual_functions:
+            if name in self.manual_functions:
+                if (self.featureExtraProtect != None):
+                    self.intercepts += [ '#ifdef %s' % self.featureExtraProtect ]
+                self.intercepts += [ '    {"%s", {%s, (void*)%s}},' % (name, function_type, name[2:]) ]
+                if (self.featureExtraProtect != None):
+                    self.intercepts += [ '#endif' ]
+                return
+            # Record that the function will be intercepted
             if (self.featureExtraProtect != None):
                 self.intercepts += [ '#ifdef %s' % self.featureExtraProtect ]
             self.intercepts += [ '    {"%s", {%s, (void*)%s}},' % (name, function_type, name[2:]) ]
             if (self.featureExtraProtect != None):
                 self.intercepts += [ '#endif' ]
-            return
-        # Record that the function will be intercepted
-        if (self.featureExtraProtect != None):
-            self.intercepts += [ '#ifdef %s' % self.featureExtraProtect ]
-        self.intercepts += [ '    {"%s", {%s, (void*)%s}},' % (name, function_type, name[2:]) ]
-        if (self.featureExtraProtect != None):
-            self.intercepts += [ '#endif' ]
-        OutputGenerator.genCmd(self, cmdinfo, name, alias)
-        #
-        decls = self.makeCDecls(cmdinfo.elem)
-        self.appendSection('command', '')
-        self.appendSection('command', '%s {' % decls[0][:-1])
-        # Setup common to call wrappers. First parameter is always dispatchable
-        dispatchable_name = cmdinfo.elem.find('param/name').text
-        self.appendSection('command', '    auto layer_data = GetLayerDataPtr(get_dispatch_key(%s), layer_data_map);' % (dispatchable_name))
-        api_function_name = cmdinfo.elem.attrib.get('name')
-        params = cmdinfo.elem.findall('param/name')
-        paramstext = ', '.join([str(param.text) for param in params])
-        API = api_function_name.replace('vk','Dispatch') + '('
+            OutputGenerator.genCmd(self, cmdinfo, name, alias)
+            #
+            decls = self.makeCDecls(cmdinfo.elem)
+            self.appendSection('command', '')
+            self.appendSection('command', '%s {' % decls[0][:-1])
+            # Setup common to call wrappers. First parameter is always dispatchable
+            dispatchable_name = cmdinfo.elem.find('param/name').text
+            self.appendSection('command', '    auto layer_data = GetLayerDataPtr(get_dispatch_key(%s), layer_data_map);' % (dispatchable_name))
+            api_function_name = cmdinfo.elem.attrib.get('name')
+            params = cmdinfo.elem.findall('param/name')
+            paramstext = ', '.join([str(param.text) for param in params])
+            API = api_function_name.replace('vk','Dispatch') + '('
 
-        # Declare result variable, if any.
-        return_map = {
-            'PFN_vkVoidFunction': 'return nullptr;',
-            'VkBool32': 'return VK_FALSE;',
-            'VkDeviceAddress': 'return 0;',
-            'VkResult': 'return VK_ERROR_VALIDATION_FAILED_EXT;',
-            'void': 'return;',
-            'uint32_t': 'return 0;',
-            'uint64_t': 'return 0;'
-            }
-        resulttype = cmdinfo.elem.find('proto/type')
-        assignresult = ''
-        if (resulttype.text != 'void'):
-            assignresult = resulttype.text + ' result = '
+            # Declare result variable, if any.
+            return_map = {
+                'PFN_vkVoidFunction': 'return nullptr;',
+                'VkBool32': 'return VK_FALSE;',
+                'VkDeviceAddress': 'return 0;',
+                'VkDeviceSize': 'return 0;',
+                'VkResult': 'return VK_ERROR_VALIDATION_FAILED_EXT;',
+                'void': 'return;',
+                'uint32_t': 'return 0;',
+                'uint64_t': 'return 0;'
+                }
+            resulttype = cmdinfo.elem.find('proto/type')
+            assignresult = ''
+            if (resulttype.text != 'void'):
+                assignresult = resulttype.text + ' result = '
 
-        # Set up skip and locking
-        self.appendSection('command', '    bool skip = false;')
+            # Set up skip and locking
+            self.appendSection('command', '    bool skip = false;')
 
-        # Generate pre-call validation source code
-        self.appendSection('command', '    %s' % self.precallvalidate_loop)
-        self.appendSection('command', '        auto lock = intercept->read_lock();')
-        self.appendSection('command', '        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidate%s(%s);' % (api_function_name[2:], paramstext))
-        self.appendSection('command', '        if (skip) %s' % return_map[resulttype.text])
-        self.appendSection('command', '    }')
+            # Generate pre-call validation source code
+            if dispatchable_type != 'VkInstance' and dispatchable_type != 'VkPhysicalDevice':
+                self.appendSection('command', '    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallValidate%s]) {' % api_function_name[2:])
+            else:
+                self.appendSection('command', '    for (auto intercept : layer_data->object_dispatch) {')
+            self.appendSection('command', '        auto lock = intercept->read_lock();')
+            self.appendSection('command', '        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidate%s(%s);' % (api_function_name[2:], paramstext))
+            self.appendSection('command', '        if (skip) %s' % return_map[resulttype.text])
+            self.appendSection('command', '    }')
 
-        # Generate pre-call state recording source code
-        self.appendSection('command', '    %s' % self.precallrecord_loop)
-        self.appendSection('command', '        auto lock = intercept->write_lock();')
-        self.appendSection('command', '        intercept->PreCallRecord%s(%s);' % (api_function_name[2:], paramstext))
-        self.appendSection('command', '    }')
+            # Generate pre-call state recording source code
+            if dispatchable_type != 'VkInstance' and dispatchable_type != 'VkPhysicalDevice':
+                self.appendSection('command', '    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallRecord%s]) {' % api_function_name[2:])
+            else:
+                self.appendSection('command', '    for (auto intercept : layer_data->object_dispatch) {')
+            self.appendSection('command', '        auto lock = intercept->write_lock();')
+            self.appendSection('command', '        intercept->PreCallRecord%s(%s);' % (api_function_name[2:], paramstext))
+            self.appendSection('command', '    }')
 
-        # Insert pre-dispatch debug utils function call
-        if name in self.pre_dispatch_debug_utils_functions:
-            self.appendSection('command', '    %s' % self.pre_dispatch_debug_utils_functions[name])
+            # Insert pre-dispatch debug utils function call
+            if name in self.pre_dispatch_debug_utils_functions:
+                self.appendSection('command', '    %s' % self.pre_dispatch_debug_utils_functions[name])
 
-        # Output dispatch (down-chain) function call
-        self.appendSection('command', '    ' + assignresult + API + paramstext + ');')
+            # Output dispatch (down-chain) function call
+            self.appendSection('command', '    ' + assignresult + API + paramstext + ');')
 
-        # Insert post-dispatch debug utils function call
-        if name in self.post_dispatch_debug_utils_functions:
-            self.appendSection('command', '    %s' % self.post_dispatch_debug_utils_functions[name])
+            # Insert post-dispatch debug utils function call
+            if name in self.post_dispatch_debug_utils_functions:
+                self.appendSection('command', '    %s' % self.post_dispatch_debug_utils_functions[name])
 
-        # Generate post-call object processing source code
-        self.appendSection('command', '    %s' % self.postcallrecord_loop)
-        returnparam = ''
-        if (resulttype.text == 'VkResult' or resulttype.text == 'VkDeviceAddress'):
-            returnparam = ', result'
-        self.appendSection('command', '        auto lock = intercept->write_lock();')
-        self.appendSection('command', '        intercept->PostCallRecord%s(%s%s);' % (api_function_name[2:], paramstext, returnparam))
-        self.appendSection('command', '    }')
-        # Return result variable, if any.
-        if (resulttype.text != 'void'):
-            self.appendSection('command', '    return result;')
-        self.appendSection('command', '}')
+            # Generate post-call object processing source code
+            if dispatchable_type != 'VkInstance' and dispatchable_type != 'VkPhysicalDevice':
+                self.appendSection('command', '    for (auto intercept : layer_data->intercept_vectors[InterceptIdPostCallRecord%s]) {' % api_function_name[2:])
+            else:
+                self.appendSection('command', '    for (auto intercept : layer_data->object_dispatch) {')
+            returnparam = ''
+            if (resulttype.text == 'VkResult' or resulttype.text == 'VkDeviceAddress'):
+                returnparam = ', result'
+            self.appendSection('command', '        auto lock = intercept->write_lock();')
+            self.appendSection('command', '        intercept->PostCallRecord%s(%s%s);' % (api_function_name[2:], paramstext, returnparam))
+            self.appendSection('command', '    }')
+            # Return result variable, if any.
+            if (resulttype.text != 'void'):
+                self.appendSection('command', '    return result;')
+            self.appendSection('command', '}')
     #
     # Override makeProtoName to drop the "vk" prefix
     def makeProtoName(self, name, tail):

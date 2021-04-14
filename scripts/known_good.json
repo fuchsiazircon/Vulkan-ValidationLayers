@@ -6,7 +6,7 @@
       "sub_dir" : "glslang",
       "build_dir" : "glslang/build",
       "install_dir" : "glslang/build/install",
-      "commit" : "3ee5f2f1d3316e228916788b300d786bb574d337",
+      "commit" : "e56beaee736863ce48455955158f1839e6e4c1a1",
       "prebuild" : [
         "python update_glslang_sources.py"
       ],
@@ -20,7 +20,7 @@
       "sub_dir": "Vulkan-Headers",
       "build_dir": "Vulkan-Headers/build",
       "install_dir": "Vulkan-Headers/build/install",
-      "commit": "v1.2.148"
+      "commit": "v1.2.174"
     },
     {
       "name": "SPIRV-Headers",
@@ -28,12 +28,22 @@
       "sub_dir": "SPIRV-Headers",
       "build_dir": "SPIRV-Headers/build",
       "install_dir": "SPIRV-Headers/build/install",
-      "commit": "master"
+      "commit": "75b30a659c8a4979104986652c54cc421fc51129"
+    },
+    {
+      "name": "robin-hood-hashing",
+      "url": "https://github.com/martinus/robin-hood-hashing.git",
+      "sub_dir": "robin-hood-hashing",
+      "build_dir": "robin-hood-hashing",
+      "install_dir": "robin-hood-hashing",
+      "build_step": "skip",
+      "commit": "eee46f9985c3c65a05b35660c6866f8f8f1a3ba3"
     }
   ],
   "install_names" : {
       "glslang" : "GLSLANG_INSTALL_DIR",
       "Vulkan-Headers" : "VULKAN_HEADERS_INSTALL_DIR",
-      "SPIRV-Headers" : "SPIRV_HEADERS_INSTALL_DIR"
+      "SPIRV-Headers" : "SPIRV_HEADERS_INSTALL_DIR",
+      "robin-hood-hashing" : "ROBIN_HOOD_HASHING_INSTALL_DIR"
   }
 }

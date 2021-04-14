@@ -1,8 +1,12 @@
+<<<<<<< HEAD   (01a3f2 Fix return type for VK_FUCHSIA_compact_image Trim command)
 Copyright 2015-2020 LunarG, Inc.
 
 Creative Commons License:
 Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)
 https://creativecommons.org/licenses/by-nd/4.0/
+=======
+Copyright 2015-2021 LunarG, Inc.
+>>>>>>> BRANCH (d78df3 build: BUILD.md: Restore XCode SPIRV-Tools config line)
 
 Diagrams sync_wrr.png and sync_wrw.png were created using 
 
