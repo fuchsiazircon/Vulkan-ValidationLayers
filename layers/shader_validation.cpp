@@ -1,7 +1,8 @@
-/* Copyright (c) 2015-2020 The Khronos Group Inc.
- * Copyright (c) 2015-2020 Valve Corporation
- * Copyright (c) 2015-2020 LunarG, Inc.
- * Copyright (C) 2015-2020 Google Inc.
+/* Copyright (c) 2015-2021 The Khronos Group Inc.
+ * Copyright (c) 2015-2021 Valve Corporation
+ * Copyright (c) 2015-2021 LunarG, Inc.
+ * Copyright (C) 2015-2021 Google Inc.
+ * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +18,7 @@
  *
  * Author: Chris Forbes <chrisf@ijw.co.nz>
  * Author: Dave Houlton <daveh@lunarg.com>
+ * Author: Tobias Hector <tobias.hector@amd.com>
  */
 
 #include "shader_validation.h"
@@ -25,10 +27,8 @@
 #include <chrono>
 #include <cinttypes>
 #include <cmath>
-#include <map>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include <spirv/unified1/spirv.hpp>
@@ -107,7 +107,17 @@ unsigned ExecutionModelToShaderStageFlagBits(unsigned mode);
 
 // SPIRV utility functions
 void SHADER_MODULE_STATE::BuildDefIndex() {
+    function_set func_set = {};
+    EntryPoint *entry_point = nullptr;
+
     for (auto insn : *this) {
+        // offset is not 0, it means it's updated and the offset is in a Function.
+        if (func_set.offset) {
+            func_set.op_lists.emplace(insn.opcode(), insn.offset());
+        } else if (entry_point) {
+            entry_point->decorate_list.emplace(insn.opcode(), insn.offset());
+        }
+
         switch (insn.opcode()) {
             // Types
             case spv::OpTypeVoid:
@@ -162,27 +172,73 @@ void SHADER_MODULE_STATE::BuildDefIndex() {
                 // Functions
             case spv::OpFunction:
                 def_index[insn.word(2)] = insn.offset();
+                func_set.id = insn.word(2);
+                func_set.offset = insn.offset();
+                func_set.op_lists.clear();
                 break;
 
                 // Decorations
             case spv::OpDecorate: {
-                auto targetId = insn.word(1);
-                decorations[targetId].add(insn.word(2), insn.len() > 3u ? insn.word(3) : 0u);
+                auto target_id = insn.word(1);
+                decorations[target_id].add(insn.word(2), insn.len() > 3u ? insn.word(3) : 0u);
+                decoration_inst.push_back(insn);
+                if (insn.word(2) == spv::DecorationBuiltIn) {
+                    builtin_decoration_list.emplace_back(insn.offset(), static_cast<spv::BuiltIn>(insn.word(3)));
+                }
+
             } break;
             case spv::OpGroupDecorate: {
                 auto const &src = decorations[insn.word(1)];
                 for (auto i = 2u; i < insn.len(); i++) decorations[insn.word(i)].merge(src);
             } break;
+            case spv::OpMemberDecorate: {
+                member_decoration_inst.push_back(insn);
+                if (insn.word(3) == spv::DecorationBuiltIn) {
+                    builtin_decoration_list.emplace_back(insn.offset(), static_cast<spv::BuiltIn>(insn.word(4)));
+                }
+            } break;
 
                 // Entry points ... add to the entrypoint table
             case spv::OpEntryPoint: {
+                if (entry_point != nullptr) {
+                    multiple_entry_points = true;
+                }
+
                 // Entry points do not have an id (the id is the function id) and thus need their own table
-                auto entrypoint_name = (char const *)&insn.word(3);
+                auto entrypoint_name = reinterpret_cast<char const *>(&insn.word(3));
                 auto execution_model = insn.word(1);
                 auto entrypoint_stage = ExecutionModelToShaderStageFlagBits(execution_model);
-                entry_points.emplace(entrypoint_name, EntryPoint{insn.offset(), entrypoint_stage});
+                entry_points.emplace(entrypoint_name,
+                                     EntryPoint{insn.offset(), static_cast<VkShaderStageFlagBits>(entrypoint_stage)});
+
+                auto range = entry_points.equal_range(entrypoint_name);
+                for (auto it = range.first; it != range.second; ++it) {
+                    if (it->second.offset == insn.offset()) {
+                        entry_point = &(it->second);
+                        break;
+                    }
+                }
+                assert(entry_point != nullptr);
                 break;
             }
+            case spv::OpFunctionEnd: {
+                assert(entry_point != nullptr);
+                func_set.length = insn.offset() - func_set.offset;
+                entry_point->function_set_list.emplace_back(func_set);
+                break;
+            }
+
+            // Copy operations
+            case spv::OpCopyLogical:
+            case spv::OpCopyObject: {
+                def_index[insn.word(2)] = insn.offset();
+                break;
+            }
+
+            // Execution Mode
+            case spv::OpExecutionMode: {
+                execution_mode_inst[insn.word(1)].push_back(insn);
+            } break;
 
             default:
                 // We don't care about any other defs for now.
@@ -224,6 +280,17 @@ unsigned ExecutionModelToShaderStageFlagBits(unsigned mode) {
         default:
             return 0;
     }
+}
+
+const SHADER_MODULE_STATE::EntryPoint *FindEntrypointStruct(SHADER_MODULE_STATE const *src, char const *name,
+                                                            VkShaderStageFlagBits stageBits) {
+    auto range = src->entry_points.equal_range(name);
+    for (auto it = range.first; it != range.second; ++it) {
+        if (it->second.stage == stageBits) {
+            return &(it->second);
+        }
+    }
+    return nullptr;
 }
 
 spirv_inst_iter FindEntrypoint(SHADER_MODULE_STATE const *src, char const *name, VkShaderStageFlagBits stageBits) {
@@ -269,18 +336,36 @@ static char const *StorageClassName(unsigned sc) {
     }
 }
 
-// Get the value of an integral constant
-unsigned GetConstantValue(SHADER_MODULE_STATE const *src, unsigned id) {
+// If the instruction at id is a constant or copy of a constant, returns a valid iterator pointing to that instruction.
+// Otherwise, returns src->end().
+spirv_inst_iter GetConstantDef(SHADER_MODULE_STATE const *src, unsigned id) {
     auto value = src->get_def(id);
-    assert(value != src->end());
 
-    if (value.opcode() != spv::OpConstant) {
+    // If id is a copy, see where it was copied from
+    if ((src->end() != value) && ((value.opcode() == spv::OpCopyObject) || (value.opcode() == spv::OpCopyLogical))) {
+        id = value.word(3);
+        value = src->get_def(id);
+    }
+
+    if ((src->end() != value) && (value.opcode() == spv::OpConstant)) {
+        return value;
+    }
+    return src->end();
+}
+
+// Assumes itr points to an OpConstant instruction
+uint32_t GetConstantValue(const spirv_inst_iter &itr) { return itr.word(3); }
+
+// Either returns the constant value described by the instruction at id, or 1
+uint32_t GetConstantValue(SHADER_MODULE_STATE const *src, unsigned id) {
+    auto value = GetConstantDef(src, id);
+
+    if (src->end() == value) {
         // TODO: Either ensure that the specialization transform is already performed on a module we're
         //       considering here, OR -- specialize on the fly now.
         return 1;
     }
-
-    return value.word(3);
+    return GetConstantValue(value);
 }
 
 static void DescribeTypeInner(std::ostringstream &ss, SHADER_MODULE_STATE const *src, unsigned type) {
@@ -602,13 +687,13 @@ static bool CollectInterfaceBlockMembers(SHADER_MODULE_STATE const *src, std::ma
         return false;
     }
 
-    std::unordered_map<unsigned, unsigned> member_components;
-    std::unordered_map<unsigned, unsigned> member_relaxed_precision;
-    std::unordered_map<unsigned, unsigned> member_patch;
+    layer_data::unordered_map<unsigned, unsigned> member_components;
+    layer_data::unordered_map<unsigned, unsigned> member_relaxed_precision;
+    layer_data::unordered_map<unsigned, unsigned> member_patch;
 
     // Walk all the OpMemberDecorate for type's result id -- first pass, collect components.
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpMemberDecorate && insn.word(1) == type.word(1)) {
+    for (auto insn : src->member_decoration_inst) {
+        if (insn.word(1) == type.word(1)) {
             unsigned member_index = insn.word(2);
 
             if (insn.word(3) == spv::DecorationComponent) {
@@ -629,8 +714,8 @@ static bool CollectInterfaceBlockMembers(SHADER_MODULE_STATE const *src, std::ma
     // TODO: correctly handle location assignment from outside
 
     // Second pass -- produce the output, from Location decorations
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpMemberDecorate && insn.word(1) == type.word(1)) {
+    for (auto insn : src->member_decoration_inst) {
+        if (insn.word(1) == type.word(1)) {
             unsigned member_index = insn.word(2);
             unsigned member_type_id = type.word(2 + member_index);
 
@@ -699,9 +784,9 @@ static std::map<location_t, interface_var> CollectInterfaceByLocation(SHADER_MOD
             bool is_patch = (d.flags & decoration_set::patch_bit) != 0;
             bool is_relaxed_precision = (d.flags & decoration_set::relaxed_precision_bit) != 0;
 
-            if (builtin != -1)
+            if (builtin != -1) {
                 continue;
-            else if (!CollectInterfaceBlockMembers(src, &out, is_array_of_verts, id, type, is_patch, location)) {
+            } else if (!CollectInterfaceBlockMembers(src, &out, is_array_of_verts, id, type, is_patch, location)) {
                 // A user-defined interface variable, with a location. Where a variable occupied multiple locations, emit
                 // one result for each.
                 unsigned num_locations = GetLocationsConsumedByType(src, type, is_array_of_verts && !is_patch);
@@ -724,37 +809,29 @@ static std::map<location_t, interface_var> CollectInterfaceByLocation(SHADER_MOD
 static std::vector<uint32_t> CollectBuiltinBlockMembers(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint,
                                                         uint32_t storageClass) {
     std::vector<uint32_t> variables;
-    std::vector<uint32_t> builtinStructMembers;
-    std::vector<uint32_t> builtinDecorations;
+    std::vector<uint32_t> builtin_struct_members;
+    std::vector<uint32_t> builtin_decorations;
 
-    for (auto insn : *src) {
-        switch (insn.opcode()) {
-            // Find all built-in member decorations
-            case spv::OpMemberDecorate:
-                if (insn.word(3) == spv::DecorationBuiltIn) {
-                    builtinStructMembers.push_back(insn.word(1));
-                }
-                break;
-            // Find all built-in decorations
-            case spv::OpDecorate:
-                switch (insn.word(2)) {
-                    case spv::DecorationBlock: {
-                        uint32_t blockID = insn.word(1);
-                        for (auto builtInBlockID : builtinStructMembers) {
-                            // Check if one of the members of the block are built-in -> the block is built-in
-                            if (blockID == builtInBlockID) {
-                                builtinDecorations.push_back(blockID);
-                                break;
-                            }
-                        }
+    for (auto insn : src->member_decoration_inst) {
+        if (insn.word(3) == spv::DecorationBuiltIn) {
+            builtin_struct_members.push_back(insn.word(1));
+        }
+    }
+    for (auto insn : src->decoration_inst) {
+        switch (insn.word(2)) {
+            case spv::DecorationBlock: {
+                uint32_t block_id = insn.word(1);
+                for (auto builtin_block_id : builtin_struct_members) {
+                    // Check if one of the members of the block are built-in -> the block is built-in
+                    if (block_id == builtin_block_id) {
+                        builtin_decorations.push_back(block_id);
                         break;
                     }
-                    case spv::DecorationBuiltIn:
-                        builtinDecorations.push_back(insn.word(1));
-                        break;
-                    default:
-                        break;
                 }
+                break;
+            }
+            case spv::DecorationBuiltIn:
+                builtin_decorations.push_back(insn.word(1));
                 break;
             default:
                 break;
@@ -771,7 +848,7 @@ static std::vector<uint32_t> CollectBuiltinBlockMembers(SHADER_MODULE_STATE cons
     }
 
     // Find all members belonging to the builtin block selected
-    std::vector<uint32_t> builtinBlockMembers;
+    std::vector<uint32_t> builtin_block_members;
     for (auto &var : variables) {
         auto def = src->get_def(src->get_def(var).word(3));
 
@@ -780,17 +857,17 @@ static std::vector<uint32_t> CollectBuiltinBlockMembers(SHADER_MODULE_STATE cons
 
         // Now find all members belonging to the struct defining the IO block
         if (def.opcode() == spv::OpTypeStruct) {
-            for (auto builtInID : builtinDecorations) {
-                if (builtInID == def.word(1)) {
-                    for (int i = 2; i < (int)def.len(); i++)
-                        builtinBlockMembers.push_back(spv::BuiltInMax);  // Start with undefined builtin for each struct member.
-                                                                         // These shouldn't be left after replacing.
-                    for (auto insn : *src) {
-                        if (insn.opcode() == spv::OpMemberDecorate && insn.word(1) == builtInID &&
-                            insn.word(3) == spv::DecorationBuiltIn) {
-                            auto structIndex = insn.word(2);
-                            assert(structIndex < builtinBlockMembers.size());
-                            builtinBlockMembers[structIndex] = insn.word(4);
+            for (auto builtin_id : builtin_decorations) {
+                if (builtin_id == def.word(1)) {
+                    for (int i = 2; i < static_cast<int>(def.len()); i++) {
+                        builtin_block_members.push_back(spv::BuiltInMax);  // Start with undefined builtin for each struct member.
+                    }
+                    // These shouldn't be left after replacing.
+                    for (auto insn : src->member_decoration_inst) {
+                        if (insn.word(1) == builtin_id && insn.word(3) == spv::DecorationBuiltIn) {
+                            auto struct_index = insn.word(2);
+                            assert(struct_index < builtin_block_members.size());
+                            builtin_block_members[struct_index] = insn.word(4);
                         }
                     }
                 }
@@ -798,32 +875,29 @@ static std::vector<uint32_t> CollectBuiltinBlockMembers(SHADER_MODULE_STATE cons
         }
     }
 
-    return builtinBlockMembers;
+    return builtin_block_members;
 }
 
 static std::vector<std::pair<uint32_t, interface_var>> CollectInterfaceByInputAttachmentIndex(
-    SHADER_MODULE_STATE const *src, std::unordered_set<uint32_t> const &accessible_ids) {
+    SHADER_MODULE_STATE const *src, layer_data::unordered_set<uint32_t> const &accessible_ids) {
     std::vector<std::pair<uint32_t, interface_var>> out;
 
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpDecorate) {
-            if (insn.word(2) == spv::DecorationInputAttachmentIndex) {
-                auto attachment_index = insn.word(3);
-                auto id = insn.word(1);
+    for (auto insn : src->decoration_inst) {
+        if (insn.word(2) == spv::DecorationInputAttachmentIndex) {
+            auto attachment_index = insn.word(3);
+            auto id = insn.word(1);
 
-                if (accessible_ids.count(id)) {
-                    auto def = src->get_def(id);
-                    assert(def != src->end());
-
-                    if (def.opcode() == spv::OpVariable && insn.word(3) == spv::StorageClassUniformConstant) {
-                        auto num_locations = GetLocationsConsumedByType(src, def.word(1), false);
-                        for (unsigned int offset = 0; offset < num_locations; offset++) {
-                            interface_var v = {};
-                            v.id = id;
-                            v.type_id = def.word(1);
-                            v.offset = offset;
-                            out.emplace_back(attachment_index + offset, v);
-                        }
+            if (accessible_ids.count(id)) {
+                auto def = src->get_def(id);
+                assert(def != src->end());
+                if (def.opcode() == spv::OpVariable && def.word(3) == spv::StorageClassUniformConstant) {
+                    auto num_locations = GetLocationsConsumedByType(src, def.word(1), false);
+                    for (unsigned int offset = 0; offset < num_locations; offset++) {
+                        interface_var v = {};
+                        v.id = id;
+                        v.type_id = def.word(1);
+                        v.offset = offset;
+                        out.emplace_back(attachment_index + offset, v);
                     }
                 }
             }
@@ -833,77 +907,320 @@ static std::vector<std::pair<uint32_t, interface_var>> CollectInterfaceByInputAt
     return out;
 }
 
-static bool IsWritableDescriptorType(SHADER_MODULE_STATE const *module, const spirv_inst_iter &id_it, bool is_storage_buffer) {
+static bool AtomicOperation(uint32_t opcode) {
+    switch (opcode) {
+        case spv::OpAtomicLoad:
+        case spv::OpAtomicStore:
+        case spv::OpAtomicExchange:
+        case spv::OpAtomicCompareExchange:
+        case spv::OpAtomicCompareExchangeWeak:
+        case spv::OpAtomicIIncrement:
+        case spv::OpAtomicIDecrement:
+        case spv::OpAtomicIAdd:
+        case spv::OpAtomicISub:
+        case spv::OpAtomicSMin:
+        case spv::OpAtomicUMin:
+        case spv::OpAtomicSMax:
+        case spv::OpAtomicUMax:
+        case spv::OpAtomicAnd:
+        case spv::OpAtomicOr:
+        case spv::OpAtomicXor:
+        case spv::OpAtomicFAddEXT:
+            return true;
+        default:
+            return false;
+    }
+    return false;
+}
+
+// Only includes valid group operations used in Vulkan (for now thats only subgroup ops) and any non supported operation will be
+// covered with VUID 01090
+static bool GroupOperation(uint32_t opcode) {
+    switch (opcode) {
+        case spv::OpGroupNonUniformElect:
+        case spv::OpGroupNonUniformAll:
+        case spv::OpGroupNonUniformAny:
+        case spv::OpGroupNonUniformAllEqual:
+        case spv::OpGroupNonUniformBroadcast:
+        case spv::OpGroupNonUniformBroadcastFirst:
+        case spv::OpGroupNonUniformBallot:
+        case spv::OpGroupNonUniformInverseBallot:
+        case spv::OpGroupNonUniformBallotBitExtract:
+        case spv::OpGroupNonUniformBallotBitCount:
+        case spv::OpGroupNonUniformBallotFindLSB:
+        case spv::OpGroupNonUniformBallotFindMSB:
+        case spv::OpGroupNonUniformShuffle:
+        case spv::OpGroupNonUniformShuffleXor:
+        case spv::OpGroupNonUniformShuffleUp:
+        case spv::OpGroupNonUniformShuffleDown:
+        case spv::OpGroupNonUniformIAdd:
+        case spv::OpGroupNonUniformFAdd:
+        case spv::OpGroupNonUniformIMul:
+        case spv::OpGroupNonUniformFMul:
+        case spv::OpGroupNonUniformSMin:
+        case spv::OpGroupNonUniformUMin:
+        case spv::OpGroupNonUniformFMin:
+        case spv::OpGroupNonUniformSMax:
+        case spv::OpGroupNonUniformUMax:
+        case spv::OpGroupNonUniformFMax:
+        case spv::OpGroupNonUniformBitwiseAnd:
+        case spv::OpGroupNonUniformBitwiseOr:
+        case spv::OpGroupNonUniformBitwiseXor:
+        case spv::OpGroupNonUniformLogicalAnd:
+        case spv::OpGroupNonUniformLogicalOr:
+        case spv::OpGroupNonUniformLogicalXor:
+        case spv::OpGroupNonUniformQuadBroadcast:
+        case spv::OpGroupNonUniformQuadSwap:
+        case spv::OpGroupNonUniformPartitionNV:
+            return true;
+        default:
+            return false;
+    }
+    return false;
+}
+
+bool CheckObjectIDFromOpLoad(uint32_t object_id, const std::vector<unsigned> &operator_members,
+                             const layer_data::unordered_map<unsigned, unsigned> &load_members,
+                             const layer_data::unordered_map<unsigned, std::pair<unsigned, unsigned>> &accesschain_members) {
+    for (auto load_id : operator_members) {
+        if (object_id == load_id) return true;
+        auto load_it = load_members.find(load_id);
+        if (load_it == load_members.end()) {
+            continue;
+        }
+        if (load_it->second == object_id) {
+            return true;
+        }
+
+        auto accesschain_it = accesschain_members.find(load_it->second);
+        if (accesschain_it == accesschain_members.end()) {
+            continue;
+        }
+        if (accesschain_it->second.first == object_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CheckImageOperandsBiasOffset(uint32_t type) {
+    return type & (spv::ImageOperandsBiasMask | spv::ImageOperandsConstOffsetMask | spv::ImageOperandsOffsetMask |
+                   spv::ImageOperandsConstOffsetsMask)
+               ? true
+               : false;
+}
+
+struct shader_module_used_operators {
+    bool updated;
+    std::vector<unsigned> imagwrite_members;
+    std::vector<unsigned> atomic_members;
+    std::vector<unsigned> store_members;
+    std::vector<unsigned> atomic_store_members;
+    std::vector<unsigned> sampler_implicitLod_dref_proj_members;  // sampler Load id
+    std::vector<unsigned> sampler_bias_offset_members;            // sampler Load id
+    std::vector<std::pair<unsigned, unsigned>> sampledImage_members;  // <image,sampler> Load id
+    layer_data::unordered_map<unsigned, unsigned> load_members;
+    layer_data::unordered_map<unsigned, std::pair<unsigned, unsigned>> accesschain_members;
+    layer_data::unordered_map<unsigned, unsigned> image_texel_pointer_members;
+
+    shader_module_used_operators() : updated(false) {}
+
+    void update(SHADER_MODULE_STATE const *module) {
+        if (updated) return;
+        updated = true;
+
+        for (auto insn : *module) {
+            switch (insn.opcode()) {
+                case spv::OpImageSampleImplicitLod:
+                case spv::OpImageSampleProjImplicitLod:
+                case spv::OpImageSampleProjExplicitLod:
+                case spv::OpImageSparseSampleImplicitLod:
+                case spv::OpImageSparseSampleProjImplicitLod:
+                case spv::OpImageSparseSampleProjExplicitLod: {
+                    sampler_implicitLod_dref_proj_members.emplace_back(insn.word(3));  // Load id
+                    // ImageOperands in index: 5
+                    if (insn.len() > 5 && CheckImageOperandsBiasOffset(insn.word(5))) {
+                        sampler_bias_offset_members.emplace_back(insn.word(3));
+                    }
+                    break;
+                }
+                case spv::OpImageSampleDrefImplicitLod:
+                case spv::OpImageSampleDrefExplicitLod:
+                case spv::OpImageSampleProjDrefImplicitLod:
+                case spv::OpImageSampleProjDrefExplicitLod:
+                case spv::OpImageSparseSampleDrefImplicitLod:
+                case spv::OpImageSparseSampleDrefExplicitLod:
+                case spv::OpImageSparseSampleProjDrefImplicitLod:
+                case spv::OpImageSparseSampleProjDrefExplicitLod: {
+                    sampler_implicitLod_dref_proj_members.emplace_back(insn.word(3));  // Load id
+                    // ImageOperands in index: 6
+                    if (insn.len() > 6 && CheckImageOperandsBiasOffset(insn.word(6))) {
+                        sampler_bias_offset_members.emplace_back(insn.word(3));
+                    }
+                    break;
+                }
+                case spv::OpImageSampleExplicitLod:
+                case spv::OpImageSparseSampleExplicitLod: {
+                    // ImageOperands in index: 5
+                    if (insn.len() > 5 && CheckImageOperandsBiasOffset(insn.word(5))) {
+                        sampler_bias_offset_members.emplace_back(insn.word(3));
+                    }
+                    break;
+                }
+                case spv::OpStore: {
+                    store_members.emplace_back(insn.word(1));  // object id or AccessChain id
+                    break;
+                }
+                case spv::OpImageWrite: {
+                    imagwrite_members.emplace_back(insn.word(1));  // Load id
+                    break;
+                }
+                case spv::OpSampledImage: {
+                    // 3: image load id, 4: sampler load id
+                    sampledImage_members.emplace_back(std::pair<unsigned, unsigned>(insn.word(3), insn.word(4)));
+                    break;
+                }
+                case spv::OpLoad: {
+                    // 2: Load id, 3: object id or AccessChain id
+                    load_members.emplace(insn.word(2), insn.word(3));
+                    break;
+                }
+                case spv::OpAccessChain: {
+                    if (insn.len() == 4) {
+                        // If it is for struct, the length is only 4.
+                        // 2: AccessChain id, 3: object id
+                        accesschain_members.emplace(insn.word(2), std::pair<unsigned, unsigned>(insn.word(3), 0));
+                    } else {
+                        // 2: AccessChain id, 3: object id, 4: object id of array index
+                        accesschain_members.emplace(insn.word(2), std::pair<unsigned, unsigned>(insn.word(3), insn.word(4)));
+                    }
+                    break;
+                }
+                case spv::OpImageTexelPointer: {
+                    // 2: ImageTexelPointer id, 3: object id
+                    image_texel_pointer_members.emplace(insn.word(2), insn.word(3));
+                    break;
+                }
+                default: {
+                    if (AtomicOperation(insn.opcode())) {
+                        if (insn.opcode() == spv::OpAtomicStore) {
+                            atomic_store_members.emplace_back(insn.word(1));  // ImageTexelPointer id
+                        } else {
+                            atomic_members.emplace_back(insn.word(3));  // ImageTexelPointer id
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+};
+
+// Takes a OpVariable and looks at the the descriptor type it uses. This will find things such as if the variable is writable, image
+// atomic operation, matching images to samplers, etc
+static void IsSpecificDescriptorType(SHADER_MODULE_STATE const *module, const spirv_inst_iter &id_it, bool is_storage_buffer,
+                                     bool is_check_writable, interface_var &out_interface_var,
+                                     shader_module_used_operators &used_operators) {
     uint32_t type_id = id_it.word(1);
+    unsigned int id = id_it.word(2);
+
     auto type = module->get_def(type_id);
 
     // Strip off any array or ptrs. Where we remove array levels, adjust the  descriptor count for each dimension.
-    while (type.opcode() == spv::OpTypeArray || type.opcode() == spv::OpTypePointer || type.opcode() == spv::OpTypeRuntimeArray) {
-        if (type.opcode() == spv::OpTypeArray || type.opcode() == spv::OpTypeRuntimeArray) {
+    while (type.opcode() == spv::OpTypeArray || type.opcode() == spv::OpTypePointer || type.opcode() == spv::OpTypeRuntimeArray ||
+           type.opcode() == spv::OpTypeSampledImage) {
+        if (type.opcode() == spv::OpTypeArray || type.opcode() == spv::OpTypeRuntimeArray ||
+            type.opcode() == spv::OpTypeSampledImage) {
             type = module->get_def(type.word(2));  // Element type
         } else {
-            type = module->get_def(type.word(3));  // Pointee type
+            type = module->get_def(type.word(3));  // Pointer type
         }
     }
     switch (type.opcode()) {
         case spv::OpTypeImage: {
             auto dim = type.word(3);
-            auto sampled = type.word(7);
-            if (sampled == 2 && dim != spv::DimSubpassData) {
-                std::vector<unsigned> imagwrite_members;
-                std::unordered_map<unsigned, unsigned> load_members;
-                std::unordered_map<unsigned, unsigned> accesschain_members;
-                unsigned int id = id_it.word(2);
+            if (dim != spv::DimSubpassData) {
+                used_operators.update(module);
 
-                for (auto insn : *module) {
-                    switch (insn.opcode()) {
-                        case spv::OpImageWrite: {
-                            imagwrite_members.emplace_back(insn.word(1));  // Load id
-                            break;
-                        }
-                        case spv::OpLoad: {
-                            // 2: Load id, 3: object id or AccessChain id
-                            load_members.insert(std::make_pair(insn.word(2), insn.word(3)));
-                            break;
-                        }
-                        case spv::OpAccessChain: {
-                            // 2: AccessChain id, 3: object id
-                            if (insn.word(3) == id) {
-                                accesschain_members.insert(std::make_pair(insn.word(2), insn.word(3)));
+                if (CheckObjectIDFromOpLoad(id, used_operators.imagwrite_members, used_operators.load_members,
+                                            used_operators.accesschain_members)) {
+                    out_interface_var.is_writable = true;
+                }
+                if (CheckObjectIDFromOpLoad(id, used_operators.sampler_implicitLod_dref_proj_members, used_operators.load_members,
+                                            used_operators.accesschain_members)) {
+                    out_interface_var.is_sampler_implicitLod_dref_proj = true;
+                }
+                if (CheckObjectIDFromOpLoad(id, used_operators.sampler_bias_offset_members, used_operators.load_members,
+                                            used_operators.accesschain_members)) {
+                    out_interface_var.is_sampler_bias_offset = true;
+                }
+                if (CheckObjectIDFromOpLoad(id, used_operators.atomic_members, used_operators.image_texel_pointer_members,
+                                            used_operators.accesschain_members) ||
+                    CheckObjectIDFromOpLoad(id, used_operators.atomic_store_members, used_operators.image_texel_pointer_members,
+                                            used_operators.accesschain_members)) {
+                    out_interface_var.is_atomic_operation = true;
+                }
+
+                for (auto &itp_id : used_operators.sampledImage_members) {
+                    // Find if image id match.
+                    uint32_t image_index = 0;
+                    auto load_it = used_operators.load_members.find(itp_id.first);
+                    if (load_it == used_operators.load_members.end()) {
+                        continue;
+                    } else {
+                        if (load_it->second != id) {
+                            auto accesschain_it = used_operators.accesschain_members.find(load_it->second);
+                            if (accesschain_it == used_operators.accesschain_members.end()) {
+                                continue;
+                            } else {
+                                if (accesschain_it->second.first != id) {
+                                    continue;
+                                }
+
+                                const auto const_itr = GetConstantDef(module, accesschain_it->second.second);
+                                if (const_itr == module->end()) {
+                                    // access chain index not a constant, skip.
+                                    break;
+                                }
+                                image_index = GetConstantValue(const_itr);
                             }
-                            break;
                         }
-                        default:
-                            break;
                     }
-                }
-                if (imagwrite_members.empty() || load_members.empty()) {
-                    return false;
-                }
-                for (auto load_id : imagwrite_members) {
-                    auto load_it = load_members.find(load_id);
-                    if (load_it == load_members.end()) {
+                    // Find sampler's set binding.
+                    load_it = used_operators.load_members.find(itp_id.second);
+                    if (load_it == used_operators.load_members.end()) {
                         continue;
+                    } else {
+                        uint32_t sampler_id = load_it->second;
+                        uint32_t sampler_index = 0;
+                        auto accesschain_it = used_operators.accesschain_members.find(load_it->second);
+
+                        if (accesschain_it != used_operators.accesschain_members.end()) {
+                            const auto const_itr = GetConstantDef(module, accesschain_it->second.second);
+                            if (const_itr == module->end()) {
+                                // access chain index representing sampler index is not a constant, skip.
+                                break;
+                            }
+                            sampler_id = const_itr.offset();
+                            sampler_index = GetConstantValue(const_itr);
+                        }
+                        auto sampler_dec = module->get_decorations(sampler_id);
+                        if (image_index >= out_interface_var.samplers_used_by_image.size()) {
+                            out_interface_var.samplers_used_by_image.resize(image_index + 1);
+                        }
+                        out_interface_var.samplers_used_by_image[image_index].emplace(
+                            SamplerUsedByImage{descriptor_slot_t{sampler_dec.descriptor_set, sampler_dec.binding}, sampler_index});
                     }
-                    if (load_it->second == id) {
-                        return true;
-                    }
-                    auto accesschain_it = accesschain_members.find(load_it->second);
-                    if (accesschain_it == accesschain_members.end()) {
-                        continue;
-                    }
-                    return true;
                 }
             }
-            return false;
+            return;
         }
 
         case spv::OpTypeStruct: {
-            std::unordered_set<unsigned> nonwritable_members;
+            layer_data::unordered_set<unsigned> nonwritable_members;
             if (module->get_decorations(type.word(1)).flags & decoration_set::buffer_block_bit) is_storage_buffer = true;
-            for (auto insn : *module) {
-                if (insn.opcode() == spv::OpMemberDecorate && insn.word(1) == type.word(1) &&
-                    insn.word(3) == spv::DecorationNonWritable) {
+            for (auto insn : module->member_decoration_inst) {
+                if (insn.word(1) == type.word(1) && insn.word(3) == spv::DecorationNonWritable) {
                     nonwritable_members.insert(insn.word(2));
                 }
             }
@@ -911,52 +1228,37 @@ static bool IsWritableDescriptorType(SHADER_MODULE_STATE const *module, const sp
             // A buffer is writable if it's either flavor of storage buffer, and has any member not decorated
             // as nonwritable.
             if (is_storage_buffer && nonwritable_members.size() != type.len() - 2) {
-                std::vector<unsigned> store_members;
-                std::unordered_map<unsigned, unsigned> accesschain_members;
-                unsigned int id = id_it.word(2);
+                used_operators.update(module);
 
-                for (auto insn : *module) {
-                    switch (insn.opcode()) {
-                        case spv::OpStore:
-                        case spv::OpAtomicStore: {
-                            if (insn.word(1) == id) {
-                                return true;
-                            }
-                            store_members.emplace_back(insn.word(1));  // object id or AccessChain id
-                            break;
-                        }
-                        case spv::OpAccessChain: {
-                            // 2: AccessChain id, 3: object id
-                            if (insn.word(3) == id) {
-                                accesschain_members.insert(std::make_pair(insn.word(2), insn.word(3)));
-                            }
-                            break;
-                        }
-                        default:
-                            break;
+                for (auto oid : used_operators.store_members) {
+                    if (id == oid) {
+                        out_interface_var.is_writable = true;
+                        return;
                     }
-                }
-                if (store_members.empty() || accesschain_members.empty()) {
-                    return false;
-                }
-                for (auto oid : store_members) {
-                    auto accesschain_it = accesschain_members.find(oid);
-                    if (accesschain_it == accesschain_members.end()) {
+                    auto accesschain_it = used_operators.accesschain_members.find(oid);
+                    if (accesschain_it == used_operators.accesschain_members.end()) {
                         continue;
                     }
-                    return true;
+                    if (accesschain_it->second.first == id) {
+                        out_interface_var.is_writable = true;
+                        return;
+                    }
+                }
+                if (CheckObjectIDFromOpLoad(id, used_operators.atomic_store_members, used_operators.image_texel_pointer_members,
+                                            used_operators.accesschain_members)) {
+                    out_interface_var.is_writable = true;
+                    return;
                 }
             }
-            return false;
         }
     }
-
-    return false;
 }
 
 std::vector<std::pair<descriptor_slot_t, interface_var>> CollectInterfaceByDescriptorSlot(
-    SHADER_MODULE_STATE const *src, std::unordered_set<uint32_t> const &accessible_ids, bool *has_writable_descriptor) {
+    SHADER_MODULE_STATE const *src, layer_data::unordered_set<uint32_t> const &accessible_ids, bool *has_writable_descriptor,
+    bool *has_atomic_descriptor) {
     std::vector<std::pair<descriptor_slot_t, interface_var>> out;
+    shader_module_used_operators operators;
 
     for (auto id : accessible_ids) {
         auto insn = src->get_def(id);
@@ -972,13 +1274,11 @@ std::vector<std::pair<descriptor_slot_t, interface_var>> CollectInterfaceByDescr
             interface_var v = {};
             v.id = insn.word(2);
             v.type_id = insn.word(1);
-            v.is_writable = false;
 
-            if (!(d.flags & decoration_set::nonwritable_bit) &&
-                IsWritableDescriptorType(src, insn, insn.word(3) == spv::StorageClassStorageBuffer)) {
-                *has_writable_descriptor = true;
-                v.is_writable = true;
-            }
+            IsSpecificDescriptorType(src, insn, insn.word(3) == spv::StorageClassStorageBuffer,
+                                     !(d.flags & decoration_set::nonwritable_bit), v, operators);
+            if (v.is_writable) *has_writable_descriptor = true;
+            if (v.is_atomic_operation) *has_atomic_descriptor = true;
             out.emplace_back(std::make_pair(set, binding), v);
         }
     }
@@ -986,14 +1286,209 @@ std::vector<std::pair<descriptor_slot_t, interface_var>> CollectInterfaceByDescr
     return out;
 }
 
-std::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODULE_STATE &module,
+void DefineStructMember(const SHADER_MODULE_STATE &src, const spirv_inst_iter &it,
+                        const std::vector<uint32_t> &memberDecorate_offsets, shader_struct_member &data) {
+    const auto struct_it = GetStructType(&src, it, false);
+    assert(struct_it != src.end());
+    data.size = 0;
+
+    shader_struct_member data1;
+    uint32_t i = 2;
+    uint32_t local_offset = 0;
+    std::vector<uint32_t> offsets;
+    offsets.resize(struct_it.len() - i);
+
+    // The members of struct in SPRIV_R aren't always sort, so we need to know their order.
+    for (const auto offset : memberDecorate_offsets) {
+        const auto member_decorate = src.at(offset);
+        if (member_decorate.word(1) != struct_it.word(1)) {
+            continue;
+        }
+
+        offsets[member_decorate.word(2)] = member_decorate.word(4);
+    }
+
+    for (const auto offset : offsets) {
+        local_offset = offset;
+        data1 = {};
+        data1.root = data.root;
+        data1.offset = local_offset;
+        auto def_member = src.get_def(struct_it.word(i));
+
+        // Array could be multi-dimensional
+        while (def_member.opcode() == spv::OpTypeArray) {
+            const auto len_id = def_member.word(3);
+            const auto def_len = src.get_def(len_id);
+            data1.array_length_hierarchy.emplace_back(def_len.word(3));  // array length
+            def_member = src.get_def(def_member.word(2));
+        }
+
+        if (def_member.opcode() == spv::OpTypeStruct) {
+            DefineStructMember(src, def_member, memberDecorate_offsets, data1);
+        } else if (def_member.opcode() == spv::OpTypePointer) {
+            if (def_member.word(2) == spv::StorageClassPhysicalStorageBuffer) {
+                // If it's a pointer with PhysicalStorageBuffer class, this member is essentially a uint64_t containing an address
+                // that "points to something."
+                data1.size = 8;
+            } else {
+                // If it's OpTypePointer. it means the member is a buffer, the type will be TypePointer, and then struct
+                DefineStructMember(src, def_member, memberDecorate_offsets, data1);
+            }
+        } else {
+            if (def_member.opcode() == spv::OpTypeMatrix) {
+                data1.array_length_hierarchy.emplace_back(def_member.word(3));  // matrix's columns. matrix's row is vector.
+                def_member = src.get_def(def_member.word(2));
+            }
+
+            if (def_member.opcode() == spv::OpTypeVector) {
+                data1.array_length_hierarchy.emplace_back(def_member.word(3));  // vector length
+                def_member = src.get_def(def_member.word(2));
+            }
+
+            // Get scalar type size. The value in SPRV-R is bit. It needs to translate to byte.
+            data1.size = (def_member.word(2) / 8);
+        }
+        const auto array_length_hierarchy_szie = data1.array_length_hierarchy.size();
+        if (array_length_hierarchy_szie > 0) {
+            data1.array_block_size.resize(array_length_hierarchy_szie, 1);
+
+            for (int i2 = static_cast<int>(array_length_hierarchy_szie - 1); i2 > 0; --i2) {
+                data1.array_block_size[i2 - 1] = data1.array_length_hierarchy[i2] * data1.array_block_size[i2];
+            }
+        }
+        data.struct_members.emplace_back(data1);
+        ++i;
+    }
+    uint32_t total_array_length = 1;
+    for (const auto length : data1.array_length_hierarchy) {
+        total_array_length *= length;
+    }
+    data.size = local_offset + data1.size * total_array_length;
+}
+
+uint32_t UpdateOffset(uint32_t offset, const std::vector<uint32_t> &array_indices, const shader_struct_member &data) {
+    int array_indices_size = static_cast<int>(array_indices.size());
+    if (array_indices_size) {
+        uint32_t array_index = 0;
+        uint32_t i = 0;
+        for (const auto index : array_indices) {
+            array_index += (data.array_block_size[i] * index);
+            ++i;
+        }
+        offset += (array_index * data.size);
+    }
+    return offset;
+}
+
+void SetUsedBytes(uint32_t offset, const std::vector<uint32_t> &array_indices, const shader_struct_member &data) {
+    int array_indices_size = static_cast<int>(array_indices.size());
+    uint32_t block_memory_size = data.size;
+    for (uint32_t i = static_cast<int>(array_indices_size); i < data.array_length_hierarchy.size(); ++i) {
+        block_memory_size *= data.array_length_hierarchy[i];
+    }
+
+    offset = UpdateOffset(offset, array_indices, data);
+
+    uint32_t end = offset + block_memory_size;
+    auto used_bytes = data.GetUsedbytes();
+    if (used_bytes->size() < end) {
+        used_bytes->resize(end, 0);
+    }
+    std::memset(used_bytes->data() + offset, true, static_cast<std::size_t>(block_memory_size));
+}
+
+void RunUsedArray(const SHADER_MODULE_STATE &src, uint32_t offset, std::vector<uint32_t> array_indices,
+                  uint32_t access_chain_word_index, spirv_inst_iter &access_chain_it, const shader_struct_member &data) {
+    if (access_chain_word_index < access_chain_it.len()) {
+        if (data.array_length_hierarchy.size() > array_indices.size()) {
+            auto def_it = src.get_def(access_chain_it.word(access_chain_word_index));
+            ++access_chain_word_index;
+
+            if (def_it != src.end() && def_it.opcode() == spv::OpConstant) {
+                array_indices.emplace_back(def_it.word(3));
+                RunUsedArray(src, offset, array_indices, access_chain_word_index, access_chain_it, data);
+            } else {
+                // If it is a variable, set the all array is used.
+                if (access_chain_word_index < access_chain_it.len()) {
+                    uint32_t array_length = data.array_length_hierarchy[array_indices.size()];
+                    for (uint32_t i = 0; i < array_length; ++i) {
+                        auto array_indices2 = array_indices;
+                        array_indices2.emplace_back(i);
+                        RunUsedArray(src, offset, array_indices2, access_chain_word_index, access_chain_it, data);
+                    }
+                } else {
+                    SetUsedBytes(offset, array_indices, data);
+                }
+            }
+        } else {
+            offset = UpdateOffset(offset, array_indices, data);
+            RunUsedStruct(src, offset, access_chain_word_index, access_chain_it, data);
+        }
+    } else {
+        SetUsedBytes(offset, array_indices, data);
+    }
+}
+
+void RunUsedStruct(const SHADER_MODULE_STATE &src, uint32_t offset, uint32_t access_chain_word_index,
+                   spirv_inst_iter &access_chain_it, const shader_struct_member &data) {
+    std::vector<uint32_t> array_indices_emptry;
+
+    if (access_chain_word_index < access_chain_it.len()) {
+        auto strcut_member_index = GetConstantValue(&src, access_chain_it.word(access_chain_word_index));
+        ++access_chain_word_index;
+
+        auto data1 = data.struct_members[strcut_member_index];
+        RunUsedArray(src, offset + data1.offset, array_indices_emptry, access_chain_word_index, access_chain_it, data1);
+    }
+}
+
+void SetUsedStructMember(const SHADER_MODULE_STATE &src, const uint32_t variable_id,
+                         const std::vector<function_set> &function_set_list, const shader_struct_member &data) {
+    for (const auto &func_set : function_set_list) {
+        auto range = func_set.op_lists.equal_range(spv::OpAccessChain);
+        for (auto it = range.first; it != range.second; ++it) {
+            auto access_chain = src.at(it->second);
+            if (access_chain.word(3) == variable_id) {
+                RunUsedStruct(src, 0, 4, access_chain, data);
+            }
+        }
+    }
+}
+
+void SetPushConstantUsedInShader(SHADER_MODULE_STATE &src) {
+    for (auto &entrypoint : src.entry_points) {
+        auto range = entrypoint.second.decorate_list.equal_range(spv::OpVariable);
+        for (auto it = range.first; it != range.second; ++it) {
+            const auto def_insn = src.at(it->second);
+
+            if (def_insn.word(3) == spv::StorageClassPushConstant) {
+                spirv_inst_iter type = src.get_def(def_insn.word(1));
+                const auto range2 = entrypoint.second.decorate_list.equal_range(spv::OpMemberDecorate);
+                std::vector<uint32_t> offsets;
+
+                for (auto it2 = range2.first; it2 != range2.second; ++it2) {
+                    auto member_decorate = src.at(it2->second);
+                    if (member_decorate.len() == 5 && member_decorate.word(3) == spv::DecorationOffset) {
+                        offsets.emplace_back(member_decorate.offset());
+                    }
+                }
+                entrypoint.second.push_constant_used_in_shader.root = &entrypoint.second.push_constant_used_in_shader;
+                DefineStructMember(src, type, offsets, entrypoint.second.push_constant_used_in_shader);
+                SetUsedStructMember(src, def_insn.word(2), entrypoint.second.function_set_list,
+                                    entrypoint.second.push_constant_used_in_shader);
+            }
+        }
+    }
+}
+
+layer_data::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODULE_STATE &module,
                                                                const VkPipelineShaderStageCreateInfo &stage_info) {
-    std::unordered_set<uint32_t> location_list;
+    layer_data::unordered_set<uint32_t> location_list;
     if (stage_info.stage != VK_SHADER_STAGE_FRAGMENT_BIT) return location_list;
     const auto entrypoint = FindEntrypoint(&module, stage_info.pName, stage_info.stage);
     const auto outputs = CollectInterfaceByLocation(&module, entrypoint, spv::StorageClassOutput, false);
-    std::unordered_set<unsigned> store_members;
-    std::unordered_map<unsigned, unsigned> accesschain_members;
+    layer_data::unordered_set<unsigned> store_members;
+    layer_data::unordered_map<unsigned, unsigned> accesschain_members;
 
     for (auto insn : module) {
         switch (insn.opcode()) {
@@ -1004,7 +1499,7 @@ std::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODU
             }
             case spv::OpAccessChain: {
                 // 2: AccessChain id, 3: object id
-                if (insn.word(3)) accesschain_members.insert(std::make_pair(insn.word(2), insn.word(3)));
+                if (insn.word(3)) accesschain_members.emplace(insn.word(2), insn.word(3));
                 break;
             }
             default:
@@ -1043,7 +1538,7 @@ std::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODU
 bool CoreChecks::ValidateViConsistency(VkPipelineVertexInputStateCreateInfo const *vi) const {
     // Walk the binding descriptions, which describe the step rate and stride of each vertex buffer.  Each binding should
     // be specified only once.
-    std::unordered_map<uint32_t, VkVertexInputBindingDescription const *> bindings;
+    layer_data::unordered_map<uint32_t, VkVertexInputBindingDescription const *> bindings;
     bool skip = false;
 
     for (unsigned i = 0; i < vi->vertexBindingDescriptionCount; i++) {
@@ -1122,8 +1617,8 @@ bool CoreChecks::ValidateFsOutputsAgainstRenderPass(SHADER_MODULE_STATE const *f
     const auto rpci = pipeline->rp_state->createInfo.ptr();
 
     struct Attachment {
-        const VkAttachmentReference2KHR *reference = nullptr;
-        const VkAttachmentDescription2KHR *attachment = nullptr;
+        const VkAttachmentReference2 *reference = nullptr;
+        const VkAttachmentDescription2 *attachment = nullptr;
         const interface_var *output = nullptr;
     };
     std::map<uint32_t, Attachment> location_map;
@@ -1146,8 +1641,8 @@ bool CoreChecks::ValidateFsOutputsAgainstRenderPass(SHADER_MODULE_STATE const *f
         location_map[location].output = &output_it.second;
     }
 
-    const bool alphaToCoverageEnabled = pipeline->graphicsPipelineCI.pMultisampleState != NULL &&
-                                        pipeline->graphicsPipelineCI.pMultisampleState->alphaToCoverageEnable == VK_TRUE;
+    const bool alpha_to_coverage_enabled = pipeline->graphicsPipelineCI.pMultisampleState != NULL &&
+                                           pipeline->graphicsPipelineCI.pMultisampleState->alphaToCoverageEnable == VK_TRUE;
 
     for (const auto &location_it : location_map) {
         const auto reference = location_it.second.reference;
@@ -1166,7 +1661,7 @@ bool CoreChecks::ValidateFsOutputsAgainstRenderPass(SHADER_MODULE_STATE const *f
                                    location);
             }
         } else if (!attachment && output) {
-            if (!(alphaToCoverageEnabled && location == 0)) {
+            if (!(alpha_to_coverage_enabled && location == 0)) {
                 skip |= LogWarning(fs->vk_shader_module, kVUID_Core_Shader_OutputNotConsumed,
                                    "fragment shader writes to output location %" PRIu32 " with no matching attachment", location);
             }
@@ -1188,9 +1683,9 @@ bool CoreChecks::ValidateFsOutputsAgainstRenderPass(SHADER_MODULE_STATE const *f
     }
 
     const auto output_zero = location_map.count(0) ? location_map[0].output : nullptr;
-    bool locationZeroHasAlpha = output_zero && fs->get_def(output_zero->type_id) != fs->end() &&
-                                GetComponentsConsumedByType(fs, output_zero->type_id, false) == 4;
-    if (alphaToCoverageEnabled && !locationZeroHasAlpha) {
+    bool location_zero_has_alpha = output_zero && fs->get_def(output_zero->type_id) != fs->end() &&
+                                   GetComponentsConsumedByType(fs, output_zero->type_id, false) == 4;
+    if (alpha_to_coverage_enabled && !location_zero_has_alpha) {
         skip |= LogError(fs->vk_shader_module, kVUID_Core_Shader_NoAlphaAtLocation0WithAlphaToCoverage,
                          "fragment shader doesn't declare alpha output at location 0 even though alpha to coverage is enabled.");
     }
@@ -1198,9 +1693,9 @@ bool CoreChecks::ValidateFsOutputsAgainstRenderPass(SHADER_MODULE_STATE const *f
     return skip;
 }
 
-// For PointSize analysis we need to know if the variable decorated with the PointSize built-in was actually written to.
+// For some built-in analysis we need to know if the variable decorated with as the built-in was actually written to.
 // This function examines instructions in the static call tree for a write to this variable.
-static bool IsPointSizeWritten(SHADER_MODULE_STATE const *src, spirv_inst_iter builtin_instr, spirv_inst_iter entrypoint) {
+static bool IsBuiltInWritten(SHADER_MODULE_STATE const *src, spirv_inst_iter builtin_instr, spirv_inst_iter entrypoint) {
     auto type = builtin_instr.opcode();
     uint32_t target_id = builtin_instr.word(1);
     bool init_complete = false;
@@ -1229,7 +1724,7 @@ static bool IsPointSizeWritten(SHADER_MODULE_STATE const *src, spirv_inst_iter b
     if (!init_complete && (type == spv::OpMemberDecorate)) return false;
 
     bool found_write = false;
-    std::unordered_set<uint32_t> worklist;
+    layer_data::unordered_set<uint32_t> worklist;
     worklist.insert(entrypoint.word(2));
 
     // Follow instructions in call graph looking for writes to target
@@ -1281,9 +1776,9 @@ static bool IsPointSizeWritten(SHADER_MODULE_STATE const *src, spirv_inst_iter b
 //
 // TODO: The set of interesting opcodes here was determined by eyeballing the SPIRV spec. It might be worth
 // converting parts of this to be generated from the machine-readable spec instead.
-std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint) {
-    std::unordered_set<uint32_t> ids;
-    std::unordered_set<uint32_t> worklist;
+layer_data::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint) {
+    layer_data::unordered_set<uint32_t> ids;
+    layer_data::unordered_set<uint32_t> worklist;
     worklist.insert(entrypoint.word(2));
 
     while (!worklist.empty()) {
@@ -1309,25 +1804,9 @@ std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, s
                 while (++insn, insn.opcode() != spv::OpFunctionEnd) {
                     switch (insn.opcode()) {
                         case spv::OpLoad:
-                        case spv::OpAtomicLoad:
-                        case spv::OpAtomicExchange:
-                        case spv::OpAtomicCompareExchange:
-                        case spv::OpAtomicCompareExchangeWeak:
-                        case spv::OpAtomicIIncrement:
-                        case spv::OpAtomicIDecrement:
-                        case spv::OpAtomicIAdd:
-                        case spv::OpAtomicISub:
-                        case spv::OpAtomicSMin:
-                        case spv::OpAtomicUMin:
-                        case spv::OpAtomicSMax:
-                        case spv::OpAtomicUMax:
-                        case spv::OpAtomicAnd:
-                        case spv::OpAtomicOr:
-                        case spv::OpAtomicXor:
                             worklist.insert(insn.word(3));  // ptr
                             break;
                         case spv::OpStore:
-                        case spv::OpAtomicStore:
                             worklist.insert(insn.word(1));  // ptr
                             break;
                         case spv::OpAccessChain:
@@ -1383,6 +1862,17 @@ std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, s
                                 worklist.insert(insn.word(i));  // Operands to ext inst
                             }
                             break;
+
+                        default: {
+                            if (AtomicOperation(insn.opcode())) {
+                                if (insn.opcode() == spv::OpAtomicStore) {
+                                    worklist.insert(insn.word(1));  // ptr
+                                } else {
+                                    worklist.insert(insn.word(3));  // ptr
+                                }
+                            }
+                            break;
+                        }
                     }
                 }
                 break;
@@ -1392,55 +1882,132 @@ std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, s
     return ids;
 }
 
-bool CoreChecks::ValidatePushConstantBlockAgainstPipeline(std::vector<VkPushConstantRange> const *push_constant_ranges,
-                                                          SHADER_MODULE_STATE const *src, spirv_inst_iter type,
-                                                          VkShaderStageFlagBits stage) const {
-    bool skip = false;
+PushConstantByteState CoreChecks::ValidatePushConstantSetUpdate(const std::vector<uint8_t> &push_constant_data_update,
+                                                                const shader_struct_member &push_constant_used_in_shader,
+                                                                uint32_t &out_issue_index) const {
+    const auto *used_bytes = push_constant_used_in_shader.GetUsedbytes();
+    const auto used_bytes_size = used_bytes->size();
+    if (used_bytes_size == 0) return PC_Byte_Updated;
 
-    // Strip off ptrs etc
-    type = GetStructType(src, type, false);
-    assert(type != src->end());
+    const auto push_constant_data_update_size = push_constant_data_update.size();
+    const auto *data = push_constant_data_update.data();
+    if ((*data == PC_Byte_Updated) && std::memcmp(data, data + 1, push_constant_data_update_size - 1) == 0) {
+        if (used_bytes_size <= push_constant_data_update_size) {
+            return PC_Byte_Updated;
+        }
+        const auto used_bytes_size1 = used_bytes_size - push_constant_data_update_size;
+
+        const auto *used_bytes_data1 = used_bytes->data() + push_constant_data_update_size;
+        if ((*used_bytes_data1 == 0) && std::memcmp(used_bytes_data1, used_bytes_data1 + 1, used_bytes_size1 - 1) == 0) {
+            return PC_Byte_Updated;
+        }
+    }
+
+    uint32_t i = 0;
+    for (const auto used : *used_bytes) {
+        if (used) {
+            if (i >= push_constant_data_update.size() || push_constant_data_update[i] == PC_Byte_Not_Set) {
+                out_issue_index = i;
+                return PC_Byte_Not_Set;
+            } else if (push_constant_data_update[i] == PC_Byte_Not_Updated) {
+                out_issue_index = i;
+                return PC_Byte_Not_Updated;
+            }
+        }
+        ++i;
+    }
+    return PC_Byte_Updated;
+}
+
+bool CoreChecks::ValidatePushConstantUsage(const PIPELINE_STATE &pipeline, SHADER_MODULE_STATE const *src,
+                                           VkPipelineShaderStageCreateInfo const *pStage) const {
+    bool skip = false;
+    // Temp workaround to prevent false positive errors
+    // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/2450
+    if (src->multiple_entry_points) {
+        return skip;
+    }
 
     // Validate directly off the offsets. this isn't quite correct for arrays and matrices, but is a good first step.
-    // TODO: arrays, matrices, weird sizes
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpMemberDecorate && insn.word(1) == type.word(1)) {
-            if (insn.word(3) == spv::DecorationOffset) {
-                auto const member = insn.word(2);
-                auto const offset = insn.word(4);
-                auto const size = 4;  // Bytes; TODO: calculate this based on the type
+    const auto *entrypoint = FindEntrypointStruct(src, pStage->pName, pStage->stage);
+    if (!entrypoint || !entrypoint->push_constant_used_in_shader.IsUsed()) {
+        return skip;
+    }
+    std::vector<VkPushConstantRange> const *push_constant_ranges = pipeline.pipeline_layout->push_constant_ranges.get();
 
-                bool found_range = false;
-                for (auto const &range : *push_constant_ranges) {
-                    if ((range.offset <= offset) && ((range.offset + range.size) >= (offset + size)) &&
-                        (range.stageFlags & stage)) {
-                        found_range = true;
+    bool found_stage = false;
+    for (auto const &range : *push_constant_ranges) {
+        if (range.stageFlags & pStage->stage) {
+            found_stage = true;
+            std::string location_desc;
+            std::vector<uint8_t> push_constant_bytes_set;
+            if (range.offset > 0) {
+                push_constant_bytes_set.resize(range.offset, PC_Byte_Not_Set);
+            }
+            push_constant_bytes_set.resize(range.offset + range.size, PC_Byte_Updated);
+            uint32_t issue_index = 0;
+            const auto ret =
+                ValidatePushConstantSetUpdate(push_constant_bytes_set, entrypoint->push_constant_used_in_shader, issue_index);
 
-                        break;
-                    }
-                }
-
-                if (!found_range) {
-                    skip |= LogError(device, kVUID_Core_Shader_PushConstantOutOfRange,
-                                     "Shader push-constant buffer member %u at offset %u is not declared in pipeline layout",
-                                     member, offset);
-                }
+            if (ret == PC_Byte_Not_Set) {
+                const auto loc_descr = entrypoint->push_constant_used_in_shader.GetLocationDesc(issue_index);
+                LogObjectList objlist(src->vk_shader_module);
+                objlist.add(pipeline.pipeline_layout->layout);
+                skip |= LogError(objlist, kVUID_Core_Shader_PushConstantOutOfRange,
+                                 "Push-constant buffer:%s in %s is out of range in %s.", loc_descr.c_str(),
+                                 string_VkShaderStageFlags(pStage->stage).c_str(),
+                                 report_data->FormatHandle(pipeline.pipeline_layout->layout).c_str());
+                break;
             }
         }
     }
 
+    if (!found_stage) {
+        LogObjectList objlist(src->vk_shader_module);
+        objlist.add(pipeline.pipeline_layout->layout);
+        skip |= LogError(
+            objlist, kVUID_Core_Shader_PushConstantOutOfRange, "Push constant is used in %s of %s. But %s doesn't set %s.",
+            string_VkShaderStageFlags(pStage->stage).c_str(), report_data->FormatHandle(src->vk_shader_module).c_str(),
+            report_data->FormatHandle(pipeline.pipeline_layout->layout).c_str(), string_VkShaderStageFlags(pStage->stage).c_str());
+    }
     return skip;
 }
 
-bool CoreChecks::ValidatePushConstantUsage(std::vector<VkPushConstantRange> const *push_constant_ranges,
-                                           SHADER_MODULE_STATE const *src, std::unordered_set<uint32_t> accessible_ids,
-                                           VkShaderStageFlagBits stage) const {
+bool CoreChecks::ValidateBuiltinLimits(SHADER_MODULE_STATE const *src, const layer_data::unordered_set<uint32_t> &accessible_ids,
+                                       VkShaderStageFlagBits stage) const {
     bool skip = false;
 
-    for (auto id : accessible_ids) {
-        auto def_insn = src->get_def(id);
-        if (def_insn.opcode() == spv::OpVariable && def_insn.word(3) == spv::StorageClassPushConstant) {
-            skip |= ValidatePushConstantBlockAgainstPipeline(push_constant_ranges, src, src->get_def(def_insn.word(1)), stage);
+    // Currently all builtin tested are only found in fragment shaders
+    if (stage != VK_SHADER_STAGE_FRAGMENT_BIT) {
+        return skip;
+    }
+
+    for (const auto id : accessible_ids) {
+        auto insn = src->get_def(id);
+        const decoration_set decorations = src->get_decorations(insn.word(2));
+
+        // Built-ins are obtained from OpVariable
+        if (((decorations.flags & decoration_set::builtin_bit) != 0) && (insn.opcode() == spv::OpVariable)) {
+            auto type_pointer = src->get_def(insn.word(1));
+            assert(type_pointer.opcode() == spv::OpTypePointer);
+
+            auto type = src->get_def(type_pointer.word(3));
+            if (type.opcode() == spv::OpTypeArray) {
+                uint32_t length = static_cast<uint32_t>(GetConstantValue(src, type.word(3)));
+
+                switch (decorations.builtin) {
+                    case spv::BuiltInSampleMask:
+                        // Handles both the input and output sampleMask
+                        if (length > phys_dev_props.limits.maxSampleMaskWords) {
+                            skip |= LogError(device, "VUID-VkPipelineShaderStageCreateInfo-maxSampleMaskWords-00711",
+                                             "vkCreateGraphicsPipelines(): The BuiltIns SampleMask array sizes is %u which exceeds "
+                                             "maxSampleMaskWords of %u in %s.",
+                                             length, phys_dev_props.limits.maxSampleMaskWords,
+                                             report_data->FormatHandle(src->vk_shader_module).c_str());
+                        }
+                        break;
+                }
+            }
         }
     }
 
@@ -1478,7 +2045,8 @@ bool CoreChecks::ValidateSpecializationOffsets(VkPipelineShaderStageCreateInfo c
 }
 
 // TODO (jbolz): Can this return a const reference?
-static std::set<uint32_t> TypeToDescriptorTypeSet(SHADER_MODULE_STATE const *module, uint32_t type_id, unsigned &descriptor_count) {
+static std::set<uint32_t> TypeToDescriptorTypeSet(SHADER_MODULE_STATE const *module, uint32_t type_id, unsigned &descriptor_count,
+                                                  bool is_khr) {
     auto type = module->get_def(type_id);
     bool is_storage_buffer = false;
     descriptor_count = 1;
@@ -1502,8 +2070,8 @@ static std::set<uint32_t> TypeToDescriptorTypeSet(SHADER_MODULE_STATE const *mod
 
     switch (type.opcode()) {
         case spv::OpTypeStruct: {
-            for (auto insn : *module) {
-                if (insn.opcode() == spv::OpDecorate && insn.word(1) == type.word(1)) {
+            for (auto insn : module->decoration_inst) {
+                if (insn.word(1) == type.word(1)) {
                     if (insn.word(2) == spv::DecorationBlock) {
                         if (is_storage_buffer) {
                             ret.insert(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
@@ -1573,7 +2141,8 @@ static std::set<uint32_t> TypeToDescriptorTypeSet(SHADER_MODULE_STATE const *mod
             }
         }
         case spv::OpTypeAccelerationStructureNV:
-            ret.insert(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV);
+            is_khr ? ret.insert(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
+                   : ret.insert(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV);
             return ret;
 
             // We shouldn't really see any other junk types -- but if we do, they're a mismatch.
@@ -1591,10 +2160,9 @@ static std::string string_descriptorTypes(const std::set<uint32_t> &descriptor_t
     return ss.str();
 }
 
-bool CoreChecks::RequirePropertyFlag(VkBool32 check, char const *flag, char const *structure) const {
+bool CoreChecks::RequirePropertyFlag(VkBool32 check, char const *flag, char const *structure, const char *vuid) const {
     if (!check) {
-        if (LogError(device, kVUID_Core_Shader_ExceedDeviceLimit,
-                     "Shader requires flag %s set in %s but it is not set on the device", flag, structure)) {
+        if (LogError(device, vuid, "Shader requires flag %s set in %s but it is not set on the device", flag, structure)) {
             return true;
         }
     }
@@ -1602,10 +2170,9 @@ bool CoreChecks::RequirePropertyFlag(VkBool32 check, char const *flag, char cons
     return false;
 }
 
-bool CoreChecks::RequireFeature(VkBool32 feature, char const *feature_name) const {
+bool CoreChecks::RequireFeature(VkBool32 feature, char const *feature_name, const char *vuid) const {
     if (!feature) {
-        if (LogError(device, kVUID_Core_Shader_FeatureNotEnabled, "Shader requires %s but is not enabled on the device",
-                     feature_name)) {
+        if (LogError(device, vuid, "Shader requires %s but is not enabled on the device", feature_name)) {
             return true;
         }
     }
@@ -1613,295 +2180,11 @@ bool CoreChecks::RequireFeature(VkBool32 feature, char const *feature_name) cons
     return false;
 }
 
-bool CoreChecks::RequireExtension(bool extension, char const *extension_name) const {
-    if (!extension) {
-        if (LogError(device, kVUID_Core_Shader_FeatureNotEnabled, "Shader requires extension %s but is not enabled on the device",
-                     extension_name)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool CoreChecks::ValidateShaderCapabilities(SHADER_MODULE_STATE const *src, VkShaderStageFlagBits stage) const {
+bool CoreChecks::ValidateShaderStageWritableOrAtomicDescriptor(VkShaderStageFlagBits stage, bool has_writable_descriptor,
+                                                               bool has_atomic_descriptor) const {
     bool skip = false;
 
-    struct FeaturePointer {
-        // Callable object to test if this feature is enabled in the given aggregate feature struct
-        const std::function<VkBool32(const DeviceFeatures &)> IsEnabled;
-
-        // Test if feature pointer is populated
-        explicit operator bool() const { return static_cast<bool>(IsEnabled); }
-
-        // Default and nullptr constructor to create an empty FeaturePointer
-        FeaturePointer() : IsEnabled(nullptr) {}
-        FeaturePointer(std::nullptr_t ptr) : IsEnabled(nullptr) {}
-
-        // Constructors to populate FeaturePointer based on given pointer to member
-        FeaturePointer(VkBool32 VkPhysicalDeviceFeatures::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.core.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceVulkan11Features::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.core11.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceVulkan12Features::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.core12.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceTransformFeedbackFeaturesEXT::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.transform_feedback_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceCooperativeMatrixFeaturesNV::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.cooperative_matrix_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceComputeShaderDerivativesFeaturesNV::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.compute_shader_derivatives_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceFragmentShaderBarycentricFeaturesNV::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.fragment_shader_barycentric_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceShaderImageFootprintFeaturesNV::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.shader_image_footprint_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.fragment_shader_interlock_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.demote_to_helper_invocation_features.*ptr; }) {}
-        FeaturePointer(VkBool32 VkPhysicalDeviceRayTracingFeaturesKHR::*ptr)
-            : IsEnabled([=](const DeviceFeatures &features) { return features.ray_tracing_features.*ptr; }) {}
-    };
-
-    struct CapabilityInfo {
-        char const *name;
-        FeaturePointer feature;
-        ExtEnabled DeviceExtensions::*extension;
-    };
-
-    // clang-format off
-    static const std::unordered_multimap<uint32_t, CapabilityInfo> capabilities = {
-        // Capabilities always supported by a Vulkan 1.0 implementation -- no
-        // feature bits.
-        {spv::CapabilityMatrix, {nullptr}},
-        {spv::CapabilityShader, {nullptr}},
-        {spv::CapabilityInputAttachment, {nullptr}},
-        {spv::CapabilitySampled1D, {nullptr}},
-        {spv::CapabilityImage1D, {nullptr}},
-        {spv::CapabilitySampledBuffer, {nullptr}},
-        {spv::CapabilityStorageImageExtendedFormats, {nullptr}},
-        {spv::CapabilityImageQuery, {nullptr}},
-        {spv::CapabilityDerivativeControl, {nullptr}},
-
-        // Capabilities that are optionally supported, but require a feature to
-        // be enabled on the device
-        {spv::CapabilityGeometry, {"VkPhysicalDeviceFeatures::geometryShader", &VkPhysicalDeviceFeatures::geometryShader}},
-        {spv::CapabilityTessellation, {"VkPhysicalDeviceFeatures::tessellationShader", &VkPhysicalDeviceFeatures::tessellationShader}},
-        {spv::CapabilityFloat64, {"VkPhysicalDeviceFeatures::shaderFloat64", &VkPhysicalDeviceFeatures::shaderFloat64}},
-        {spv::CapabilityInt64, {"VkPhysicalDeviceFeatures::shaderInt64", &VkPhysicalDeviceFeatures::shaderInt64}},
-        {spv::CapabilityTessellationPointSize, {"VkPhysicalDeviceFeatures::shaderTessellationAndGeometryPointSize", &VkPhysicalDeviceFeatures::shaderTessellationAndGeometryPointSize}},
-        {spv::CapabilityGeometryPointSize, {"VkPhysicalDeviceFeatures::shaderTessellationAndGeometryPointSize", &VkPhysicalDeviceFeatures::shaderTessellationAndGeometryPointSize}},
-        {spv::CapabilityImageGatherExtended, {"VkPhysicalDeviceFeatures::shaderImageGatherExtended", &VkPhysicalDeviceFeatures::shaderImageGatherExtended}},
-        {spv::CapabilityStorageImageMultisample, {"VkPhysicalDeviceFeatures::shaderStorageImageMultisample", &VkPhysicalDeviceFeatures::shaderStorageImageMultisample}},
-        {spv::CapabilityUniformBufferArrayDynamicIndexing, {"VkPhysicalDeviceFeatures::shaderUniformBufferArrayDynamicIndexing", &VkPhysicalDeviceFeatures::shaderUniformBufferArrayDynamicIndexing}},
-        {spv::CapabilitySampledImageArrayDynamicIndexing, {"VkPhysicalDeviceFeatures::shaderSampledImageArrayDynamicIndexing", &VkPhysicalDeviceFeatures::shaderSampledImageArrayDynamicIndexing}},
-        {spv::CapabilityStorageBufferArrayDynamicIndexing, {"VkPhysicalDeviceFeatures::shaderStorageBufferArrayDynamicIndexing", &VkPhysicalDeviceFeatures::shaderStorageBufferArrayDynamicIndexing}},
-        {spv::CapabilityStorageImageArrayDynamicIndexing, {"VkPhysicalDeviceFeatures::shaderStorageImageArrayDynamicIndexing", &VkPhysicalDeviceFeatures::shaderStorageBufferArrayDynamicIndexing}},
-        {spv::CapabilityClipDistance, {"VkPhysicalDeviceFeatures::shaderClipDistance", &VkPhysicalDeviceFeatures::shaderClipDistance}},
-        {spv::CapabilityCullDistance, {"VkPhysicalDeviceFeatures::shaderCullDistance", &VkPhysicalDeviceFeatures::shaderCullDistance}},
-        {spv::CapabilityImageCubeArray, {"VkPhysicalDeviceFeatures::imageCubeArray", &VkPhysicalDeviceFeatures::imageCubeArray}},
-        {spv::CapabilitySampleRateShading, {"VkPhysicalDeviceFeatures::sampleRateShading", &VkPhysicalDeviceFeatures::sampleRateShading}},
-        {spv::CapabilitySparseResidency, {"VkPhysicalDeviceFeatures::shaderResourceResidency", &VkPhysicalDeviceFeatures::shaderResourceResidency}},
-        {spv::CapabilityMinLod, {"VkPhysicalDeviceFeatures::shaderResourceMinLod", &VkPhysicalDeviceFeatures::shaderResourceMinLod}},
-        {spv::CapabilitySampledCubeArray, {"VkPhysicalDeviceFeatures::imageCubeArray", &VkPhysicalDeviceFeatures::imageCubeArray}},
-        {spv::CapabilityImageMSArray, {"VkPhysicalDeviceFeatures::shaderStorageImageMultisample", &VkPhysicalDeviceFeatures::shaderStorageImageMultisample}},
-        {spv::CapabilityInterpolationFunction, {"VkPhysicalDeviceFeatures::sampleRateShading", &VkPhysicalDeviceFeatures::sampleRateShading}},
-        {spv::CapabilityStorageImageReadWithoutFormat, {"VkPhysicalDeviceFeatures::shaderStorageImageReadWithoutFormat", &VkPhysicalDeviceFeatures::shaderStorageImageReadWithoutFormat}},
-        {spv::CapabilityStorageImageWriteWithoutFormat, {"VkPhysicalDeviceFeatures::shaderStorageImageWriteWithoutFormat", &VkPhysicalDeviceFeatures::shaderStorageImageWriteWithoutFormat}},
-        {spv::CapabilityMultiViewport, {"VkPhysicalDeviceFeatures::multiViewport", &VkPhysicalDeviceFeatures::multiViewport}},
-
-        {spv::CapabilityShaderNonUniformEXT, {VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_ext_descriptor_indexing}},
-        {spv::CapabilityRuntimeDescriptorArrayEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::runtimeDescriptorArray", &VkPhysicalDeviceVulkan12Features::runtimeDescriptorArray}},
-        {spv::CapabilityInputAttachmentArrayDynamicIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderInputAttachmentArrayDynamicIndexing", &VkPhysicalDeviceVulkan12Features::shaderInputAttachmentArrayDynamicIndexing}},
-        {spv::CapabilityUniformTexelBufferArrayDynamicIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderUniformTexelBufferArrayDynamicIndexing", &VkPhysicalDeviceVulkan12Features::shaderUniformTexelBufferArrayDynamicIndexing}},
-        {spv::CapabilityStorageTexelBufferArrayDynamicIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderStorageTexelBufferArrayDynamicIndexing", &VkPhysicalDeviceVulkan12Features::shaderStorageTexelBufferArrayDynamicIndexing}},
-        {spv::CapabilityUniformBufferArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderUniformBufferArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderUniformBufferArrayNonUniformIndexing}},
-        {spv::CapabilitySampledImageArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderSampledImageArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderSampledImageArrayNonUniformIndexing}},
-        {spv::CapabilityStorageBufferArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderStorageBufferArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderStorageBufferArrayNonUniformIndexing}},
-        {spv::CapabilityStorageImageArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderStorageImageArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderStorageImageArrayNonUniformIndexing}},
-        {spv::CapabilityInputAttachmentArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderInputAttachmentArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderInputAttachmentArrayNonUniformIndexing}},
-        {spv::CapabilityUniformTexelBufferArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderUniformTexelBufferArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderUniformTexelBufferArrayNonUniformIndexing}},
-        {spv::CapabilityStorageTexelBufferArrayNonUniformIndexingEXT, {"VkPhysicalDeviceDescriptorIndexingFeatures::shaderStorageTexelBufferArrayNonUniformIndexing", &VkPhysicalDeviceVulkan12Features::shaderStorageTexelBufferArrayNonUniformIndexing}},
-
-        // Capabilities that require an extension
-        {spv::CapabilityDrawParameters, {VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_khr_shader_draw_parameters}},
-        {spv::CapabilityGeometryShaderPassthroughNV, {VK_NV_GEOMETRY_SHADER_PASSTHROUGH_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_nv_geometry_shader_passthrough}},
-        {spv::CapabilitySampleMaskOverrideCoverageNV, {VK_NV_SAMPLE_MASK_OVERRIDE_COVERAGE_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_nv_sample_mask_override_coverage}},
-        {spv::CapabilityShaderViewportIndexLayerEXT, {VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_ext_shader_viewport_index_layer}},
-        {spv::CapabilityShaderViewportIndexLayerNV, {VK_NV_VIEWPORT_ARRAY2_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_nv_viewport_array2}},
-        {spv::CapabilityShaderViewportMaskNV, {VK_NV_VIEWPORT_ARRAY2_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_nv_viewport_array2}},
-        {spv::CapabilitySubgroupBallotKHR, {VK_EXT_SHADER_SUBGROUP_BALLOT_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_ext_shader_subgroup_ballot }},
-        {spv::CapabilitySubgroupVoteKHR, {VK_EXT_SHADER_SUBGROUP_VOTE_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_ext_shader_subgroup_vote }},
-        {spv::CapabilityGroupNonUniformPartitionedNV, {VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_nv_shader_subgroup_partitioned}},
-        {spv::CapabilityInt64Atomics, {VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_khr_shader_atomic_int64 }},
-        {spv::CapabilityShaderClockKHR, {VK_KHR_SHADER_CLOCK_EXTENSION_NAME, nullptr, &DeviceExtensions::vk_khr_shader_clock }},
-
-        {spv::CapabilityComputeDerivativeGroupQuadsNV, {"VkPhysicalDeviceComputeShaderDerivativesFeaturesNV::computeDerivativeGroupQuads", &VkPhysicalDeviceComputeShaderDerivativesFeaturesNV::computeDerivativeGroupQuads, &DeviceExtensions::vk_nv_compute_shader_derivatives}},
-        {spv::CapabilityComputeDerivativeGroupLinearNV, {"VkPhysicalDeviceComputeShaderDerivativesFeaturesNV::computeDerivativeGroupLinear", &VkPhysicalDeviceComputeShaderDerivativesFeaturesNV::computeDerivativeGroupLinear, &DeviceExtensions::vk_nv_compute_shader_derivatives}},
-        {spv::CapabilityFragmentBarycentricNV, {"VkPhysicalDeviceFragmentShaderBarycentricFeaturesNV::fragmentShaderBarycentric", &VkPhysicalDeviceFragmentShaderBarycentricFeaturesNV::fragmentShaderBarycentric, &DeviceExtensions::vk_nv_fragment_shader_barycentric}},
-
-        {spv::CapabilityStorageBuffer8BitAccess, {"VkPhysicalDevice8BitStorageFeaturesKHR::storageBuffer8BitAccess", &VkPhysicalDeviceVulkan12Features::storageBuffer8BitAccess, &DeviceExtensions::vk_khr_8bit_storage}},
-        {spv::CapabilityUniformAndStorageBuffer8BitAccess, {"VkPhysicalDevice8BitStorageFeaturesKHR::uniformAndStorageBuffer8BitAccess", &VkPhysicalDeviceVulkan12Features::uniformAndStorageBuffer8BitAccess, &DeviceExtensions::vk_khr_8bit_storage}},
-        {spv::CapabilityStoragePushConstant8, {"VkPhysicalDevice8BitStorageFeaturesKHR::storagePushConstant8", &VkPhysicalDeviceVulkan12Features::storagePushConstant8, &DeviceExtensions::vk_khr_8bit_storage}},
-
-        {spv::CapabilityTransformFeedback, { "VkPhysicalDeviceTransformFeedbackFeaturesEXT::transformFeedback", &VkPhysicalDeviceTransformFeedbackFeaturesEXT::transformFeedback, &DeviceExtensions::vk_ext_transform_feedback}},
-        {spv::CapabilityGeometryStreams, { "VkPhysicalDeviceTransformFeedbackFeaturesEXT::geometryStreams", &VkPhysicalDeviceTransformFeedbackFeaturesEXT::geometryStreams, &DeviceExtensions::vk_ext_transform_feedback}},
-
-        {spv::CapabilityFloat16, {"VkPhysicalDeviceFloat16Int8FeaturesKHR::shaderFloat16", &VkPhysicalDeviceVulkan12Features::shaderFloat16, &DeviceExtensions::vk_khr_shader_float16_int8}},
-        {spv::CapabilityInt8, {"VkPhysicalDeviceFloat16Int8FeaturesKHR::shaderInt8", &VkPhysicalDeviceVulkan12Features::shaderInt8, &DeviceExtensions::vk_khr_shader_float16_int8}},
-
-        {spv::CapabilityImageFootprintNV, {"VkPhysicalDeviceShaderImageFootprintFeaturesNV::imageFootprint", &VkPhysicalDeviceShaderImageFootprintFeaturesNV::imageFootprint, &DeviceExtensions::vk_nv_shader_image_footprint}},
-
-        {spv::CapabilityCooperativeMatrixNV, {"VkPhysicalDeviceCooperativeMatrixFeaturesNV::cooperativeMatrix", &VkPhysicalDeviceCooperativeMatrixFeaturesNV::cooperativeMatrix, &DeviceExtensions::vk_nv_cooperative_matrix}},
-
-        {spv::CapabilitySignedZeroInfNanPreserve, {"VkPhysicalDeviceFloatControlsPropertiesKHR::shaderSignedZeroInfNanPreserve", nullptr, &DeviceExtensions::vk_khr_shader_float_controls}},
-        {spv::CapabilityDenormPreserve, {"VkPhysicalDeviceFloatControlsPropertiesKHR::shaderDenormPreserve", nullptr, &DeviceExtensions::vk_khr_shader_float_controls}},
-        {spv::CapabilityDenormFlushToZero, {"VkPhysicalDeviceFloatControlsPropertiesKHR::shaderDenormFlushToZero", nullptr, &DeviceExtensions::vk_khr_shader_float_controls}},
-        {spv::CapabilityRoundingModeRTE, {"VkPhysicalDeviceFloatControlsPropertiesKHR::shaderRoundingModeRTE", nullptr, &DeviceExtensions::vk_khr_shader_float_controls}},
-        {spv::CapabilityRoundingModeRTZ, {"VkPhysicalDeviceFloatControlsPropertiesKHR::shaderRoundingModeRTZ", nullptr, &DeviceExtensions::vk_khr_shader_float_controls}},
-
-        {spv::CapabilityFragmentShaderSampleInterlockEXT,       {"VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderSampleInterlock",       &VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderSampleInterlock,         &DeviceExtensions::vk_ext_fragment_shader_interlock}},
-        {spv::CapabilityFragmentShaderPixelInterlockEXT,        {"VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderPixelInterlock",        &VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderPixelInterlock,          &DeviceExtensions::vk_ext_fragment_shader_interlock}},
-        {spv::CapabilityFragmentShaderShadingRateInterlockEXT,  {"VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderShadingRateInterlock",  &VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT::fragmentShaderShadingRateInterlock,    &DeviceExtensions::vk_ext_fragment_shader_interlock}},
-        {spv::CapabilityDemoteToHelperInvocationEXT,       {"VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT::shaderDemoteToHelperInvocation",       &VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT::shaderDemoteToHelperInvocation,         &DeviceExtensions::vk_ext_shader_demote_to_helper_invocation}},
-
-        {spv::CapabilityPhysicalStorageBufferAddresses, {"VkPhysicalDeviceBufferDeviceAddressFeatures::bufferDeviceAddress", &VkPhysicalDeviceVulkan12Features::bufferDeviceAddress, &DeviceExtensions::vk_ext_buffer_device_address}},
-        // Should be non-EXT token, but Android SPIRV-Headers are out of date, and the token value is the same anyway
-        {spv::CapabilityPhysicalStorageBufferAddressesEXT, {"VkPhysicalDeviceBufferDeviceAddressFeaturesEXT::bufferDeviceAddress", &VkPhysicalDeviceVulkan12Features::bufferDeviceAddress, &DeviceExtensions::vk_khr_buffer_device_address}},
-
-        {spv::CapabilityRayTracingProvisionalKHR, {"VkPhysicalDeviceRayTracingFeaturesKHR::rayTracing", &VkPhysicalDeviceRayTracingFeaturesKHR::rayTracing, &DeviceExtensions::vk_khr_ray_tracing}},
-        {spv::CapabilityRayQueryProvisionalKHR, {"VkPhysicalDeviceRayTracingFeaturesKHR::rayQuery", &VkPhysicalDeviceRayTracingFeaturesKHR::rayQuery, &DeviceExtensions::vk_khr_ray_tracing}},
-        {spv::CapabilityRayTraversalPrimitiveCullingProvisionalKHR, {"VkPhysicalDeviceRayTracingFeaturesKHR::rayTracingPrimitiveCulling", &VkPhysicalDeviceRayTracingFeaturesKHR::rayTracingPrimitiveCulling, &DeviceExtensions::vk_khr_ray_tracing}},
-    };
-    // clang-format on
-
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpCapability) {
-            size_t n = capabilities.count(insn.word(1));
-            if (1 == n) {  // key occurs exactly once
-                auto it = capabilities.find(insn.word(1));
-                if (it != capabilities.end()) {
-                    if (it->second.feature) {
-                        skip |= RequireFeature(it->second.feature.IsEnabled(enabled_features), it->second.name);
-                    }
-                    if (it->second.extension) {
-                        skip |= RequireExtension(IsExtEnabled((device_extensions.*(it->second.extension))), it->second.name);
-                    }
-                }
-            } else if (1 < n) {  // key occurs multiple times, at least one must be enabled
-                bool needs_feature = false, has_feature = false;
-                bool needs_ext = false, has_ext = false;
-                std::string feature_names = "(one of) [ ";
-                std::string extension_names = feature_names;
-                auto caps = capabilities.equal_range(insn.word(1));
-                for (auto it = caps.first; it != caps.second; ++it) {
-                    if (it->second.feature) {
-                        needs_feature = true;
-                        has_feature = has_feature || it->second.feature.IsEnabled(enabled_features);
-                        feature_names += it->second.name;
-                        feature_names += " ";
-                    }
-                    if (it->second.extension) {
-                        needs_ext = true;
-                        has_ext = has_ext || device_extensions.*(it->second.extension);
-                        extension_names += it->second.name;
-                        extension_names += " ";
-                    }
-                }
-                if (needs_feature) {
-                    feature_names += "]";
-                    skip |= RequireFeature(has_feature, feature_names.c_str());
-                }
-                if (needs_ext) {
-                    extension_names += "]";
-                    skip |= RequireExtension(has_ext, extension_names.c_str());
-                }
-            }
-
-            {  // Do group non-uniform checks
-                const VkSubgroupFeatureFlags supportedOperations = phys_dev_props_core11.subgroupSupportedOperations;
-                const VkSubgroupFeatureFlags supportedStages = phys_dev_props_core11.subgroupSupportedStages;
-
-                switch (insn.word(1)) {
-                    default:
-                        break;
-                    case spv::CapabilityGroupNonUniform:
-                    case spv::CapabilityGroupNonUniformVote:
-                    case spv::CapabilityGroupNonUniformArithmetic:
-                    case spv::CapabilityGroupNonUniformBallot:
-                    case spv::CapabilityGroupNonUniformShuffle:
-                    case spv::CapabilityGroupNonUniformShuffleRelative:
-                    case spv::CapabilityGroupNonUniformClustered:
-                    case spv::CapabilityGroupNonUniformQuad:
-                    case spv::CapabilityGroupNonUniformPartitionedNV:
-                        RequirePropertyFlag(supportedStages & stage, string_VkShaderStageFlagBits(stage),
-                                            "VkPhysicalDeviceSubgroupProperties::supportedStages");
-                        break;
-                }
-
-                switch (insn.word(1)) {
-                    default:
-                        break;
-                    case spv::CapabilityGroupNonUniform:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_BASIC_BIT, "VK_SUBGROUP_FEATURE_BASIC_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformVote:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_VOTE_BIT, "VK_SUBGROUP_FEATURE_VOTE_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformArithmetic:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT,
-                                            "VK_SUBGROUP_FEATURE_ARITHMETIC_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformBallot:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT, "VK_SUBGROUP_FEATURE_BALLOT_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformShuffle:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_SHUFFLE_BIT,
-                                            "VK_SUBGROUP_FEATURE_SHUFFLE_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformShuffleRelative:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT,
-                                            "VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformClustered:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_CLUSTERED_BIT,
-                                            "VK_SUBGROUP_FEATURE_CLUSTERED_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformQuad:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT, "VK_SUBGROUP_FEATURE_QUAD_BIT",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                    case spv::CapabilityGroupNonUniformPartitionedNV:
-                        RequirePropertyFlag(supportedOperations & VK_SUBGROUP_FEATURE_PARTITIONED_BIT_NV,
-                                            "VK_SUBGROUP_FEATURE_PARTITIONED_BIT_NV",
-                                            "VkPhysicalDeviceSubgroupProperties::supportedOperations");
-                        break;
-                }
-            }
-        } else if (insn.opcode() == spv::OpExtension) {
-            std::string extension_name = (char const *)&insn.word(1);
-
-            if (extension_name == "SPV_KHR_non_semantic_info") {
-                skip |= RequireExtension(IsExtEnabled(device_extensions.vk_khr_shader_non_semantic_info),
-                                         VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME);
-            }
-        }
-    }
-
-    return skip;
-}
-
-bool CoreChecks::ValidateShaderStageWritableDescriptor(VkShaderStageFlagBits stage, bool has_writable_descriptor) const {
-    bool skip = false;
-
-    if (has_writable_descriptor) {
+    if (has_writable_descriptor || has_atomic_descriptor) {
         switch (stage) {
             case VK_SHADER_STAGE_COMPUTE_BIT:
             case VK_SHADER_STAGE_RAYGEN_BIT_NV:
@@ -1916,10 +2199,12 @@ bool CoreChecks::ValidateShaderStageWritableDescriptor(VkShaderStageFlagBits sta
                  * raytracing, or mesh stages */
                 break;
             case VK_SHADER_STAGE_FRAGMENT_BIT:
-                skip |= RequireFeature(enabled_features.core.fragmentStoresAndAtomics, "fragmentStoresAndAtomics");
+                skip |= RequireFeature(enabled_features.core.fragmentStoresAndAtomics, "fragmentStoresAndAtomics",
+                                       kVUID_Core_Shader_FeatureNotEnabled);
                 break;
             default:
-                skip |= RequireFeature(enabled_features.core.vertexPipelineStoresAndAtomics, "vertexPipelineStoresAndAtomics");
+                skip |= RequireFeature(enabled_features.core.vertexPipelineStoresAndAtomics, "vertexPipelineStoresAndAtomics",
+                                       kVUID_Core_Shader_FeatureNotEnabled);
                 break;
         }
     }
@@ -1927,74 +2212,55 @@ bool CoreChecks::ValidateShaderStageWritableDescriptor(VkShaderStageFlagBits sta
     return skip;
 }
 
-bool CoreChecks::ValidateShaderStageGroupNonUniform(SHADER_MODULE_STATE const *module, VkShaderStageFlagBits stage) const {
+bool CoreChecks::ValidateShaderStageGroupNonUniform(SHADER_MODULE_STATE const *module, VkShaderStageFlagBits stage,
+                                                    spirv_inst_iter &insn) const {
     bool skip = false;
 
-    auto const subgroup_props = phys_dev_props_core11;
-
-    for (auto inst : *module) {
+    // Check anything using a group operation (which currently is only OpGroupNonUnifrom* operations)
+    if (GroupOperation(insn.opcode()) == true) {
         // Check the quad operations.
-        switch (inst.opcode()) {
-            default:
-                break;
-            case spv::OpGroupNonUniformQuadBroadcast:
-            case spv::OpGroupNonUniformQuadSwap:
-                if ((stage != VK_SHADER_STAGE_FRAGMENT_BIT) && (stage != VK_SHADER_STAGE_COMPUTE_BIT)) {
-                    skip |= RequireFeature(subgroup_props.subgroupQuadOperationsInAllStages,
-                                           "VkPhysicalDeviceSubgroupProperties::quadOperationsInAllStages");
-                }
-                break;
+        if ((insn.opcode() == spv::OpGroupNonUniformQuadBroadcast) || (insn.opcode() == spv::OpGroupNonUniformQuadSwap)) {
+            if ((stage != VK_SHADER_STAGE_FRAGMENT_BIT) && (stage != VK_SHADER_STAGE_COMPUTE_BIT)) {
+                skip |= RequireFeature(phys_dev_props_core11.subgroupQuadOperationsInAllStages,
+                                       "VkPhysicalDeviceSubgroupProperties::quadOperationsInAllStages",
+                                       kVUID_Core_Shader_FeatureNotEnabled);
+            }
+        }
+
+        uint32_t scope_type = spv::ScopeMax;
+        if (insn.opcode() == spv::OpGroupNonUniformPartitionNV) {
+            // OpGroupNonUniformPartitionNV always assumed subgroup as missing operand
+            scope_type = spv::ScopeSubgroup;
+        } else {
+            // "All <id> used for Scope <id> must be of an OpConstant"
+            auto scope_id = module->get_def(insn.word(3));
+            scope_type = scope_id.word(3);
+        }
+
+        if (scope_type == spv::ScopeSubgroup) {
+            // "Group operations with subgroup scope" must have stage support
+            const VkSubgroupFeatureFlags supported_stages = phys_dev_props_core11.subgroupSupportedStages;
+            skip |= RequirePropertyFlag(supported_stages & stage, string_VkShaderStageFlagBits(stage),
+                                        "VkPhysicalDeviceSubgroupProperties::supportedStages", kVUID_Core_Shader_ExceedDeviceLimit);
         }
 
         if (!enabled_features.core12.shaderSubgroupExtendedTypes) {
-            switch (inst.opcode()) {
-                default:
-                    break;
-                case spv::OpGroupNonUniformAllEqual:
-                case spv::OpGroupNonUniformBroadcast:
-                case spv::OpGroupNonUniformBroadcastFirst:
-                case spv::OpGroupNonUniformShuffle:
-                case spv::OpGroupNonUniformShuffleXor:
-                case spv::OpGroupNonUniformShuffleUp:
-                case spv::OpGroupNonUniformShuffleDown:
-                case spv::OpGroupNonUniformIAdd:
-                case spv::OpGroupNonUniformFAdd:
-                case spv::OpGroupNonUniformIMul:
-                case spv::OpGroupNonUniformFMul:
-                case spv::OpGroupNonUniformSMin:
-                case spv::OpGroupNonUniformUMin:
-                case spv::OpGroupNonUniformFMin:
-                case spv::OpGroupNonUniformSMax:
-                case spv::OpGroupNonUniformUMax:
-                case spv::OpGroupNonUniformFMax:
-                case spv::OpGroupNonUniformBitwiseAnd:
-                case spv::OpGroupNonUniformBitwiseOr:
-                case spv::OpGroupNonUniformBitwiseXor:
-                case spv::OpGroupNonUniformLogicalAnd:
-                case spv::OpGroupNonUniformLogicalOr:
-                case spv::OpGroupNonUniformLogicalXor:
-                case spv::OpGroupNonUniformQuadBroadcast:
-                case spv::OpGroupNonUniformQuadSwap: {
-                    auto type = module->get_def(inst.word(1));
+            auto type = module->get_def(insn.word(1));
 
-                    if (type.opcode() == spv::OpTypeVector) {
-                        // Get the element type
-                        type = module->get_def(type.word(2));
-                    }
+            if (type.opcode() == spv::OpTypeVector) {
+                // Get the element type
+                type = module->get_def(type.word(2));
+            }
 
-                    if (type.opcode() == spv::OpTypeBool) {
-                        break;
-                    }
+            if (type.opcode() != spv::OpTypeBool) {
+                // Both OpTypeInt and OpTypeFloat the width is in the 2nd word.
+                const uint32_t width = type.word(2);
 
-                    // Both OpTypeInt and OpTypeFloat the width is in the 2nd word.
-                    const uint32_t width = type.word(2);
-
-                    if ((type.opcode() == spv::OpTypeFloat && width == 16) ||
-                        (type.opcode() == spv::OpTypeInt && (width == 8 || width == 16 || width == 64))) {
-                        skip |= RequireFeature(enabled_features.core12.shaderSubgroupExtendedTypes,
-                                               "VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures::shaderSubgroupExtendedTypes");
-                    }
-                    break;
+                if ((type.opcode() == spv::OpTypeFloat && width == 16) ||
+                    (type.opcode() == spv::OpTypeInt && (width == 8 || width == 16 || width == 64))) {
+                    skip |= RequireFeature(enabled_features.core12.shaderSubgroupExtendedTypes,
+                                           "VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures::shaderSubgroupExtendedTypes",
+                                           kVUID_Core_Shader_FeatureNotEnabled);
                 }
             }
         }
@@ -2013,7 +2279,7 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
     bool skip = false;
     auto const &limits = phys_dev_props.limits;
 
-    std::set<uint32_t> patchIDs;
+    std::set<uint32_t> patch_i_ds;
     struct Variable {
         uint32_t baseTypePtrID;
         uint32_t ID;
@@ -2021,9 +2287,11 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
     };
     std::vector<Variable> variables;
 
-    uint32_t numVertices = 0;
+    uint32_t num_vertices = 0;
+    bool is_iso_lines = false;
+    bool is_point_mode = false;
 
-    auto entrypointVariables = FindEntrypointInterfaces(entrypoint);
+    auto entrypoint_variables = FindEntrypointInterfaces(entrypoint);
 
     for (auto insn : *src) {
         switch (insn.opcode()) {
@@ -2031,7 +2299,7 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
             case spv::OpDecorate:
                 switch (insn.word(2)) {
                     case spv::DecorationPatch: {
-                        patchIDs.insert(insn.word(1));
+                        patch_i_ds.insert(insn.word(1));
                         break;
                     }
                     default:
@@ -2044,7 +2312,7 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
                 var.storageClass = insn.word(3);
                 if ((var.storageClass == spv::StorageClassInput || var.storageClass == spv::StorageClassOutput) &&
                     // Only include variables in the entrypoint's interface
-                    find(entrypointVariables.begin(), entrypointVariables.end(), insn.word(2)) != entrypointVariables.end()) {
+                    find(entrypoint_variables.begin(), entrypoint_variables.end(), insn.word(2)) != entrypoint_variables.end()) {
                     var.baseTypePtrID = insn.word(1);
                     var.ID = insn.word(2);
                     variables.push_back(var);
@@ -2057,7 +2325,13 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
                         default:
                             break;
                         case spv::ExecutionModeOutputVertices:
-                            numVertices = insn.word(3);
+                            num_vertices = insn.word(3);
+                            break;
+                        case spv::ExecutionModeIsolines:
+                            is_iso_lines = true;
+                            break;
+                        case spv::ExecutionModePointMode:
+                            is_point_mode = true;
                             break;
                     }
                 }
@@ -2073,8 +2347,8 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
         (pStage->stage == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT ||
          pStage->stage == VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT || pStage->stage == VK_SHADER_STAGE_GEOMETRY_BIT);
 
-    uint32_t numCompIn = 0, numCompOut = 0;
-    int maxCompIn = 0, maxCompOut = 0;
+    uint32_t num_comp_in = 0, num_comp_out = 0;
+    int max_comp_in = 0, max_comp_out = 0;
 
     auto inputs = CollectInterfaceByLocation(src, entrypoint, spv::StorageClassInput, strip_input_array_level);
     auto outputs = CollectInterfaceByLocation(src, entrypoint, spv::StorageClassOutput, strip_output_array_level);
@@ -2094,8 +2368,8 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
             continue;
         }
 
-        int numComponents = GetComponentsConsumedByType(src, iv.type_id, strip_input_array_level);
-        maxCompIn = std::max(maxCompIn, location * 4 + component + numComponents);
+        int num_components = GetComponentsConsumedByType(src, iv.type_id, strip_input_array_level);
+        max_comp_in = std::max(max_comp_in, location * 4 + component + num_components);
     }
 
     // Find max component location used for output variables.
@@ -2113,8 +2387,8 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
             continue;
         }
 
-        int numComponents = GetComponentsConsumedByType(src, iv.type_id, strip_output_array_level);
-        maxCompOut = std::max(maxCompOut, location * 4 + component + numComponents);
+        int num_components = GetComponentsConsumedByType(src, iv.type_id, strip_output_array_level);
+        max_comp_out = std::max(max_comp_out, location * 4 + component + num_components);
     }
 
     // XXX TODO: Would be nice to rewrite this to use CollectInterfaceByLocation (or something similar),
@@ -2123,25 +2397,25 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
         // Check if the variable is a patch. Patches can also be members of blocks,
         // but if they are then the top-level arrayness has already been stripped
         // by the time GetComponentsConsumedByType gets to it.
-        bool isPatch = patchIDs.find(var.ID) != patchIDs.end();
+        bool is_patch = patch_i_ds.find(var.ID) != patch_i_ds.end();
 
         if (var.storageClass == spv::StorageClassInput) {
-            numCompIn += GetComponentsConsumedByType(src, var.baseTypePtrID, strip_input_array_level && !isPatch);
+            num_comp_in += GetComponentsConsumedByType(src, var.baseTypePtrID, strip_input_array_level && !is_patch);
         } else {  // var.storageClass == spv::StorageClassOutput
-            numCompOut += GetComponentsConsumedByType(src, var.baseTypePtrID, strip_output_array_level && !isPatch);
+            num_comp_out += GetComponentsConsumedByType(src, var.baseTypePtrID, strip_output_array_level && !is_patch);
         }
     }
 
     switch (pStage->stage) {
         case VK_SHADER_STAGE_VERTEX_BIT:
-            if (numCompOut > limits.maxVertexOutputComponents) {
+            if (num_comp_out > limits.maxVertexOutputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Vertex shader exceeds "
                                  "VkPhysicalDeviceLimits::maxVertexOutputComponents of %u "
                                  "components by %u components",
-                                 limits.maxVertexOutputComponents, numCompOut - limits.maxVertexOutputComponents);
+                                 limits.maxVertexOutputComponents, num_comp_out - limits.maxVertexOutputComponents);
             }
-            if (maxCompOut > (int)limits.maxVertexOutputComponents) {
+            if (max_comp_out > static_cast<int>(limits.maxVertexOutputComponents)) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Vertex shader output variable uses location that "
                                  "exceeds component limit VkPhysicalDeviceLimits::maxVertexOutputComponents (%u)",
@@ -2150,30 +2424,30 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
             break;
 
         case VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT:
-            if (numCompIn > limits.maxTessellationControlPerVertexInputComponents) {
+            if (num_comp_in > limits.maxTessellationControlPerVertexInputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Tessellation control shader exceeds "
                                  "VkPhysicalDeviceLimits::maxTessellationControlPerVertexInputComponents of %u "
                                  "components by %u components",
                                  limits.maxTessellationControlPerVertexInputComponents,
-                                 numCompIn - limits.maxTessellationControlPerVertexInputComponents);
+                                 num_comp_in - limits.maxTessellationControlPerVertexInputComponents);
             }
-            if (maxCompIn > (int)limits.maxTessellationControlPerVertexInputComponents) {
+            if (max_comp_in > static_cast<int>(limits.maxTessellationControlPerVertexInputComponents)) {
                 skip |=
                     LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                              "Invalid Pipeline CreateInfo State: Tessellation control shader input variable uses location that "
                              "exceeds component limit VkPhysicalDeviceLimits::maxTessellationControlPerVertexInputComponents (%u)",
                              limits.maxTessellationControlPerVertexInputComponents);
             }
-            if (numCompOut > limits.maxTessellationControlPerVertexOutputComponents) {
+            if (num_comp_out > limits.maxTessellationControlPerVertexOutputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Tessellation control shader exceeds "
                                  "VkPhysicalDeviceLimits::maxTessellationControlPerVertexOutputComponents of %u "
                                  "components by %u components",
                                  limits.maxTessellationControlPerVertexOutputComponents,
-                                 numCompOut - limits.maxTessellationControlPerVertexOutputComponents);
+                                 num_comp_out - limits.maxTessellationControlPerVertexOutputComponents);
             }
-            if (maxCompOut > (int)limits.maxTessellationControlPerVertexOutputComponents) {
+            if (max_comp_out > static_cast<int>(limits.maxTessellationControlPerVertexOutputComponents)) {
                 skip |=
                     LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                              "Invalid Pipeline CreateInfo State: Tessellation control shader output variable uses location that "
@@ -2183,84 +2457,97 @@ bool CoreChecks::ValidateShaderStageInputOutputLimits(SHADER_MODULE_STATE const 
             break;
 
         case VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT:
-            if (numCompIn > limits.maxTessellationEvaluationInputComponents) {
+            if (num_comp_in > limits.maxTessellationEvaluationInputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Tessellation evaluation shader exceeds "
                                  "VkPhysicalDeviceLimits::maxTessellationEvaluationInputComponents of %u "
                                  "components by %u components",
                                  limits.maxTessellationEvaluationInputComponents,
-                                 numCompIn - limits.maxTessellationEvaluationInputComponents);
+                                 num_comp_in - limits.maxTessellationEvaluationInputComponents);
             }
-            if (maxCompIn > (int)limits.maxTessellationEvaluationInputComponents) {
+            if (max_comp_in > static_cast<int>(limits.maxTessellationEvaluationInputComponents)) {
                 skip |=
                     LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                              "Invalid Pipeline CreateInfo State: Tessellation evaluation shader input variable uses location that "
                              "exceeds component limit VkPhysicalDeviceLimits::maxTessellationEvaluationInputComponents (%u)",
                              limits.maxTessellationEvaluationInputComponents);
             }
-            if (numCompOut > limits.maxTessellationEvaluationOutputComponents) {
+            if (num_comp_out > limits.maxTessellationEvaluationOutputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Tessellation evaluation shader exceeds "
                                  "VkPhysicalDeviceLimits::maxTessellationEvaluationOutputComponents of %u "
                                  "components by %u components",
                                  limits.maxTessellationEvaluationOutputComponents,
-                                 numCompOut - limits.maxTessellationEvaluationOutputComponents);
+                                 num_comp_out - limits.maxTessellationEvaluationOutputComponents);
             }
-            if (maxCompOut > (int)limits.maxTessellationEvaluationOutputComponents) {
+            if (max_comp_out > static_cast<int>(limits.maxTessellationEvaluationOutputComponents)) {
                 skip |=
                     LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                              "Invalid Pipeline CreateInfo State: Tessellation evaluation shader output variable uses location that "
                              "exceeds component limit VkPhysicalDeviceLimits::maxTessellationEvaluationOutputComponents (%u)",
                              limits.maxTessellationEvaluationOutputComponents);
             }
+            // Portability validation
+            if (IsExtEnabled(device_extensions.vk_khr_portability_subset)) {
+                if (is_iso_lines && (VK_FALSE == enabled_features.portability_subset_features.tessellationIsolines)) {
+                    skip |= LogError(pipeline->pipeline, kVUID_Portability_Tessellation_Isolines,
+                                     "Invalid Pipeline CreateInfo state (portability error): Tessellation evaluation shader"
+                                     " is using abstract patch type IsoLines, but this is not supported on this platform");
+                }
+                if (is_point_mode && (VK_FALSE == enabled_features.portability_subset_features.tessellationPointMode)) {
+                    skip |= LogError(pipeline->pipeline, kVUID_Portability_Tessellation_PointMode,
+                                     "Invalid Pipeline CreateInfo state (portability error): Tessellation evaluation shader"
+                                     " is using abstract patch type PointMode, but this is not supported on this platform");
+                }
+            }
             break;
 
         case VK_SHADER_STAGE_GEOMETRY_BIT:
-            if (numCompIn > limits.maxGeometryInputComponents) {
+            if (num_comp_in > limits.maxGeometryInputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Geometry shader exceeds "
                                  "VkPhysicalDeviceLimits::maxGeometryInputComponents of %u "
                                  "components by %u components",
-                                 limits.maxGeometryInputComponents, numCompIn - limits.maxGeometryInputComponents);
+                                 limits.maxGeometryInputComponents, num_comp_in - limits.maxGeometryInputComponents);
             }
-            if (maxCompIn > (int)limits.maxGeometryInputComponents) {
+            if (max_comp_in > static_cast<int>(limits.maxGeometryInputComponents)) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Geometry shader input variable uses location that "
                                  "exceeds component limit VkPhysicalDeviceLimits::maxGeometryInputComponents (%u)",
                                  limits.maxGeometryInputComponents);
             }
-            if (numCompOut > limits.maxGeometryOutputComponents) {
+            if (num_comp_out > limits.maxGeometryOutputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Geometry shader exceeds "
                                  "VkPhysicalDeviceLimits::maxGeometryOutputComponents of %u "
                                  "components by %u components",
-                                 limits.maxGeometryOutputComponents, numCompOut - limits.maxGeometryOutputComponents);
+                                 limits.maxGeometryOutputComponents, num_comp_out - limits.maxGeometryOutputComponents);
             }
-            if (maxCompOut > (int)limits.maxGeometryOutputComponents) {
+            if (max_comp_out > static_cast<int>(limits.maxGeometryOutputComponents)) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Geometry shader output variable uses location that "
                                  "exceeds component limit VkPhysicalDeviceLimits::maxGeometryOutputComponents (%u)",
                                  limits.maxGeometryOutputComponents);
             }
-            if (numCompOut * numVertices > limits.maxGeometryTotalOutputComponents) {
+            if (num_comp_out * num_vertices > limits.maxGeometryTotalOutputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Geometry shader exceeds "
                                  "VkPhysicalDeviceLimits::maxGeometryTotalOutputComponents of %u "
                                  "components by %u components",
                                  limits.maxGeometryTotalOutputComponents,
-                                 numCompOut * numVertices - limits.maxGeometryTotalOutputComponents);
+                                 num_comp_out * num_vertices - limits.maxGeometryTotalOutputComponents);
             }
             break;
 
         case VK_SHADER_STAGE_FRAGMENT_BIT:
-            if (numCompIn > limits.maxFragmentInputComponents) {
+            if (num_comp_in > limits.maxFragmentInputComponents) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Fragment shader exceeds "
                                  "VkPhysicalDeviceLimits::maxFragmentInputComponents of %u "
                                  "components by %u components",
-                                 limits.maxFragmentInputComponents, numCompIn - limits.maxFragmentInputComponents);
+                                 limits.maxFragmentInputComponents, num_comp_in - limits.maxFragmentInputComponents);
             }
-            if (maxCompIn > (int)limits.maxFragmentInputComponents) {
+            if (max_comp_in > static_cast<int>(limits.maxFragmentInputComponents)) {
                 skip |= LogError(pipeline->pipeline, kVUID_Core_Shader_ExceedDeviceLimit,
                                  "Invalid Pipeline CreateInfo State: Fragment shader input variable uses location that "
                                  "exceeds component limit VkPhysicalDeviceLimits::maxFragmentInputComponents (%u)",
@@ -2355,7 +2642,7 @@ void GetSpecConstantValue(VkPipelineShaderStageCreateInfo const *pStage, uint32_
 // Fill in value with the constant or specialization constant value, if available.
 // Returns true if the value has been accurately filled out.
 static bool GetIntConstantValue(spirv_inst_iter insn, SHADER_MODULE_STATE const *src, VkPipelineShaderStageCreateInfo const *pStage,
-                                const std::unordered_map<uint32_t, uint32_t> &id_to_spec_id, uint32_t *value) {
+                                const layer_data::unordered_map<uint32_t, uint32_t> &id_to_spec_id, uint32_t *value) {
     auto type_id = src->get_def(insn.word(1));
     if (type_id.opcode() != spv::OpTypeInt || type_id.word(2) != 32) {
         return false;
@@ -2412,9 +2699,9 @@ bool CoreChecks::ValidateCooperativeMatrix(SHADER_MODULE_STATE const *src, VkPip
     bool skip = false;
 
     // Map SPIR-V result ID to specialization constant id (SpecId decoration value)
-    std::unordered_map<uint32_t, uint32_t> id_to_spec_id;
+    layer_data::unordered_map<uint32_t, uint32_t> id_to_spec_id;
     // Map SPIR-V result ID to the ID of its type.
-    std::unordered_map<uint32_t, uint32_t> id_to_type_id;
+    layer_data::unordered_map<uint32_t, uint32_t> id_to_type_id;
 
     struct CoopMatType {
         uint32_t scope, rows, cols;
@@ -2424,7 +2711,7 @@ bool CoreChecks::ValidateCooperativeMatrix(SHADER_MODULE_STATE const *src, VkPip
         CoopMatType() : scope(0), rows(0), cols(0), component_type(VK_COMPONENT_TYPE_MAX_ENUM_NV), all_constant(false) {}
 
         void Init(uint32_t id, SHADER_MODULE_STATE const *src, VkPipelineShaderStageCreateInfo const *pStage,
-                  const std::unordered_map<uint32_t, uint32_t> &id_to_spec_id) {
+                  const layer_data::unordered_map<uint32_t, uint32_t> &id_to_spec_id) {
             spirv_inst_iter insn = src->get_def(id);
             uint32_t component_type_id = insn.word(2);
             uint32_t scope_id = insn.word(3);
@@ -2512,35 +2799,35 @@ bool CoreChecks::ValidateCooperativeMatrix(SHADER_MODULE_STATE const *src, VkPip
                 }
                 break;
             case spv::OpTypeCooperativeMatrixNV: {
-                CoopMatType M;
-                M.Init(insn.word(1), src, pStage, id_to_spec_id);
+                CoopMatType m;
+                m.Init(insn.word(1), src, pStage, id_to_spec_id);
 
-                if (M.all_constant) {
+                if (m.all_constant) {
                     // Validate that the type parameters are all supported for one of the
                     // operands of a cooperative matrix property.
                     bool valid = false;
                     for (unsigned i = 0; i < cooperative_matrix_properties.size(); ++i) {
-                        if (cooperative_matrix_properties[i].AType == M.component_type &&
-                            cooperative_matrix_properties[i].MSize == M.rows && cooperative_matrix_properties[i].KSize == M.cols &&
-                            cooperative_matrix_properties[i].scope == M.scope) {
+                        if (cooperative_matrix_properties[i].AType == m.component_type &&
+                            cooperative_matrix_properties[i].MSize == m.rows && cooperative_matrix_properties[i].KSize == m.cols &&
+                            cooperative_matrix_properties[i].scope == m.scope) {
                             valid = true;
                             break;
                         }
-                        if (cooperative_matrix_properties[i].BType == M.component_type &&
-                            cooperative_matrix_properties[i].KSize == M.rows && cooperative_matrix_properties[i].NSize == M.cols &&
-                            cooperative_matrix_properties[i].scope == M.scope) {
+                        if (cooperative_matrix_properties[i].BType == m.component_type &&
+                            cooperative_matrix_properties[i].KSize == m.rows && cooperative_matrix_properties[i].NSize == m.cols &&
+                            cooperative_matrix_properties[i].scope == m.scope) {
                             valid = true;
                             break;
                         }
-                        if (cooperative_matrix_properties[i].CType == M.component_type &&
-                            cooperative_matrix_properties[i].MSize == M.rows && cooperative_matrix_properties[i].NSize == M.cols &&
-                            cooperative_matrix_properties[i].scope == M.scope) {
+                        if (cooperative_matrix_properties[i].CType == m.component_type &&
+                            cooperative_matrix_properties[i].MSize == m.rows && cooperative_matrix_properties[i].NSize == m.cols &&
+                            cooperative_matrix_properties[i].scope == m.scope) {
                             valid = true;
                             break;
                         }
-                        if (cooperative_matrix_properties[i].DType == M.component_type &&
-                            cooperative_matrix_properties[i].MSize == M.rows && cooperative_matrix_properties[i].NSize == M.cols &&
-                            cooperative_matrix_properties[i].scope == M.scope) {
+                        if (cooperative_matrix_properties[i].DType == m.component_type &&
+                            cooperative_matrix_properties[i].MSize == m.rows && cooperative_matrix_properties[i].NSize == m.cols &&
+                            cooperative_matrix_properties[i].scope == m.scope) {
                             valid = true;
                             break;
                         }
@@ -2554,7 +2841,7 @@ bool CoreChecks::ValidateCooperativeMatrix(SHADER_MODULE_STATE const *src, VkPip
                 break;
             }
             case spv::OpCooperativeMatrixMulAddNV: {
-                CoopMatType A, B, C, D;
+                CoopMatType a, b, c, d;
                 if (id_to_type_id.find(insn.word(2)) == id_to_type_id.end() ||
                     id_to_type_id.find(insn.word(3)) == id_to_type_id.end() ||
                     id_to_type_id.find(insn.word(4)) == id_to_type_id.end() ||
@@ -2563,31 +2850,31 @@ bool CoreChecks::ValidateCooperativeMatrix(SHADER_MODULE_STATE const *src, VkPip
                     assert(false);
                     break;
                 }
-                D.Init(id_to_type_id[insn.word(2)], src, pStage, id_to_spec_id);
-                A.Init(id_to_type_id[insn.word(3)], src, pStage, id_to_spec_id);
-                B.Init(id_to_type_id[insn.word(4)], src, pStage, id_to_spec_id);
-                C.Init(id_to_type_id[insn.word(5)], src, pStage, id_to_spec_id);
+                d.Init(id_to_type_id[insn.word(2)], src, pStage, id_to_spec_id);
+                a.Init(id_to_type_id[insn.word(3)], src, pStage, id_to_spec_id);
+                b.Init(id_to_type_id[insn.word(4)], src, pStage, id_to_spec_id);
+                c.Init(id_to_type_id[insn.word(5)], src, pStage, id_to_spec_id);
 
-                if (A.all_constant && B.all_constant && C.all_constant && D.all_constant) {
+                if (a.all_constant && b.all_constant && c.all_constant && d.all_constant) {
                     // Validate that the type parameters are all supported for the same
                     // cooperative matrix property.
                     bool valid = false;
                     for (unsigned i = 0; i < cooperative_matrix_properties.size(); ++i) {
-                        if (cooperative_matrix_properties[i].AType == A.component_type &&
-                            cooperative_matrix_properties[i].MSize == A.rows && cooperative_matrix_properties[i].KSize == A.cols &&
-                            cooperative_matrix_properties[i].scope == A.scope &&
+                        if (cooperative_matrix_properties[i].AType == a.component_type &&
+                            cooperative_matrix_properties[i].MSize == a.rows && cooperative_matrix_properties[i].KSize == a.cols &&
+                            cooperative_matrix_properties[i].scope == a.scope &&
 
-                            cooperative_matrix_properties[i].BType == B.component_type &&
-                            cooperative_matrix_properties[i].KSize == B.rows && cooperative_matrix_properties[i].NSize == B.cols &&
-                            cooperative_matrix_properties[i].scope == B.scope &&
+                            cooperative_matrix_properties[i].BType == b.component_type &&
+                            cooperative_matrix_properties[i].KSize == b.rows && cooperative_matrix_properties[i].NSize == b.cols &&
+                            cooperative_matrix_properties[i].scope == b.scope &&
 
-                            cooperative_matrix_properties[i].CType == C.component_type &&
-                            cooperative_matrix_properties[i].MSize == C.rows && cooperative_matrix_properties[i].NSize == C.cols &&
-                            cooperative_matrix_properties[i].scope == C.scope &&
+                            cooperative_matrix_properties[i].CType == c.component_type &&
+                            cooperative_matrix_properties[i].MSize == c.rows && cooperative_matrix_properties[i].NSize == c.cols &&
+                            cooperative_matrix_properties[i].scope == c.scope &&
 
-                            cooperative_matrix_properties[i].DType == D.component_type &&
-                            cooperative_matrix_properties[i].MSize == D.rows && cooperative_matrix_properties[i].NSize == D.cols &&
-                            cooperative_matrix_properties[i].scope == D.scope) {
+                            cooperative_matrix_properties[i].DType == d.component_type &&
+                            cooperative_matrix_properties[i].MSize == d.rows && cooperative_matrix_properties[i].NSize == d.cols &&
+                            cooperative_matrix_properties[i].scope == d.scope) {
                             valid = true;
                             break;
                         }
@@ -2622,11 +2909,12 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
 
     bool skip = false;
 
-    uint32_t verticesOut = 0;
+    uint32_t vertices_out = 0;
     uint32_t invocations = 0;
 
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpExecutionMode && insn.word(1) == entrypoint_id) {
+    auto it = src->execution_mode_inst.find(entrypoint_id);
+    if (it != src->execution_mode_inst.end()) {
+        for (auto insn : it->second) {
             auto mode = insn.word(2);
             switch (mode) {
                 case spv::ExecutionModeSignedZeroInfNanPreserve: {
@@ -2657,23 +2945,23 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
                         first_denorm_execution_mode = std::make_pair(static_cast<spv::ExecutionMode>(mode), bit_width);
                     } else if (first_denorm_execution_mode.first != mode && first_denorm_execution_mode.second != bit_width) {
                         switch (phys_dev_props_core12.denormBehaviorIndependence) {
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY:
                                 if (first_rounding_mode.second != 32 && bit_width != 32) {
                                     skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                      "Shader uses different denorm execution modes for 16 and 64-bit but "
                                                      "denormBehaviorIndependence is "
-                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR on the device");
+                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY on the device");
                                 }
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL:
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE:
                                 skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                  "Shader uses different denorm execution modes for different bit widths but "
                                                  "denormBehaviorIndependence is "
-                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR on the device");
+                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE on the device");
                                 break;
 
                             default:
@@ -2698,23 +2986,23 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
                         first_denorm_execution_mode = std::make_pair(static_cast<spv::ExecutionMode>(mode), bit_width);
                     } else if (first_denorm_execution_mode.first != mode && first_denorm_execution_mode.second != bit_width) {
                         switch (phys_dev_props_core12.denormBehaviorIndependence) {
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY:
                                 if (first_rounding_mode.second != 32 && bit_width != 32) {
                                     skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                      "Shader uses different denorm execution modes for 16 and 64-bit but "
                                                      "denormBehaviorIndependence is "
-                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR on the device");
+                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY on the device");
                                 }
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL:
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE:
                                 skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                  "Shader uses different denorm execution modes for different bit widths but "
                                                  "denormBehaviorIndependence is "
-                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR on the device");
+                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE on the device");
                                 break;
 
                             default:
@@ -2739,23 +3027,23 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
                         first_rounding_mode = std::make_pair(static_cast<spv::ExecutionMode>(mode), bit_width);
                     } else if (first_rounding_mode.first != mode && first_rounding_mode.second != bit_width) {
                         switch (phys_dev_props_core12.roundingModeIndependence) {
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY:
                                 if (first_rounding_mode.second != 32 && bit_width != 32) {
                                     skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                      "Shader uses different rounding modes for 16 and 64-bit but "
                                                      "roundingModeIndependence is "
-                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR on the device");
+                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY on the device");
                                 }
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL:
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE:
                                 skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                  "Shader uses different rounding modes for different bit widths but "
                                                  "roundingModeIndependence is "
-                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR on the device");
+                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE on the device");
                                 break;
 
                             default:
@@ -2780,23 +3068,23 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
                         first_rounding_mode = std::make_pair(static_cast<spv::ExecutionMode>(mode), bit_width);
                     } else if (first_rounding_mode.first != mode && first_rounding_mode.second != bit_width) {
                         switch (phys_dev_props_core12.roundingModeIndependence) {
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY:
                                 if (first_rounding_mode.second != 32 && bit_width != 32) {
                                     skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                      "Shader uses different rounding modes for 16 and 64-bit but "
                                                      "roundingModeIndependence is "
-                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY_KHR on the device");
+                                                     "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY on the device");
                                 }
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL:
                                 break;
 
-                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR:
+                            case VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE:
                                 skip |= LogError(device, kVUID_Core_Shader_FeatureNotEnabled,
                                                  "Shader uses different rounding modes for different bit widths but "
                                                  "roundingModeIndependence is "
-                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE_KHR on the device");
+                                                 "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE on the device");
                                 break;
 
                             default:
@@ -2807,7 +3095,7 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
                 }
 
                 case spv::ExecutionModeOutputVertices: {
-                    verticesOut = insn.word(3);
+                    vertices_out = insn.word(3);
                     break;
                 }
 
@@ -2820,13 +3108,13 @@ bool CoreChecks::ValidateExecutionModes(SHADER_MODULE_STATE const *src, spirv_in
     }
 
     if (entrypoint.word(1) == spv::ExecutionModelGeometry) {
-        if (verticesOut == 0 || verticesOut > phys_dev_props.limits.maxGeometryOutputVertices) {
+        if (vertices_out == 0 || vertices_out > phys_dev_props.limits.maxGeometryOutputVertices) {
             skip |= LogError(device, "VUID-VkPipelineShaderStageCreateInfo-stage-00714",
                              "Geometry shader entry point must have an OpExecutionMode instruction that "
                              "specifies a maximum output vertex count that is greater than 0 and less "
                              "than or equal to maxGeometryOutputVertices. "
                              "OutputVertices=%d, maxGeometryOutputVertices=%d",
-                             verticesOut, phys_dev_props.limits.maxGeometryOutputVertices);
+                             vertices_out, phys_dev_props.limits.maxGeometryOutputVertices);
         }
 
         if (invocations == 0 || invocations > phys_dev_props.limits.maxGeometryShaderInvocations) {
@@ -2912,22 +3200,43 @@ static VkDescriptorSetLayoutBinding const *GetDescriptorBinding(PIPELINE_LAYOUT_
     return pipelineLayout->set_layouts[slot.first]->GetDescriptorSetLayoutBindingPtrFromBinding(slot.second);
 }
 
-static bool FindLocalSize(SHADER_MODULE_STATE const *src, uint32_t &local_size_x, uint32_t &local_size_y, uint32_t &local_size_z) {
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpEntryPoint) {
-            auto executionModel = insn.word(1);
-            auto entrypointStageBits = ExecutionModelToShaderStageFlagBits(executionModel);
-            if (entrypointStageBits == VK_SHADER_STAGE_COMPUTE_BIT) {
-                auto entrypoint_id = insn.word(2);
-                for (auto insn1 : *src) {
-                    if (insn1.opcode() == spv::OpExecutionMode && insn1.word(1) == entrypoint_id &&
-                        insn1.word(2) == spv::ExecutionModeLocalSize) {
-                        local_size_x = insn1.word(3);
-                        local_size_y = insn1.word(4);
-                        local_size_z = insn1.word(5);
-                        return true;
-                    }
-                }
+int32_t GetShaderResourceDimensionality(const SHADER_MODULE_STATE *module, const interface_var &resource) {
+    if (module == nullptr) return -1;
+
+    auto type = module->get_def(resource.type_id);
+    while (true) {
+        switch (type.opcode()) {
+            case spv::OpTypeSampledImage:
+                type = module->get_def(type.word(2));
+                break;
+            case spv::OpTypePointer:
+                type = module->get_def(type.word(3));
+                break;
+            case spv::OpTypeImage:
+                return type.word(3);
+            default:
+                return -1;
+        }
+    }
+}
+
+// Because the following is legal, need the entry point
+//    OpEntryPoint GLCompute %main "name_a"
+//    OpEntryPoint GLCompute %main "name_b"
+bool FindLocalSize(SHADER_MODULE_STATE const *src, const spirv_inst_iter &entrypoint, uint32_t &local_size_x,
+                   uint32_t &local_size_y, uint32_t &local_size_z) {
+    auto entrypoint_id = entrypoint.word(2);
+    auto it = src->execution_mode_inst.find(entrypoint_id);
+    if (it != src->execution_mode_inst.end()) {
+        for (auto insn : it->second) {
+            // Future Note: For now, Vulkan doesn't have a valid mode that can makes use of OpExecutionModeId
+            // In the future if something like LocalSizeId is supported, the <id> will need to be checked also
+            assert(insn.opcode() == spv::OpExecutionMode);
+            if (insn.word(2) == spv::ExecutionModeLocalSize) {
+                local_size_x = insn.word(3);
+                local_size_y = insn.word(4);
+                local_size_z = insn.word(5);
+                return true;
             }
         }
     }
@@ -2938,8 +3247,9 @@ void ProcessExecutionModes(SHADER_MODULE_STATE const *src, const spirv_inst_iter
     auto entrypoint_id = entrypoint.word(2);
     bool is_point_mode = false;
 
-    for (auto insn : *src) {
-        if (insn.opcode() == spv::OpExecutionMode && insn.word(1) == entrypoint_id) {
+    auto it = src->execution_mode_inst.find(entrypoint_id);
+    if (it != src->execution_mode_inst.end()) {
+        for (auto insn : it->second) {
             switch (insn.word(2)) {
                 case spv::ExecutionModePointMode:
                     // In tessellation shaders, PointMode is separate and trumps the tessellation topology.
@@ -2958,6 +3268,7 @@ void ProcessExecutionModes(SHADER_MODULE_STATE const *src, const spirv_inst_iter
                 case spv::ExecutionModeTriangles:
                 case spv::ExecutionModeQuads:
                 case spv::ExecutionModeOutputTriangleStrip:
+                case spv::ExecutionModeOutputTrianglesNV:
                     pipeline->topology_at_rasterizer = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
                     break;
             }
@@ -2984,24 +3295,14 @@ bool CoreChecks::ValidatePointListShaderState(const PIPELINE_STATE *pipeline, SH
     bool skip = false;
 
     // Search for PointSize built-in decorations
-    std::vector<uint32_t> pointsize_builtin_offsets;
-    spirv_inst_iter insn = entrypoint;
-    while (!pointsize_written && (insn.opcode() != spv::OpFunction)) {
-        if (insn.opcode() == spv::OpMemberDecorate) {
-            if (insn.word(3) == spv::DecorationBuiltIn) {
-                if (insn.word(4) == spv::BuiltInPointSize) {
-                    pointsize_written = IsPointSizeWritten(src, insn, entrypoint);
-                }
-            }
-        } else if (insn.opcode() == spv::OpDecorate) {
-            if (insn.word(2) == spv::DecorationBuiltIn) {
-                if (insn.word(3) == spv::BuiltInPointSize) {
-                    pointsize_written = IsPointSizeWritten(src, insn, entrypoint);
-                }
+    for (auto set : src->builtin_decoration_list) {
+        auto insn = src->at(set.offset);
+        if (set.builtin == spv::BuiltInPointSize) {
+            pointsize_written = IsBuiltInWritten(src, insn, entrypoint);
+            if (pointsize_written) {
+                break;
             }
         }
-
-        insn++;
     }
 
     if ((stage == VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT || stage == VK_SHADER_STAGE_GEOMETRY_BIT) &&
@@ -3016,6 +3317,85 @@ bool CoreChecks::ValidatePointListShaderState(const PIPELINE_STATE *pipeline, SH
             LogError(pipeline->pipeline, kVUID_Core_Shader_MissingPointSizeBuiltIn,
                      "Pipeline topology is set to POINT_LIST, but PointSize is not written to in the shader corresponding to %s.",
                      string_VkShaderStageFlagBits(stage));
+    }
+    return skip;
+}
+
+bool CoreChecks::ValidatePrimitiveRateShaderState(const PIPELINE_STATE *pipeline, SHADER_MODULE_STATE const *src,
+                                                  spirv_inst_iter entrypoint, VkShaderStageFlagBits stage) const {
+    bool primitiverate_written = false;
+    bool viewportindex_written = false;
+    bool viewportmask_written = false;
+    bool skip = false;
+
+    // Check if the primitive shading rate is written
+    for (auto set : src->builtin_decoration_list) {
+        auto insn = src->at(set.offset);
+        if (set.builtin == spv::BuiltInPrimitiveShadingRateKHR) {
+            primitiverate_written = IsBuiltInWritten(src, insn, entrypoint);
+        } else if (set.builtin == spv::BuiltInViewportIndex) {
+            viewportindex_written = IsBuiltInWritten(src, insn, entrypoint);
+        } else if (set.builtin == spv::BuiltInViewportMaskNV) {
+            viewportmask_written = IsBuiltInWritten(src, insn, entrypoint);
+        }
+        if (primitiverate_written && viewportindex_written && viewportmask_written) {
+            break;
+        }
+    }
+
+    if (!phys_dev_ext_props.fragment_shading_rate_props.primitiveFragmentShadingRateWithMultipleViewports &&
+        pipeline->graphicsPipelineCI.pViewportState) {
+        if (!IsDynamic(pipeline, VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT) &&
+            pipeline->graphicsPipelineCI.pViewportState->viewportCount > 1 && primitiverate_written) {
+            skip |= LogError(pipeline->pipeline,
+                             "VUID-VkGraphicsPipelineCreateInfo-primitiveFragmentShadingRateWithMultipleViewports-04503",
+                             "vkCreateGraphicsPipelines: %s shader statically writes to PrimitiveShadingRateKHR built-in, but "
+                             "multiple viewports "
+                             "are used and the primitiveFragmentShadingRateWithMultipleViewports limit is not supported.",
+                             string_VkShaderStageFlagBits(stage));
+        }
+
+        if (primitiverate_written && viewportindex_written) {
+            skip |= LogError(pipeline->pipeline,
+                             "VUID-VkGraphicsPipelineCreateInfo-primitiveFragmentShadingRateWithMultipleViewports-04504",
+                             "vkCreateGraphicsPipelines: %s shader statically writes to both PrimitiveShadingRateKHR and "
+                             "ViewportIndex built-ins,"
+                             "but the primitiveFragmentShadingRateWithMultipleViewports limit is not supported.",
+                             string_VkShaderStageFlagBits(stage));
+        }
+
+        if (primitiverate_written && viewportmask_written) {
+            skip |= LogError(pipeline->pipeline,
+                             "VUID-VkGraphicsPipelineCreateInfo-primitiveFragmentShadingRateWithMultipleViewports-04505",
+                             "vkCreateGraphicsPipelines: %s shader statically writes to both PrimitiveShadingRateKHR and "
+                             "ViewportMaskNV built-ins,"
+                             "but the primitiveFragmentShadingRateWithMultipleViewports limit is not supported.",
+                             string_VkShaderStageFlagBits(stage));
+        }
+    }
+    return skip;
+}
+
+// Validate runtime usage of various opcodes that depends on what Vulkan properties or features are exposed
+bool CoreChecks::ValidatePropertiesAndFeatures(SHADER_MODULE_STATE const *module, spirv_inst_iter &insn) const {
+    bool skip = false;
+
+    switch (insn.opcode()) {
+        case spv::OpReadClockKHR: {
+            auto scope_id = module->get_def(insn.word(3));
+            auto scope_type = scope_id.word(3);
+            // if scope isn't Subgroup or Device, spirv-val will catch
+            if ((scope_type == spv::ScopeSubgroup) && (enabled_features.shader_clock_feature.shaderSubgroupClock == VK_FALSE)) {
+                skip |= LogError(device, "UNASSIGNED-spirv-shaderClock-shaderSubgroupClock",
+                                 "%s: OpReadClockKHR is used with a Subgroup scope but shaderSubgroupClock was not enabled.",
+                                 report_data->FormatHandle(module->vk_shader_module).c_str());
+            } else if ((scope_type == spv::ScopeDevice) && (enabled_features.shader_clock_feature.shaderDeviceClock == VK_FALSE)) {
+                skip |= LogError(device, "UNASSIGNED-spirv-shaderClock-shaderDeviceClock",
+                                 "%s: OpReadClockKHR is used with a Device scope but shaderDeviceClock was not enabled.",
+                                 report_data->FormatHandle(module->vk_shader_module).c_str());
+            }
+            break;
+        }
     }
     return skip;
 }
@@ -3039,7 +3419,7 @@ bool CoreChecks::ValidatePipelineShaderStage(VkPipelineShaderStageCreateInfo con
         // Gather the specialization-constant values.
         auto const &specialization_info = pStage->pSpecializationInfo;
         auto const &specialization_data = reinterpret_cast<uint8_t const *>(specialization_info->pData);
-        std::unordered_map<uint32_t, std::vector<uint32_t>> id_value_map;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> id_value_map;  // note: this must be std:: to work with spvtools
         id_value_map.reserve(specialization_info->mapEntryCount);
         for (auto i = 0u; i < specialization_info->mapEntryCount; ++i) {
             auto const &map_entry = specialization_info->pMapEntries[i];
@@ -3071,26 +3451,16 @@ bool CoreChecks::ValidatePipelineShaderStage(VkPipelineShaderStageCreateInfo con
             spv_context ctx = spvContextCreate(spirv_environment);
             spv_const_binary_t binary{specialized_spirv.data(), specialized_spirv.size()};
             spv_diagnostic diag = nullptr;
-            spv_validator_options options = spvValidatorOptionsCreate();
-            if (device_extensions.vk_khr_relaxed_block_layout) {
-                spvValidatorOptionsSetRelaxBlockLayout(options, true);
-            }
-            if (device_extensions.vk_khr_uniform_buffer_standard_layout &&
-                enabled_features.core12.uniformBufferStandardLayout == VK_TRUE) {
-                spvValidatorOptionsSetUniformBufferStandardLayout(options, true);
-            }
-            if (device_extensions.vk_ext_scalar_block_layout && enabled_features.core12.scalarBlockLayout == VK_TRUE) {
-                spvValidatorOptionsSetScalarBlockLayout(options, true);
-            }
+            spvtools::ValidatorOptions options;
+            AdjustValidatorOptions(device_extensions, enabled_features, options);
             auto const spv_valid = spvValidateWithOptions(ctx, options, &binary, &diag);
             if (spv_valid != SPV_SUCCESS) {
-                skip |= LogError(device, "VUID-VkPipelineShaderStageCreateInfo-module-parameter",
+                skip |= LogError(device, "VUID-VkPipelineShaderStageCreateInfo-module-04145",
                                  "After specialization was applied, %s does not contain valid spirv for stage %s.",
                                  report_data->FormatHandle(module->vk_shader_module).c_str(),
                                  string_VkShaderStageFlagBits(pStage->stage));
             }
 
-            spvValidatorOptionsDestroy(options);
             spvDiagnosticDestroy(diag);
             spvContextDestroy(ctx);
         }
@@ -3111,42 +3481,68 @@ bool CoreChecks::ValidatePipelineShaderStage(VkPipelineShaderStageCreateInfo con
     bool has_writable_descriptor = stage_state.has_writable_descriptor;
     auto &descriptor_uses = stage_state.descriptor_uses;
 
-    // Validate shader capabilities against enabled device features
-    skip |= ValidateShaderCapabilities(module, pStage->stage);
-    skip |= ValidateShaderStageWritableDescriptor(pStage->stage, has_writable_descriptor);
+    // The following tries to limit the number of passes through the shader module. The validation passes in here are "stateless"
+    // and mainly only checking the instruction in detail for a single operation
+    for (auto insn : *module) {
+        skip |= ValidateShaderCapabilitiesAndExtensions(module, insn);
+        skip |= ValidatePropertiesAndFeatures(module, insn);
+        skip |= ValidateShaderStageGroupNonUniform(module, pStage->stage, insn);
+    }
+
+    skip |=
+        ValidateShaderStageWritableOrAtomicDescriptor(pStage->stage, has_writable_descriptor, stage_state.has_atomic_descriptor);
     skip |= ValidateShaderStageInputOutputLimits(module, pStage, pipeline, entrypoint);
     skip |= ValidateShaderStageMaxResources(pStage->stage, pipeline);
-    skip |= ValidateShaderStageGroupNonUniform(module, pStage->stage);
     skip |= ValidateExecutionModes(module, entrypoint);
     skip |= ValidateSpecializationOffsets(pStage);
-    skip |= ValidatePushConstantUsage(pipeline->pipeline_layout->push_constant_ranges.get(), module, accessible_ids, pStage->stage);
+    skip |= ValidatePushConstantUsage(*pipeline, module, pStage);
     if (check_point_size && !pipeline->graphicsPipelineCI.pRasterizationState->rasterizerDiscardEnable) {
         skip |= ValidatePointListShaderState(pipeline, module, entrypoint, pStage->stage);
     }
-    skip |= ValidateCooperativeMatrix(module, pStage, pipeline);
+    skip |= ValidateBuiltinLimits(module, accessible_ids, pStage->stage);
+    if (enabled_features.cooperative_matrix_features.cooperativeMatrix) {
+        skip |= ValidateCooperativeMatrix(module, pStage, pipeline);
+    }
+    if (enabled_features.fragment_shading_rate_features.primitiveFragmentShadingRate) {
+        skip |= ValidatePrimitiveRateShaderState(pipeline, module, entrypoint, pStage->stage);
+    }
+
+    std::string vuid_layout_mismatch;
+    if (pipeline->graphicsPipelineCI.sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO) {
+        vuid_layout_mismatch = "VUID-VkGraphicsPipelineCreateInfo-layout-00756";
+    } else if (pipeline->computePipelineCI.sType == VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO) {
+        vuid_layout_mismatch = "VUID-VkComputePipelineCreateInfo-layout-00703";
+    } else if (pipeline->raytracingPipelineCI.sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR) {
+        vuid_layout_mismatch = "VUID-VkRayTracingPipelineCreateInfoKHR-layout-03427";
+    } else if (pipeline->raytracingPipelineCI.sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV) {
+        vuid_layout_mismatch = "VUID-VkRayTracingPipelineCreateInfoNV-layout-03427";
+    }
 
     // Validate descriptor use
     for (auto use : descriptor_uses) {
         // Verify given pipelineLayout has requested setLayout with requested binding
         const auto &binding = GetDescriptorBinding(pipeline->pipeline_layout.get(), use.first);
         unsigned required_descriptor_count;
-        std::set<uint32_t> descriptor_types = TypeToDescriptorTypeSet(module, use.second.type_id, required_descriptor_count);
+        bool is_khr = binding && binding->descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        std::set<uint32_t> descriptor_types =
+            TypeToDescriptorTypeSet(module, use.second.type_id, required_descriptor_count, is_khr);
 
         if (!binding) {
-            skip |= LogError(device, kVUID_Core_Shader_MissingDescriptor,
+            skip |= LogError(device, vuid_layout_mismatch,
                              "Shader uses descriptor slot %u.%u (expected `%s`) but not declared in pipeline layout",
                              use.first.first, use.first.second, string_descriptorTypes(descriptor_types).c_str());
         } else if (~binding->stageFlags & pStage->stage) {
-            skip |= LogError(device, kVUID_Core_Shader_DescriptorNotAccessibleFromStage,
+            skip |= LogError(device, vuid_layout_mismatch,
                              "Shader uses descriptor slot %u.%u but descriptor not accessible from stage %s", use.first.first,
                              use.first.second, string_VkShaderStageFlagBits(pStage->stage));
-        } else if (descriptor_types.find(binding->descriptorType) == descriptor_types.end()) {
-            skip |= LogError(device, kVUID_Core_Shader_DescriptorTypeMismatch,
+        } else if ((binding->descriptorType != VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) &&
+                   (descriptor_types.find(binding->descriptorType) == descriptor_types.end())) {
+            skip |= LogError(device, vuid_layout_mismatch,
                              "Type mismatch on descriptor slot %u.%u (expected `%s`) but descriptor of type %s", use.first.first,
                              use.first.second, string_descriptorTypes(descriptor_types).c_str(),
                              string_VkDescriptorType(binding->descriptorType));
         } else if (binding->descriptorCount < required_descriptor_count) {
-            skip |= LogError(device, kVUID_Core_Shader_DescriptorTypeMismatch,
+            skip |= LogError(device, vuid_layout_mismatch,
                              "Shader expects at least %u descriptors for binding %u.%u but only %u provided",
                              required_descriptor_count, use.first.first, use.first.second, binding->descriptorCount);
         }
@@ -3177,7 +3573,7 @@ bool CoreChecks::ValidatePipelineShaderStage(VkPipelineShaderStageCreateInfo con
         }
     }
     if (pStage->stage == VK_SHADER_STAGE_COMPUTE_BIT) {
-        skip |= ValidateComputeWorkGroupSizes(module);
+        skip |= ValidateComputeWorkGroupSizes(module, entrypoint);
     }
     return skip;
 }
@@ -3249,8 +3645,8 @@ bool CoreChecks::ValidateInterfaceBetweenStages(SHADER_MODULE_STATE const *produ
             if (builtins_producer.size() != builtins_consumer.size()) {
                 skip |= LogError(producer->vk_shader_module, kVUID_Core_Shader_InterfaceTypeMismatch,
                                  "Number of elements inside builtin block differ between stages (%s %d vs %s %d).",
-                                 producer_stage->name, (int)builtins_producer.size(), consumer_stage->name,
-                                 (int)builtins_consumer.size());
+                                 producer_stage->name, static_cast<int>(builtins_producer.size()), consumer_stage->name,
+                                 static_cast<int>(builtins_consumer.size()));
             } else {
                 auto it_producer = builtins_producer.begin();
                 auto it_consumer = builtins_consumer.begin();
@@ -3294,31 +3690,30 @@ static inline uint32_t DetermineFinalGeomStage(const PIPELINE_STATE *pipeline, c
 // Validate that the shaders used by the given pipeline and store the active_slots
 //  that are actually used by the pipeline into pPipeline->active_slots
 bool CoreChecks::ValidateGraphicsPipelineShaderState(const PIPELINE_STATE *pipeline) const {
-    auto pCreateInfo = pipeline->graphicsPipelineCI.ptr();
+    auto create_info = pipeline->graphicsPipelineCI.ptr();
     int vertex_stage = GetShaderStageId(VK_SHADER_STAGE_VERTEX_BIT);
     int fragment_stage = GetShaderStageId(VK_SHADER_STAGE_FRAGMENT_BIT);
 
     const SHADER_MODULE_STATE *shaders[32];
     memset(shaders, 0, sizeof(shaders));
     spirv_inst_iter entrypoints[32];
-    memset(entrypoints, 0, sizeof(entrypoints));
     bool skip = false;
 
-    uint32_t pointlist_stage_mask = DetermineFinalGeomStage(pipeline, pCreateInfo);
+    uint32_t pointlist_stage_mask = DetermineFinalGeomStage(pipeline, create_info);
 
-    for (uint32_t i = 0; i < pCreateInfo->stageCount; i++) {
-        auto pStage = &pCreateInfo->pStages[i];
-        auto stage_id = GetShaderStageId(pStage->stage);
-        shaders[stage_id] = GetShaderModuleState(pStage->module);
-        entrypoints[stage_id] = FindEntrypoint(shaders[stage_id], pStage->pName, pStage->stage);
-        skip |= ValidatePipelineShaderStage(pStage, pipeline, pipeline->stage_state[i], shaders[stage_id], entrypoints[stage_id],
-                                            (pointlist_stage_mask == pStage->stage));
+    for (uint32_t i = 0; i < create_info->stageCount; i++) {
+        auto stage = &create_info->pStages[i];
+        auto stage_id = GetShaderStageId(stage->stage);
+        shaders[stage_id] = GetShaderModuleState(stage->module);
+        entrypoints[stage_id] = FindEntrypoint(shaders[stage_id], stage->pName, stage->stage);
+        skip |= ValidatePipelineShaderStage(stage, pipeline, pipeline->stage_state[i], shaders[stage_id], entrypoints[stage_id],
+                                            (pointlist_stage_mask == stage->stage));
     }
 
     // if the shader stages are no good individually, cross-stage validation is pointless.
     if (skip) return true;
 
-    auto vi = pCreateInfo->pVertexInputState;
+    auto vi = create_info->pVertexInputState;
 
     if (vi) {
         skip |= ValidateViConsistency(vi);
@@ -3350,7 +3745,72 @@ bool CoreChecks::ValidateGraphicsPipelineShaderState(const PIPELINE_STATE *pipel
 
     if (shaders[fragment_stage] && shaders[fragment_stage]->has_valid_spirv) {
         skip |= ValidateFsOutputsAgainstRenderPass(shaders[fragment_stage], entrypoints[fragment_stage], pipeline,
-                                                   pCreateInfo->subpass);
+                                                   create_info->subpass);
+    }
+
+    return skip;
+}
+
+void CoreChecks::RecordGraphicsPipelineShaderDynamicState(PIPELINE_STATE *pipeline_state) {
+    auto create_info = pipeline_state->graphicsPipelineCI.ptr();
+
+    if (phys_dev_ext_props.fragment_shading_rate_props.primitiveFragmentShadingRateWithMultipleViewports ||
+        !IsDynamic(pipeline_state, VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT)) {
+        return;
+    }
+
+    std::array<const SHADER_MODULE_STATE *, 32> shaders;
+    std::fill(shaders.begin(), shaders.end(), nullptr);
+    spirv_inst_iter entrypoints[32];
+
+    for (uint32_t i = 0; i < create_info->stageCount; i++) {
+        auto stage = &create_info->pStages[i];
+        auto stage_id = GetShaderStageId(stage->stage);
+        shaders[stage_id] = GetShaderModuleState(stage->module);
+        entrypoints[stage_id] = FindEntrypoint(shaders[stage_id], stage->pName, stage->stage);
+
+        if (stage->stage == VK_SHADER_STAGE_VERTEX_BIT || stage->stage == VK_SHADER_STAGE_GEOMETRY_BIT ||
+            stage->stage == VK_SHADER_STAGE_MESH_BIT_NV) {
+            bool primitiverate_written = false;
+
+            for (auto set : shaders[stage_id]->builtin_decoration_list) {
+                auto insn = shaders[stage_id]->at(set.offset);
+                if (set.builtin == spv::BuiltInPrimitiveShadingRateKHR) {
+                    primitiverate_written = IsBuiltInWritten(shaders[stage_id], insn, entrypoints[stage_id]);
+                }
+                if (primitiverate_written) {
+                    break;
+                }
+            }
+
+            if (primitiverate_written) {
+                pipeline_state->wrote_primitive_shading_rate.insert(stage->stage);
+            }
+        }
+    }
+}
+
+bool CoreChecks::ValidateGraphicsPipelineShaderDynamicState(const PIPELINE_STATE *pipeline, const CMD_BUFFER_STATE *pCB,
+                                                            const char *caller, const DrawDispatchVuid &vuid) const {
+    auto create_info = pipeline->graphicsPipelineCI.ptr();
+    bool skip = false;
+
+    for (uint32_t i = 0; i < create_info->stageCount; i++) {
+        auto stage = &create_info->pStages[i];
+        if (stage->stage == VK_SHADER_STAGE_VERTEX_BIT || stage->stage == VK_SHADER_STAGE_GEOMETRY_BIT ||
+            stage->stage == VK_SHADER_STAGE_MESH_BIT_NV) {
+            if (!phys_dev_ext_props.fragment_shading_rate_props.primitiveFragmentShadingRateWithMultipleViewports &&
+                IsDynamic(pipeline, VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT) && pCB->viewportWithCountCount != 1) {
+                if (pipeline->wrote_primitive_shading_rate.find(stage->stage) != pipeline->wrote_primitive_shading_rate.end()) {
+                    skip |=
+                        LogError(pipeline->pipeline, vuid.viewport_count_primitive_shading_rate,
+                                 "%s: %s shader of currently bound pipeline statically writes to PrimitiveShadingRateKHR built-in"
+                                 "but multiple viewports are set by the last call to vkCmdSetViewportWithCountEXT,"
+                                 "and the primitiveFragmentShadingRateWithMultipleViewports limit is not supported.",
+                                 caller, string_VkShaderStageFlagBits(stage->stage));
+                }
+            }
+        }
     }
 
     return skip;
@@ -3365,42 +3825,77 @@ bool CoreChecks::ValidateComputePipelineShaderState(PIPELINE_STATE *pipeline) co
     return ValidatePipelineShaderStage(&stage, pipeline, pipeline->stage_state[0], module, entrypoint, false);
 }
 
-bool CoreChecks::ValidateRayTracingPipeline(PIPELINE_STATE *pipeline, bool isKHR) const {
+uint32_t CoreChecks::CalcShaderStageCount(const PIPELINE_STATE *pipeline, VkShaderStageFlagBits stageBit) const {
+    uint32_t total = 0;
+
+    const auto *stages = pipeline->raytracingPipelineCI.ptr()->pStages;
+    for (uint32_t stage_index = 0; stage_index < pipeline->raytracingPipelineCI.stageCount; stage_index++) {
+        if (stages[stage_index].stage == stageBit) {
+            total++;
+        }
+    }
+
+    if (pipeline->raytracingPipelineCI.pLibraryInfo) {
+        for (uint32_t i = 0; i < pipeline->raytracingPipelineCI.pLibraryInfo->libraryCount; ++i) {
+            const PIPELINE_STATE *library_pipeline = GetPipelineState(pipeline->raytracingPipelineCI.pLibraryInfo->pLibraries[i]);
+            total += CalcShaderStageCount(library_pipeline, stageBit);
+        }
+    }
+
+    return total;
+}
+
+bool CoreChecks::ValidateRayTracingPipeline(PIPELINE_STATE *pipeline, VkPipelineCreateFlags flags, bool isKHR) const {
     bool skip = false;
 
     if (isKHR) {
-        if (pipeline->raytracingPipelineCI.maxRecursionDepth > phys_dev_ext_props.ray_tracing_propsKHR.maxRecursionDepth) {
-            skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-maxRecursionDepth-03464", ": %d > %d",
-                             pipeline->raytracingPipelineCI.maxRecursionDepth,
-                             phys_dev_ext_props.ray_tracing_propsKHR.maxRecursionDepth);
+        if (pipeline->raytracingPipelineCI.maxPipelineRayRecursionDepth >
+            phys_dev_ext_props.ray_tracing_propsKHR.maxRayRecursionDepth) {
+            skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-maxPipelineRayRecursionDepth-03589",
+                             "vkCreateRayTracingPipelinesKHR: maxPipelineRayRecursionDepth (%d ) must be less than or equal to "
+                             "VkPhysicalDeviceRayTracingPipelinePropertiesKHR::maxRayRecursionDepth %d",
+                             pipeline->raytracingPipelineCI.maxPipelineRayRecursionDepth,
+                             phys_dev_ext_props.ray_tracing_propsKHR.maxRayRecursionDepth);
         }
-        for (uint32_t i = 0; i < pipeline->raytracingPipelineCI.libraries.libraryCount; ++i) {
-            const PIPELINE_STATE *pLibrary_pipelinestate = GetPipelineState(pipeline->raytracingPipelineCI.libraries.pLibraries[i]);
-            if (pLibrary_pipelinestate->raytracingPipelineCI.maxRecursionDepth !=
-                pipeline->raytracingPipelineCI.maxRecursionDepth) {
-                skip |= LogError(
-                    device, "VUID-VkRayTracingPipelineCreateInfoKHR-pLibraries-03467",
-                    "vkCreateRayTracingPipelinesKHR: Each element  (%d) of the pLibraries member of libraries must have been"
-                    "created with the value of maxRecursionDepth (%d) equal to that in this pipeline (%d) .",
-                    i, pLibrary_pipelinestate->raytracingPipelineCI.maxRecursionDepth,
-                    pipeline->raytracingPipelineCI.maxRecursionDepth);
-            }
-            if (pLibrary_pipelinestate->raytracingPipelineCI.pLibraryInterface->maxAttributeSize !=
-                    pipeline->raytracingPipelineCI.pLibraryInterface->maxAttributeSize ||
-                pLibrary_pipelinestate->raytracingPipelineCI.pLibraryInterface->maxPayloadSize !=
-                    pipeline->raytracingPipelineCI.pLibraryInterface->maxPayloadSize ||
-                pLibrary_pipelinestate->raytracingPipelineCI.pLibraryInterface->maxCallableSize !=
-                    pipeline->raytracingPipelineCI.pLibraryInterface->maxCallableSize) {
-                skip |=
-                    LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-pLibraries-03469",
-                             "vkCreateRayTracingPipelinesKHR: Each element of the pLibraries member of libraries must have been "
-                             "created with values of the maxPayloadSize,"
-                             "maxAttributeSize, and maxCallableSize members of pLibraryInterface equal to those in this pipeline.");
+        if (pipeline->raytracingPipelineCI.pLibraryInfo) {
+            for (uint32_t i = 0; i < pipeline->raytracingPipelineCI.pLibraryInfo->libraryCount; ++i) {
+                const PIPELINE_STATE *library_pipelinestate =
+                    GetPipelineState(pipeline->raytracingPipelineCI.pLibraryInfo->pLibraries[i]);
+                if (library_pipelinestate->raytracingPipelineCI.maxPipelineRayRecursionDepth !=
+                    pipeline->raytracingPipelineCI.maxPipelineRayRecursionDepth) {
+                    skip |= LogError(
+                        device, "VUID-VkRayTracingPipelineCreateInfoKHR-pLibraries-03591",
+                        "vkCreateRayTracingPipelinesKHR: Each element  (%d) of the pLibraries member of libraries must have been"
+                        "created with the value of maxPipelineRayRecursionDepth (%d) equal to that in this pipeline (%d) .",
+                        i, library_pipelinestate->raytracingPipelineCI.maxPipelineRayRecursionDepth,
+                        pipeline->raytracingPipelineCI.maxPipelineRayRecursionDepth);
+                }
+                if (library_pipelinestate->raytracingPipelineCI.pLibraryInfo &&
+                    (library_pipelinestate->raytracingPipelineCI.pLibraryInterface->maxPipelineRayHitAttributeSize !=
+                         pipeline->raytracingPipelineCI.pLibraryInterface->maxPipelineRayHitAttributeSize ||
+                     library_pipelinestate->raytracingPipelineCI.pLibraryInterface->maxPipelineRayPayloadSize !=
+                         pipeline->raytracingPipelineCI.pLibraryInterface->maxPipelineRayPayloadSize)) {
+                    skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-pLibraryInfo-03593",
+                                     "vkCreateRayTracingPipelinesKHR: If pLibraryInfo is not NULL, each element of its pLibraries "
+                                     "member must have been created with values of the maxPipelineRayPayloadSize and "
+                                     "maxPipelineRayHitAttributeSize members of pLibraryInterface equal to those in this pipeline");
+                }
+                if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR) &&
+                    !(library_pipelinestate->raytracingPipelineCI.flags &
+                      VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR)) {
+                    skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-flags-03594",
+                                     "vkCreateRayTracingPipelinesKHR: If flags includes "
+                                     "VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR, each element of "
+                                     "the pLibraries member of libraries must have been created with the "
+                                     "VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR bit set");
+                }
             }
         }
     } else {
         if (pipeline->raytracingPipelineCI.maxRecursionDepth > phys_dev_ext_props.ray_tracing_propsNV.maxRecursionDepth) {
-            skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoNV-maxRecursionDepth-03457", ": %d > %d",
+            skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoNV-maxRecursionDepth-03457",
+                             "vkCreateRayTracingPipelinesNV: maxRecursionDepth (%d) must be less than or equal to "
+                             "VkPhysicalDeviceRayTracingPropertiesNV::maxRecursionDepth (%d)",
                              pipeline->raytracingPipelineCI.maxRecursionDepth,
                              phys_dev_ext_props.ray_tracing_propsNV.maxRecursionDepth);
         }
@@ -3408,7 +3903,6 @@ bool CoreChecks::ValidateRayTracingPipeline(PIPELINE_STATE *pipeline, bool isKHR
     const auto *stages = pipeline->raytracingPipelineCI.ptr()->pStages;
     const auto *groups = pipeline->raytracingPipelineCI.ptr()->pGroups;
 
-    uint32_t raygen_stages_found = 0;
     for (uint32_t stage_index = 0; stage_index < pipeline->raytracingPipelineCI.stageCount; stage_index++) {
         const auto &stage = stages[stage_index];
 
@@ -3416,16 +3910,16 @@ bool CoreChecks::ValidateRayTracingPipeline(PIPELINE_STATE *pipeline, bool isKHR
         const spirv_inst_iter entrypoint = FindEntrypoint(module, stage.pName, stage.stage);
 
         skip |= ValidatePipelineShaderStage(&stage, pipeline, pipeline->stage_state[stage_index], module, entrypoint, false);
-
-        if (stage.stage == VK_SHADER_STAGE_RAYGEN_BIT_NV) {
-            raygen_stages_found++;
-        }
     }
-    if (raygen_stages_found == 0) {
-        skip |= LogError(
-            device,
-            isKHR ? "VUID-VkRayTracingPipelineCreateInfoKHR-stage-03425" : "VUID-VkRayTracingPipelineCreateInfoNV-stage-03425",
-            " : zero raygen stages specified");
+
+    if ((pipeline->raytracingPipelineCI.flags & VK_PIPELINE_CREATE_LIBRARY_BIT_KHR) == 0) {
+        const uint32_t raygen_stages_count = CalcShaderStageCount(pipeline, VK_SHADER_STAGE_RAYGEN_BIT_KHR);
+        if (raygen_stages_count == 0) {
+            skip |= LogError(
+                device,
+                isKHR ? "VUID-VkRayTracingPipelineCreateInfoKHR-stage-03425" : "VUID-VkRayTracingPipelineCreateInfoNV-stage-03425",
+                " : The stage member of at least one element of pStages must be VK_SHADER_STAGE_RAYGEN_BIT_KHR.");
+        }
     }
 
     for (uint32_t group_index = 0; group_index < pipeline->raytracingPipelineCI.groupCount; group_index++) {
@@ -3490,7 +3984,7 @@ bool CoreChecks::ValidateRayTracingPipeline(PIPELINE_STATE *pipeline, bool isKHR
 uint32_t ValidationCache::MakeShaderHash(VkShaderModuleCreateInfo const *smci) { return XXH32(smci->pCode, smci->codeSize, 0); }
 
 static ValidationCache *GetValidationCacheInfo(VkShaderModuleCreateInfo const *pCreateInfo) {
-    const auto validation_cache_ci = lvl_find_in_chain<VkShaderModuleValidationCacheCreateInfoEXT>(pCreateInfo->pNext);
+    const auto validation_cache_ci = LvlFindInChain<VkShaderModuleValidationCacheCreateInfoEXT>(pCreateInfo->pNext);
     if (validation_cache_ci) {
         return CastFromHandle<ValidationCache *>(validation_cache_ci->validationCache);
     }
@@ -3526,17 +4020,8 @@ bool CoreChecks::PreCallValidateCreateShaderModule(VkDevice device, const VkShad
         spv_context ctx = spvContextCreate(spirv_environment);
         spv_const_binary_t binary{pCreateInfo->pCode, pCreateInfo->codeSize / sizeof(uint32_t)};
         spv_diagnostic diag = nullptr;
-        spv_validator_options options = spvValidatorOptionsCreate();
-        if (device_extensions.vk_khr_relaxed_block_layout) {
-            spvValidatorOptionsSetRelaxBlockLayout(options, true);
-        }
-        if (device_extensions.vk_khr_uniform_buffer_standard_layout &&
-            enabled_features.core12.uniformBufferStandardLayout == VK_TRUE) {
-            spvValidatorOptionsSetUniformBufferStandardLayout(options, true);
-        }
-        if (device_extensions.vk_ext_scalar_block_layout && enabled_features.core12.scalarBlockLayout == VK_TRUE) {
-            spvValidatorOptionsSetScalarBlockLayout(options, true);
-        }
+        spvtools::ValidatorOptions options;
+        AdjustValidatorOptions(device_extensions, enabled_features, options);
         spv_valid = spvValidateWithOptions(ctx, options, &binary, &diag);
         if (spv_valid != SPV_SUCCESS) {
             if (!have_glsl_shader || (pCreateInfo->pCode[0] == spv::MagicNumber)) {
@@ -3554,7 +4039,6 @@ bool CoreChecks::PreCallValidateCreateShaderModule(VkDevice device, const VkShad
             }
         }
 
-        spvValidatorOptionsDestroy(options);
         spvDiagnosticDestroy(diag);
         spvContextDestroy(ctx);
     }
@@ -3562,12 +4046,12 @@ bool CoreChecks::PreCallValidateCreateShaderModule(VkDevice device, const VkShad
     return skip;
 }
 
-bool CoreChecks::ValidateComputeWorkGroupSizes(const SHADER_MODULE_STATE *shader) const {
+bool CoreChecks::ValidateComputeWorkGroupSizes(const SHADER_MODULE_STATE *shader, const spirv_inst_iter &entrypoint) const {
     bool skip = false;
     uint32_t local_size_x = 0;
     uint32_t local_size_y = 0;
     uint32_t local_size_z = 0;
-    if (FindLocalSize(shader, local_size_x, local_size_y, local_size_z)) {
+    if (FindLocalSize(shader, entrypoint, local_size_x, local_size_y, local_size_z)) {
         if (local_size_x > phys_dev_props.limits.maxComputeWorkGroupSize[0]) {
             skip |= LogError(shader->vk_shader_module, "UNASSIGNED-features-limits-maxComputeWorkGroupSize",
                              "%s local_size_x (%" PRIu32 ") exceeds device limit maxComputeWorkGroupSize[0] (%" PRIu32 ").",
@@ -3622,4 +4106,21 @@ spv_target_env PickSpirvEnv(uint32_t api_version, bool spirv_1_4) {
         }
     }
     return SPV_ENV_VULKAN_1_0;
+}
+
+void AdjustValidatorOptions(const DeviceExtensions device_extensions, const DeviceFeatures enabled_features,
+                            spvtools::ValidatorOptions &options) {
+    if (device_extensions.vk_khr_relaxed_block_layout) {
+        options.SetRelaxBlockLayout(true);
+    }
+    if (device_extensions.vk_khr_uniform_buffer_standard_layout && enabled_features.core12.uniformBufferStandardLayout == VK_TRUE) {
+        options.SetUniformBufferStandardLayout(true);
+    }
+    if (device_extensions.vk_ext_scalar_block_layout && enabled_features.core12.scalarBlockLayout == VK_TRUE) {
+        options.SetScalarBlockLayout(true);
+    }
+    if (device_extensions.vk_khr_workgroup_memory_explicit_layout &&
+        enabled_features.workgroup_memory_explicit_layout_features.workgroupMemoryExplicitLayoutScalarBlockLayout) {
+        options.SetWorkgroupScalarBlockLayout(true);
+    }
 }

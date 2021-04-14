@@ -1,8 +1,8 @@
 /**************************************************************************
  *
- * Copyright 2014-2020 Valve Software
- * Copyright 2015-2020 Google Inc.
- * Copyright 2019-2020 LunarG, Inc.
+ * Copyright 2014-2021 Valve Software
+ * Copyright 2015-2021 Google Inc.
+ * Copyright 2019-2021 LunarG, Inc.
  * All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,7 +27,6 @@
 #include <string.h>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -83,6 +82,23 @@ string GetEnvironment(const char *variable) {
     string output = buffer;
     delete[] buffer;
     return output;
+#elif defined(__ANDROID__)
+    string command = "getprop " + string(variable);
+    FILE *pPipe = popen(command.c_str(), "r");
+    if (pPipe != nullptr) {
+        char value[256];
+        fgets(value, 256, pPipe);
+        pclose(pPipe);
+
+        // Make sure its not an empty line
+        if (strcspn(value, "\r\n") == 0) {
+            return "";
+        } else {
+            return string(value);
+        }
+    } else {
+        return "";
+    }
 #else
     return "";
 #endif
@@ -100,16 +116,17 @@ VK_LAYER_EXPORT const SettingsFileInfo *GetLayerSettingsFileInfo() { return &lay
 // as a filename. If successful, return file handle, otherwise stdout
 VK_LAYER_EXPORT FILE *getLayerLogOutput(const char *option, const char *layer_name) {
     FILE *log_output = NULL;
-    if (!option || !strcmp("stdout", option))
+    if (!option || !strcmp("stdout", option)) {
         log_output = stdout;
-    else {
+    } else {
         log_output = fopen(option, "w");
         if (log_output == NULL) {
-            if (option)
+            if (option) {
                 std::cout << std::endl
                           << layer_name << " ERROR: Bad output filename specified: " << option << ". Writing to STDOUT instead"
                           << std::endl
                           << std::endl;
+            }
             log_output = stdout;
         }
     }
@@ -117,7 +134,7 @@ VK_LAYER_EXPORT FILE *getLayerLogOutput(const char *option, const char *layer_na
 }
 
 // Map option strings to flag enum values
-VK_LAYER_EXPORT VkFlags GetLayerOptionFlags(string option, std::unordered_map<string, VkFlags> const &enum_data,
+VK_LAYER_EXPORT VkFlags GetLayerOptionFlags(string option, layer_data::unordered_map<string, VkFlags> const &enum_data,
                                             uint32_t option_default) {
     VkDebugReportFlagsEXT flags = option_default;
     string option_list = layer_config.GetOption(option.c_str());
@@ -177,10 +194,11 @@ const char *ConfigFile::GetOption(const string &option) {
         ParseFile(settings_file.c_str());
     }
 
-    if ((it = value_map_.find(option)) == value_map_.end())
+    if ((it = value_map_.find(option)) == value_map_.end()) {
         return "";
-    else
+    } else {
         return it->second.c_str();
+    }
 }
 
 void ConfigFile::SetOption(const string &option, const string &val) {
@@ -192,37 +210,69 @@ void ConfigFile::SetOption(const string &option, const string &val) {
     value_map_[option] = val;
 }
 
+#if defined(WIN32)
+// Check for admin rights
+static inline bool IsHighIntegrity() {
+    HANDLE process_token;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_QUERY_SOURCE, &process_token)) {
+        // Maximum possible size of SID_AND_ATTRIBUTES is maximum size of a SID + size of attributes DWORD.
+        uint8_t mandatory_label_buffer[SECURITY_MAX_SID_SIZE + sizeof(DWORD)];
+        DWORD buffer_size;
+        if (GetTokenInformation(process_token, TokenIntegrityLevel, mandatory_label_buffer, sizeof(mandatory_label_buffer),
+                                &buffer_size) != 0) {
+            const TOKEN_MANDATORY_LABEL *mandatory_label = (const TOKEN_MANDATORY_LABEL *)mandatory_label_buffer;
+            const DWORD sub_authority_count = *GetSidSubAuthorityCount(mandatory_label->Label.Sid);
+            const DWORD integrity_level = *GetSidSubAuthority(mandatory_label->Label.Sid, sub_authority_count - 1);
+
+            CloseHandle(process_token);
+            return integrity_level > SECURITY_MANDATORY_MEDIUM_RID;
+        }
+
+        CloseHandle(process_token);
+    }
+
+    return false;
+}
+#endif
+
 string ConfigFile::FindSettings() {
     struct stat info;
 
 #if defined(WIN32)
     // Look for VkConfig-specific settings location specified in the windows registry
-    HKEY hive;
-    LSTATUS err = RegOpenKeyEx(HKEY_CURRENT_USER, "Software\\Khronos\\Vulkan\\Settings", 0, KEY_READ, &hive);
-    if (err == ERROR_SUCCESS) {
-        char name[2048];
-        DWORD i = 0, name_size, type, value, value_size;
-        while (ERROR_SUCCESS == RegEnumValue(hive, i++, name, &(name_size = sizeof(name)), nullptr, &type,
-                                             reinterpret_cast<LPBYTE>(&value), &(value_size = sizeof(value)))) {
-            // Check if the registry entry is a dword with a value of zero
-            if (type != REG_DWORD || value != 0) {
-                continue;
+    HKEY key;
+
+    const std::array<HKEY, 2> hives = {DEFAULT_VK_REGISTRY_HIVE, SECONDARY_VK_REGISTRY_HIVE};
+    const size_t hives_to_check_count = IsHighIntegrity() ? 1 : hives.size();  // Admin checks only the default hive
+
+    for (size_t hive_index = 0; hive_index < hives_to_check_count; ++hive_index) {
+        LSTATUS err = RegOpenKeyEx(hives[hive_index], "Software\\Khronos\\Vulkan\\Settings", 0, KEY_READ, &key);
+        if (err == ERROR_SUCCESS) {
+            char name[2048];
+            DWORD i = 0, name_size, type, value, value_size;
+            while (ERROR_SUCCESS == RegEnumValue(key, i++, name, &(name_size = sizeof(name)), nullptr, &type,
+                                                 reinterpret_cast<LPBYTE>(&value), &(value_size = sizeof(value)))) {
+                // Check if the registry entry is a dword with a value of zero
+                if (type != REG_DWORD || value != 0) {
+                    continue;
+                }
+
+                // Check if this actually points to a file
+                if ((stat(name, &info) != 0) || !(info.st_mode & S_IFREG)) {
+                    continue;
+                }
+
+                // Use this file
+                RegCloseKey(key);
+                settings_info.source = kVkConfig;
+                settings_info.location = name;
+                return name;
             }
 
-            // Check if this actually points to a file
-            if ((stat(name, &info) != 0) || !(info.st_mode & S_IFREG)) {
-                continue;
-            }
-
-            // Use this file
-            RegCloseKey(hive);
-            settings_info.source = kVkConfig;
-            settings_info.location = name;
-            return name;
+            RegCloseKey(key);
         }
-
-        RegCloseKey(hive);
     }
+
 #else
     // Look for VkConfig-specific settings location specified in a specific spot in the linux settings store
     string search_path = GetEnvironment("XDG_DATA_HOME");
@@ -363,3 +413,24 @@ VK_LAYER_EXPORT void PrintMessageType(VkFlags vk_flags, char *msg_flags) {
         strcat(msg_flags, "PERF");
     }
 }
+
+// This catches before dlopen fails if the default Android-26 layers are being used and attempted to be ran on Android 25 or below
+#if defined(__ANDROID__)
+#include "android_ndk_types.h"  // get AHB_VALIDATION_SUPPORT macro
+void __attribute__((constructor)) CheckAndroidVersion();
+void CheckAndroidVersion() {
+#ifdef AHB_VALIDATION_SUPPORT
+    string version_env = GetEnvironment("ro.build.version.sdk");
+    int target_version = atoi(version_env.c_str());
+
+    // atoi returns 0 if GetEnvironment fails and don't want false positive errors
+    if ((target_version != 0) && (target_version < 26)) {
+        LOGCONSOLE(
+            "ERROR - Targeted Android version is %d and needs to be 26 or above. Please read "
+            "https://github.com/KhronosGroup/Vulkan-ValidationLayers/blob/master/BUILD.md for how to build the Validation Layers "
+            "for Android 25 and below",
+            target_version);
+    }
+#endif  // AHB_VALIDATION_SUPPORT
+}
+#endif  // defined(__ANDROID__)

@@ -1,6 +1,6 @@
-/* Copyright (c) 2020 The Khronos Group Inc.
- * Copyright (c) 2020 Valve Corporation
- * Copyright (c) 2020 LunarG, Inc.
+/* Copyright (c) 2020-2021 The Khronos Group Inc.
+ * Copyright (c) 2020-2021 Valve Corporation
+ * Copyright (c) 2020-2021 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,6 +15,7 @@
  * limitations under the License.
  *
  * Author: Mark Lobodzinski <mark@lunarg.com>
+ * Author: John Zulauf <jzulauf@lunarg.com>
  */
 
 #include "layer_options.h"
@@ -103,6 +104,10 @@ void SetValidationFeatureEnable(CHECK_ENABLED &enable_data, const VkValidationFe
             break;
         case VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT:
             enable_data[debug_printf] = true;
+            break;
+        case VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT:
+            enable_data[sync_validation] = true;
+            break;
         default:
             break;
     }
@@ -156,6 +161,14 @@ std::string GetNextToken(std::string *token_list, const std::string &delimiter, 
         token = *token_list;
     }
     token_list->erase(0, *pos + delimiter.length());
+
+    // Remove quotes from quoted strings
+    if ((token.length() > 0) && (token[0] == '\"')) {
+        token.erase(token.begin());
+        if ((token.length() > 0) && (token[token.length() - 1] == '\"')) {
+            token.erase(--token.end());
+        }
+    }
     return token;
 }
 
@@ -207,9 +220,9 @@ void SetLocalDisableSetting(std::string list_of_disables, std::string delimiter,
 uint32_t TokenToUint(std::string &token) {
     uint32_t int_id = 0;
     if ((token.find("0x") == 0) || token.find("0X") == 0) {  // Handle hex format
-        int_id = std::strtoul(token.c_str(), nullptr, 16);
+        int_id = static_cast<uint32_t>(std::strtoul(token.c_str(), nullptr, 16));
     } else {
-        int_id = std::strtoul(token.c_str(), nullptr, 10);  // Decimal format
+        int_id = static_cast<uint32_t>(std::strtoul(token.c_str(), nullptr, 10));  // Decimal format
     }
     return int_id;
 }
@@ -244,7 +257,7 @@ void SetCustomStypeInfo(std::string raw_id_list, std::string delimiter) {
         if ((stype_id != 0) && (struct_size_in_bytes != 0)) {
             bool found = false;
             // Prevent duplicate entries
-            for (auto item : custom_stype_info) {
+            for (const auto &item : custom_stype_info) {
                 if (item.first == stype_id) {
                     found = true;
                     break;
@@ -257,16 +270,16 @@ void SetCustomStypeInfo(std::string raw_id_list, std::string delimiter) {
 
 uint32_t SetMessageDuplicateLimit(std::string &config_message_limit, std::string &env_message_limit) {
     uint32_t limit = 0;
-    auto GetNum = [](std::string &source_string) {
+    auto get_num = [](std::string &source_string) {
         uint32_t limit = 0;
         int radix = ((source_string.find("0x") == 0) ? 16 : 10);
-        limit = std::strtoul(source_string.c_str(), nullptr, radix);
+        limit = static_cast<uint32_t>(std::strtoul(source_string.c_str(), nullptr, radix));
         return limit;
     };
     // ENV var takes precedence over settings file
-    limit = GetNum(env_message_limit);
+    limit = get_num(env_message_limit);
     if (limit == 0) {
-        limit = GetNum(config_message_limit);
+        limit = get_num(config_message_limit);
     }
     return limit;
 }
@@ -313,7 +326,7 @@ void ProcessConfigAndEnvSettings(ConfigAndEnvSettings *settings_data) {
                         auto struct_size = cur_setting.data.arrayInt32.pInt32Array[(j * 2) + 1];
                         bool found = false;
                         // Prevent duplicate entries
-                        for (auto item : custom_stype_info) {
+                        for (const auto &item : custom_stype_info) {
                             if (item.first == stype_id) {
                                 found = true;
                                 break;
@@ -325,11 +338,11 @@ void ProcessConfigAndEnvSettings(ConfigAndEnvSettings *settings_data) {
             }
         }
     }
-    const auto *validation_features_ext = lvl_find_in_chain<VkValidationFeaturesEXT>(settings_data->pnext_chain);
+    const auto *validation_features_ext = LvlFindInChain<VkValidationFeaturesEXT>(settings_data->pnext_chain);
     if (validation_features_ext) {
         SetValidationFeatures(settings_data->disables, settings_data->enables, validation_features_ext);
     }
-    const auto *validation_flags_ext = lvl_find_in_chain<VkValidationFlagsEXT>(settings_data->pnext_chain);
+    const auto *validation_flags_ext = LvlFindInChain<VkValidationFlagsEXT>(settings_data->pnext_chain);
     if (validation_flags_ext) {
         SetValidationFlags(settings_data->disables, validation_flags_ext);
     }
