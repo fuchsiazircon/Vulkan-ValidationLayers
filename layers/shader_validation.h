@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2020 The Khronos Group Inc.
- * Copyright (c) 2015-2020 Valve Corporation
- * Copyright (c) 2015-2020 LunarG, Inc.
- * Copyright (C) 2015-2020 Google Inc.
+/* Copyright (c) 2015-2021 The Khronos Group Inc.
+ * Copyright (c) 2015-2021 Valve Corporation
+ * Copyright (c) 2015-2021 LunarG, Inc.
+ * Copyright (C) 2015-2021 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "vulkan/vulkan.h"
@@ -45,14 +44,14 @@ struct spirv_inst_iter {
         return result;
     }
 
-    uint32_t opcode() { return *it & 0x0ffffu; }
+    uint32_t opcode() const { return *it & 0x0ffffu; }
 
     uint32_t const &word(unsigned n) const {
         assert(n < len());
         return it[n];
     }
 
-    uint32_t offset() { return (uint32_t)(it - zero); }
+    uint32_t offset() const { return (uint32_t)(it - zero); }
 
     spirv_inst_iter() {}
 
@@ -120,18 +119,102 @@ struct decoration_set {
     void add(uint32_t decoration, uint32_t value);
 };
 
+struct function_set {
+    unsigned id;
+    unsigned offset;
+    unsigned length;
+    std::unordered_multimap<uint32_t, uint32_t> op_lists;  // key: spv::Op,  value: offset
+
+    function_set() : id(0), offset(0), length(0) {}
+};
+
+struct builtin_set {
+    uint32_t offset;  // offset to instruction (OpDecorate or OpMemberDecorate)
+    spv::BuiltIn builtin;
+
+    builtin_set(uint32_t offset, spv::BuiltIn builtin) : offset(offset), builtin(builtin) {}
+};
+
+struct shader_struct_member {
+    uint32_t offset;
+    uint32_t size;                                 // A scalar size or a struct size. Not consider array
+    std::vector<uint32_t> array_length_hierarchy;  // multi-dimensional array, mat, vec. mat is combined with 2 array.
+                                                   // e.g :array[2] -> {2}, array[2][3][4] -> {2,3,4}, mat4[2] ->{2,4,4},
+    std::vector<uint32_t> array_block_size;        // When index increases, how many data increases.
+                                             // e.g : array[2][3][4] -> {12,4,1}, it means if the first index increases one, the
+                                             // array gets 12 data. If the second index increases one, the array gets 4 data.
+    std::vector<shader_struct_member> struct_members;  // If the data is not a struct, it's empty.
+    shader_struct_member *root;
+
+    shader_struct_member() : offset(0), size(0), root(nullptr) {}
+
+    bool IsUsed() const {
+        if (!root) return false;
+        return root->used_bytes.size() ? true : false;
+    }
+
+    std::vector<uint8_t> *GetUsedbytes() const {
+        if (!root) return nullptr;
+        return &root->used_bytes;
+    }
+
+    std::string GetLocationDesc(uint32_t index_used_bytes) const {
+        std::string desc = "";
+        if (array_length_hierarchy.size() > 0) {
+            desc += " index:";
+            for (const auto block_size : array_block_size) {
+                desc += "[";
+                desc += std::to_string(index_used_bytes / (block_size * size));
+                desc += "]";
+                index_used_bytes = index_used_bytes % (block_size * size);
+            }
+        }
+        const int struct_members_size = static_cast<int>(struct_members.size());
+        if (struct_members_size > 0) {
+            desc += " member:";
+            for (int i = struct_members_size - 1; i >= 0; --i) {
+                if (index_used_bytes > struct_members[i].offset) {
+                    desc += std::to_string(i);
+                    desc += struct_members[i].GetLocationDesc(index_used_bytes - struct_members[i].offset);
+                    break;
+                }
+            }
+        } else {
+            desc += " offset:";
+            desc += std::to_string(index_used_bytes);
+        }
+        return desc;
+    }
+
+  private:
+    std::vector<uint8_t> used_bytes;  // This only works for root. 0: not used. 1: used. The totally array * size.
+};
+
 struct SHADER_MODULE_STATE : public BASE_NODE {
     // The spirv image itself
     std::vector<uint32_t> words;
     // A mapping of <id> to the first word of its def. this is useful because walking type
     // trees, constant expressions, etc requires jumping all over the instruction stream.
-    std::unordered_map<unsigned, unsigned> def_index;
-    std::unordered_map<unsigned, decoration_set> decorations;
+    layer_data::unordered_map<unsigned, unsigned> def_index;
+    layer_data::unordered_map<unsigned, decoration_set> decorations;
+    // Find all decoration instructions to prevent relooping module later - many checks need this info
+    std::vector<spirv_inst_iter> decoration_inst;
+    std::vector<spirv_inst_iter> member_decoration_inst;
+    // Execution are not tied to an entry point and are their own mapping tied to entry point function
+    // [OpEntryPoint function <id> operand] : [Execution Mode Instruction list]
+    layer_data::unordered_map<uint32_t, std::vector<spirv_inst_iter>> execution_mode_inst;
+    // both OpDecorate and OpMemberDecorate builtin instructions
+    std::vector<builtin_set> builtin_decoration_list;
     struct EntryPoint {
-        uint32_t offset;
-        VkShaderStageFlags stage;
+        uint32_t offset;  // into module to get OpEntryPoint instruction
+        VkShaderStageFlagBits stage;
+        std::unordered_multimap<unsigned, unsigned> decorate_list;  // key: spv::Op,  value: offset
+        std::vector<function_set> function_set_list;
+        shader_struct_member push_constant_used_in_shader;
     };
+    // entry point is not unqiue to single value so need multimap
     std::unordered_multimap<std::string, EntryPoint> entry_points;
+    bool multiple_entry_points{false};
     bool has_valid_spirv;
     bool has_specialization_constants{false};
     VkShaderModule vk_shader_module;
@@ -227,7 +310,7 @@ class ValidationCache {
     // we don't store negative results, as we would have to also store what was
     // wrong with them; also, we expect they will get fixed, so we're less
     // likely to see them again.
-    std::unordered_set<uint32_t> good_shader_hashes;
+    layer_data::unordered_set<uint32_t> good_shader_hashes;
     ValidationCache() {}
 
   public:
@@ -317,6 +400,8 @@ class ValidationCache {
     }
 };
 
+const SHADER_MODULE_STATE::EntryPoint *FindEntrypointStruct(SHADER_MODULE_STATE const *src, char const *name,
+                                                            VkShaderStageFlagBits stageBits);
 spirv_inst_iter FindEntrypoint(SHADER_MODULE_STATE const *src, char const *name, VkShaderStageFlagBits stageBits);
 
 // For some analyses, we need to know about all ids referenced by the static call tree of a particular entrypoint. This is
@@ -326,18 +411,34 @@ spirv_inst_iter FindEntrypoint(SHADER_MODULE_STATE const *src, char const *name,
 //
 // TODO: The set of interesting opcodes here was determined by eyeballing the SPIRV spec. It might be worth
 // converting parts of this to be generated from the machine-readable spec instead.
-std::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint);
+layer_data::unordered_set<uint32_t> MarkAccessibleIds(SHADER_MODULE_STATE const *src, spirv_inst_iter entrypoint);
+
+// Returns an int32_t corresponding to the spv::Dim of the given resource, when positive, and corresponding to an unknown type, when
+// negative.
+int32_t GetShaderResourceDimensionality(const SHADER_MODULE_STATE *module, const interface_var &resource);
+
+bool FindLocalSize(SHADER_MODULE_STATE const *src, const spirv_inst_iter &entrypoint, uint32_t &local_size_x,
+                   uint32_t &local_size_y, uint32_t &local_size_z);
 
 void ProcessExecutionModes(SHADER_MODULE_STATE const *src, const spirv_inst_iter &entrypoint, PIPELINE_STATE *pipeline);
 
 std::vector<std::pair<descriptor_slot_t, interface_var>> CollectInterfaceByDescriptorSlot(
-    SHADER_MODULE_STATE const *src, std::unordered_set<uint32_t> const &accessible_ids, bool *has_writable_descriptor);
+    SHADER_MODULE_STATE const *src, layer_data::unordered_set<uint32_t> const &accessible_ids, bool *has_writable_descriptor,
+    bool *has_atomic_descriptor);
 
-std::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODULE_STATE &module,
+void SetPushConstantUsedInShader(SHADER_MODULE_STATE &src);
+
+layer_data::unordered_set<uint32_t> CollectWritableOutputLocationinFS(const SHADER_MODULE_STATE &module,
                                                                const VkPipelineShaderStageCreateInfo &stage_info);
 
 uint32_t DescriptorTypeToReqs(SHADER_MODULE_STATE const *module, uint32_t type_id);
 
 spv_target_env PickSpirvEnv(uint32_t api_version, bool spirv_1_4);
+
+void AdjustValidatorOptions(const DeviceExtensions device_extensions, const DeviceFeatures enabled_features,
+                            spvtools::ValidatorOptions &options);
+
+void RunUsedStruct(const SHADER_MODULE_STATE &src, uint32_t offset, uint32_t access_chain_word_index,
+                   spirv_inst_iter &access_chain_it, const shader_struct_member &data);
 
 #endif  // VULKAN_SHADER_VALIDATION_H

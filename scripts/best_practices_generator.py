@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -i
 #
-# Copyright (c) 2015-2020 The Khronos Group Inc.
-# Copyright (c) 2015-2020 Valve Corporation
-# Copyright (c) 2015-2020 LunarG, Inc.
+# Copyright (c) 2015-2021 The Khronos Group Inc.
+# Copyright (c) 2015-2021 Valve Corporation
+# Copyright (c) 2015-2021 LunarG, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -41,6 +41,7 @@ class BestPracticesOutputGeneratorOptions(GeneratorOptions):
                  addExtensions = None,
                  removeExtensions = None,
                  emitExtensions = None,
+                 emitSpirv = None,
                  sortProcedure = regSortFeatures,
                  prefixText = "",
                  genFuncPointers = True,
@@ -66,6 +67,7 @@ class BestPracticesOutputGeneratorOptions(GeneratorOptions):
                 addExtensions = addExtensions,
                 removeExtensions = removeExtensions,
                 emitExtensions = emitExtensions,
+                emitSpirv = emitSpirv,
                 sortProcedure = sortProcedure)
         self.prefixText      = prefixText
         self.genFuncPointers = genFuncPointers
@@ -110,6 +112,17 @@ class BestPracticesOutputGenerator(OutputGenerator):
             'vkQueuePresentKHR',
             'vkQueueBindSparse',
             'vkCreateGraphicsPipelines',
+            'vkGetPhysicalDeviceSurfaceCapabilitiesKHR',
+            'vkGetPhysicalDeviceSurfaceCapabilities2KHR',
+            'vkGetPhysicalDeviceSurfaceCapabilities2EXT',
+            'vkGetPhysicalDeviceSurfacePresentModesKHR',
+            'vkGetPhysicalDeviceSurfaceFormatsKHR',
+            'vkGetPhysicalDeviceSurfaceFormats2KHR',
+            'vkGetPhysicalDeviceDisplayPlanePropertiesKHR',
+            'vkCreateSwapchainKHR',
+            'vkGetSwapchainImagesKHR',
+            'vkEnumeratePhysicalDevices',
+            'vkCreateDevice',
             ]
 
         self.extension_info = dict()
@@ -141,9 +154,9 @@ class BestPracticesOutputGenerator(OutputGenerator):
         copyright += '\n'
         copyright += '/***************************************************************************\n'
         copyright += ' *\n'
-        copyright += ' * Copyright (c) 2015-2020 The Khronos Group Inc.\n'
-        copyright += ' * Copyright (c) 2015-2020 Valve Corporation\n'
-        copyright += ' * Copyright (c) 2015-2020 LunarG, Inc.\n'
+        copyright += ' * Copyright (c) 2015-2021 The Khronos Group Inc.\n'
+        copyright += ' * Copyright (c) 2015-2021 Valve Corporation\n'
+        copyright += ' * Copyright (c) 2015-2021 LunarG, Inc.\n'
         copyright += ' *\n'
         copyright += ' * Licensed under the Apache License, Version 2.0 (the "License");\n'
         copyright += ' * you may not use this file except in compliance with the License.\n'
@@ -179,12 +192,29 @@ class BestPracticesOutputGenerator(OutputGenerator):
                 self.otwrite('both', prot)
             else:
                 self.otwrite('both', '\n')
-            ext_deprecation_data = 'const std::unordered_map<std::string, DeprecationData>  deprecated_extensions = {\n'
+
+            # Output data structure containing extension deprecation data
+            ext_deprecation_data = 'const layer_data::unordered_map<std::string, DeprecationData>  deprecated_extensions = {\n'
             for ext in sorted(self.extension_info):
                 ext_data = self.extension_info[ext]
-                ext_deprecation_data += '    {"%s", {kExt%s, "%s"}},\n' % (ext, ext_data[0], ext_data[1])
+                reason = ext_data[0]
+                target = ext_data[1]
+                if reason is not None:
+                    ext_deprecation_data += '    {"%s", {kExt%s, "%s"}},\n' % (ext, reason, target)
             ext_deprecation_data += '};\n'
             self.otwrite('hdr', ext_deprecation_data)
+
+            # Output data structure containing extension special use data
+            ext_specialuse_data = 'const layer_data::unordered_map<std::string, std::string> special_use_extensions = {\n'
+            for ext in sorted(self.extension_info):
+                spec_use_data = self.extension_info[ext]
+                special_uses = spec_use_data[2]
+                if special_uses is not None:
+                    special_uses = special_uses.replace(',', ', ')
+                    ext_specialuse_data += '    {"%s", "%s"},\n' % (ext, special_uses)
+            ext_specialuse_data += '};\n'
+            self.otwrite('hdr', ext_specialuse_data)
+
         OutputGenerator.endFile(self)
     #
     # Processing point at beginning of each extension definition
@@ -192,6 +222,7 @@ class BestPracticesOutputGenerator(OutputGenerator):
         OutputGenerator.beginFeature(self, interface, emit)
         self.featureExtraProtect = GetFeatureProtect(interface)
         ext_name = interface.attrib.get('name')
+        ext_special_use = interface.attrib.get('specialuse')
         ext_promoted = (interface.attrib.get('promotedto'))
         ext_obsoleted = interface.attrib.get('obsoletedby')
         ext_deprecated = interface.attrib.get('deprecatedby')
@@ -205,8 +236,11 @@ class BestPracticesOutputGenerator(OutputGenerator):
            reason = 'Deprecated'
            target = ext_deprecated
         else:
-            return
-        self.extension_info[ext_name] = [reason, target]
+            reason = None
+            target = None
+        if reason is not None or ext_special_use is not None:
+            self.extension_info[ext_name] = [reason, target, ext_special_use]
+
     #
     # Retrieve the type and name for a parameter
     def getTypeNameTuple(self, param):
@@ -238,7 +272,7 @@ class BestPracticesOutputGenerator(OutputGenerator):
             pre_decl = pre_decl.replace(')', ',\n    void*                                       state_data)')
         pre_decl = pre_decl.replace(')', ') {\n')
         pre_decl = 'void BestPractices::PostCallRecord' + pre_decl[2:]
-        type = cdecl.split(' ')[1] 
+        type = cdecl.split(' ')[1]
         if type == 'VkResult':
             error_codes = cmdinfo.elem.attrib.get('errorcodes')
             success_codes = cmdinfo.elem.attrib.get('successcodes')
@@ -248,7 +282,7 @@ class BestPracticesOutputGenerator(OutputGenerator):
                 return
             if self.featureExtraProtect is not None:
                 self.otwrite('both', '#ifdef %s\n' % self.featureExtraProtect)
-            func_decl = pre_decl.replace(' {',';\n');
+            func_decl = pre_decl.replace(' {',' override;\n');
             func_decl = func_decl.replace('BestPractices::', '')
             self.otwrite('hdr', func_decl)
             intercept += pre_decl

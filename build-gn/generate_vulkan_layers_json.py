@@ -105,7 +105,6 @@ def main():
         relative_path_prefix = r'..\\'  # json-escaped, hence two backslashes.
     else:
         relative_path_prefix = '../lib'
-
     file_type_suffix = '.so'
     if args.platform == 'Windows':
         file_type_suffix = '.dll'

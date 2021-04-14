@@ -1,6 +1,6 @@
-/* Copyright (c) 2015-2020 The Khronos Group Inc.
- * Copyright (c) 2015-2020 Valve Corporation
- * Copyright (c) 2015-2020 LunarG, Inc.
+/* Copyright (c) 2015-2021 The Khronos Group Inc.
+ * Copyright (c) 2015-2021 Valve Corporation
+ * Copyright (c) 2015-2021 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,35 +20,24 @@
 #include "best_practices_validation.h"
 #include "layer_chassis_dispatch.h"
 #include "best_practices_error_enums.h"
+#include "shader_validation.h"
+#include "sync_utils.h"
 
 #include <string>
-#include <iomanip>
 #include <bitset>
-
-// get the API name is proper format
-std::string BestPractices::GetAPIVersionName(uint32_t version) const {
-    std::stringstream version_name;
-    uint32_t major = VK_VERSION_MAJOR(version);
-    uint32_t minor = VK_VERSION_MINOR(version);
-    uint32_t patch = VK_VERSION_PATCH(version);
-
-    version_name << major << "." << minor << "." << patch << " (0x" << std::setfill('0') << std::setw(8) << std::hex << version
-                 << ")";
-
-    return version_name.str();
-}
+#include <memory>
 
 struct VendorSpecificInfo {
     EnableFlags vendor_id;
     std::string name;
 };
 
-const std::map<BPVendorFlagBits, VendorSpecificInfo> vendor_info = {
+const std::map<BPVendorFlagBits, VendorSpecificInfo> kVendorInfo = {
     {kBPVendorArm, {vendor_specific_arm, "Arm"}},
 };
 
 bool BestPractices::VendorCheckEnabled(BPVendorFlags vendors) const {
-    for (const auto& vendor : vendor_info) {
+    for (const auto& vendor : kVendorInfo) {
         if (vendors & vendor.first && enabled[vendor.second.vendor_id]) {
             return true;
         }
@@ -58,7 +47,7 @@ bool BestPractices::VendorCheckEnabled(BPVendorFlags vendors) const {
 
 const char* VendorSpecificTag(BPVendorFlags vendors) {
     // Cache built vendor tags in a map
-    static std::unordered_map<BPVendorFlags, std::string> tag_map;
+    static layer_data::unordered_map<BPVendorFlags, std::string> tag_map;
 
     auto res = tag_map.find(vendors);
     if (res == tag_map.end()) {
@@ -67,7 +56,7 @@ const char* VendorSpecificTag(BPVendorFlags vendors) {
 
         vendor_tag << "[";
         bool first_vendor = true;
-        for (const auto& vendor : vendor_info) {
+        for (const auto& vendor : kVendorInfo) {
             if (vendors & vendor.first) {
                 if (!first_vendor) {
                     vendor_tag << ", ";
@@ -129,6 +118,38 @@ bool BestPractices::ValidateDeprecatedExtensions(const char* api_name, const cha
     return skip;
 }
 
+bool BestPractices::ValidateSpecialUseExtensions(const char* api_name, const char* extension_name, const char* vuid) const {
+    bool skip = false;
+    auto dep_info_it = special_use_extensions.find(extension_name);
+
+    if (dep_info_it != special_use_extensions.end()) {
+        auto special_uses = dep_info_it->second;
+        std::string message("is intended to support the following uses: ");
+        if (special_uses.find("cadsupport") != std::string::npos) {
+            message.append("specialized functionality used by CAD/CAM applications, ");
+        }
+        if (special_uses.find("d3demulation") != std::string::npos) {
+            message.append("D3D emulation layers, and applications ported from D3D, by adding functionality specific to D3D, ");
+        }
+        if (special_uses.find("devtools") != std::string::npos) {
+            message.append(" developer tools such as capture-replay libraries, ");
+        }
+        if (special_uses.find("debugging") != std::string::npos) {
+            message.append("use by applications when debugging, ");
+        }
+        if (special_uses.find("glemulation") != std::string::npos) {
+            message.append(
+                "OpenGL and/or OpenGL ES emulation layers, and applications ported from those APIs, by adding functionality "
+                "specific to those APIs, ");
+        }
+        message.append("and it is strongly recommended that they be otherwise avoided");
+
+        skip |= LogWarning(instance, vuid, "%s(): Attempting to enable extension %s, but this extension %s.", api_name,
+                           extension_name, message.c_str());
+    }
+    return skip;
+}
+
 bool BestPractices::PreCallValidateCreateInstance(const VkInstanceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator,
                                                   VkInstance* pInstance) const {
     bool skip = false;
@@ -143,6 +164,8 @@ bool BestPractices::PreCallValidateCreateInstance(const VkInstanceCreateInfo* pC
             (pCreateInfo->pApplicationInfo ? pCreateInfo->pApplicationInfo->apiVersion : VK_API_VERSION_1_0);
         skip |= ValidateDeprecatedExtensions("CreateInstance", pCreateInfo->ppEnabledExtensionNames[i], specified_version,
                                              kVUID_BestPractices_CreateInstance_DeprecatedExtension);
+        skip |= ValidateSpecialUseExtensions("CreateInstance", pCreateInfo->ppEnabledExtensionNames[i],
+                                             kVUID_BestPractices_CreateInstance_SpecialUseExtension);
     }
 
     return skip;
@@ -152,10 +175,11 @@ void BestPractices::PreCallRecordCreateInstance(const VkInstanceCreateInfo* pCre
                                                 VkInstance* pInstance) {
     ValidationStateTracker::PreCallRecordCreateInstance(pCreateInfo, pAllocator, pInstance);
 
-    if (pCreateInfo != nullptr && pCreateInfo->pApplicationInfo != nullptr)
+    if (pCreateInfo != nullptr && pCreateInfo->pApplicationInfo != nullptr) {
         instance_api_version = pCreateInfo->pApplicationInfo->apiVersion;
-    else
+    } else {
         instance_api_version = 0;
+    }
 }
 
 bool BestPractices::PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo* pCreateInfo,
@@ -169,8 +193,8 @@ bool BestPractices::PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice,
 
     // check api versions and warn if instance api Version is higher than version on device.
     if (instance_api_version > device_api_version) {
-        std::string inst_api_name = GetAPIVersionName(instance_api_version);
-        std::string dev_api_name = GetAPIVersionName(device_api_version);
+        std::string inst_api_name = StringAPIVersion(instance_api_version);
+        std::string dev_api_name = StringAPIVersion(device_api_version);
 
         skip |= LogWarning(device, kVUID_BestPractices_CreateDevice_API_Mismatch,
                            "vkCreateDevice(): API Version of current instance, %s is higher than API Version on device, %s",
@@ -185,10 +209,12 @@ bool BestPractices::PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice,
         }
         skip |= ValidateDeprecatedExtensions("CreateDevice", pCreateInfo->ppEnabledExtensionNames[i], instance_api_version,
                                              kVUID_BestPractices_CreateDevice_DeprecatedExtension);
+        skip |= ValidateSpecialUseExtensions("CreateInstance", pCreateInfo->ppEnabledExtensionNames[i],
+                                             kVUID_BestPractices_CreateDevice_SpecialUseExtension);
     }
 
-    auto pd_state = GetPhysicalDeviceState(physicalDevice);
-    if ((pd_state->vkGetPhysicalDeviceFeaturesState == UNCALLED) && (pCreateInfo->pEnabledFeatures != NULL)) {
+    const auto bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if ((bp_pd_state->vkGetPhysicalDeviceFeaturesState == UNCALLED) && (pCreateInfo->pEnabledFeatures != NULL)) {
         skip |= LogWarning(device, kVUID_BestPractices_CreateDevice_PDFeaturesNotCalled,
                            "vkCreateDevice() called before getting physical device features from vkGetPhysicalDeviceFeatures().");
     }
@@ -212,14 +238,14 @@ bool BestPractices::PreCallValidateCreateBuffer(VkDevice device, const VkBufferC
     bool skip = false;
 
     if ((pCreateInfo->queueFamilyIndexCount > 1) && (pCreateInfo->sharingMode == VK_SHARING_MODE_EXCLUSIVE)) {
-        std::stringstream bufferHex;
-        bufferHex << "0x" << std::hex << HandleToUint64(pBuffer);
+        std::stringstream buffer_hex;
+        buffer_hex << "0x" << std::hex << HandleToUint64(pBuffer);
 
         skip |= LogWarning(
             device, kVUID_BestPractices_SharingModeExclusive,
             "Warning: Buffer (%s) specifies a sharing mode of VK_SHARING_MODE_EXCLUSIVE while specifying multiple queues "
             "(queueFamilyIndexCount of %" PRIu32 ").",
-            bufferHex.str().c_str(), pCreateInfo->queueFamilyIndexCount);
+            buffer_hex.str().c_str(), pCreateInfo->queueFamilyIndexCount);
     }
 
     return skip;
@@ -230,14 +256,14 @@ bool BestPractices::PreCallValidateCreateImage(VkDevice device, const VkImageCre
     bool skip = false;
 
     if ((pCreateInfo->queueFamilyIndexCount > 1) && (pCreateInfo->sharingMode == VK_SHARING_MODE_EXCLUSIVE)) {
-        std::stringstream imageHex;
-        imageHex << "0x" << std::hex << HandleToUint64(pImage);
+        std::stringstream image_hex;
+        image_hex << "0x" << std::hex << HandleToUint64(pImage);
 
         skip |=
             LogWarning(device, kVUID_BestPractices_SharingModeExclusive,
                        "Warning: Image (%s) specifies a sharing mode of VK_SHARING_MODE_EXCLUSIVE while specifying multiple queues "
                        "(queueFamilyIndexCount of %" PRIu32 ").",
-                       imageHex.str().c_str(), pCreateInfo->queueFamilyIndexCount);
+                       image_hex.str().c_str(), pCreateInfo->queueFamilyIndexCount);
     }
 
     if (VendorCheckEnabled(kBPVendorArm)) {
@@ -267,24 +293,26 @@ bool BestPractices::PreCallValidateCreateSwapchainKHR(VkDevice device, const VkS
                                                       const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain) const {
     bool skip = false;
 
-    auto physical_device_state = GetPhysicalDeviceState();
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP();
+    if (bp_pd_state) {
+        if (bp_pd_state->vkGetPhysicalDeviceSurfaceCapabilitiesKHRState == UNCALLED) {
+            skip |= LogWarning(device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
+                               "vkCreateSwapchainKHR() called before getting surface capabilities from "
+                               "vkGetPhysicalDeviceSurfaceCapabilitiesKHR().");
+        }
 
-    if (physical_device_state->vkGetPhysicalDeviceSurfaceCapabilitiesKHRState == UNCALLED) {
-        skip |= LogWarning(
-            device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
-            "vkCreateSwapchainKHR() called before getting surface capabilities from vkGetPhysicalDeviceSurfaceCapabilitiesKHR().");
-    }
+        if ((pCreateInfo->presentMode != VK_PRESENT_MODE_FIFO_KHR) &&
+            (bp_pd_state->vkGetPhysicalDeviceSurfacePresentModesKHRState != QUERY_DETAILS)) {
+            skip |= LogWarning(device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
+                               "vkCreateSwapchainKHR() called before getting surface present mode(s) from "
+                               "vkGetPhysicalDeviceSurfacePresentModesKHR().");
+        }
 
-    if (physical_device_state->vkGetPhysicalDeviceSurfacePresentModesKHRState != QUERY_DETAILS) {
-        skip |= LogWarning(device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
-                           "vkCreateSwapchainKHR() called before getting surface present mode(s) from "
-                           "vkGetPhysicalDeviceSurfacePresentModesKHR().");
-    }
-
-    if (physical_device_state->vkGetPhysicalDeviceSurfaceFormatsKHRState != QUERY_DETAILS) {
-        skip |= LogWarning(
-            device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
-            "vkCreateSwapchainKHR() called before getting surface format(s) from vkGetPhysicalDeviceSurfaceFormatsKHR().");
+        if (bp_pd_state->vkGetPhysicalDeviceSurfaceFormatsKHRState != QUERY_DETAILS) {
+            skip |= LogWarning(
+                device, kVUID_BestPractices_Swapchain_GetSurfaceNotCalled,
+                "vkCreateSwapchainKHR() called before getting surface format(s) from vkGetPhysicalDeviceSurfaceFormatsKHR().");
+        }
     }
 
     if ((pCreateInfo->queueFamilyIndexCount > 1) && (pCreateInfo->imageSharingMode == VK_SHARING_MODE_EXCLUSIVE)) {
@@ -450,7 +478,7 @@ bool BestPractices::PreCallValidateCreateFramebuffer(VkDevice device, const VkFr
     bool skip = false;
 
     auto rp_state = GetRenderPassState(pCreateInfo->renderPass);
-    if (rp_state && !(pCreateInfo->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT_KHR)) {
+    if (rp_state && !(pCreateInfo->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT)) {
         skip = ValidateAttachments(rp_state->createInfo.ptr(), pCreateInfo->attachmentCount, pCreateInfo->pAttachments);
     }
 
@@ -488,10 +516,11 @@ void BestPractices::ManualPostCallRecordAllocateDescriptorSets(VkDevice device, 
             // we record successful allocations by subtracting the allocation count from the last recorded free count
             const auto alloc_count = pAllocateInfo->descriptorSetCount;
             // clamp the unsigned subtraction to the range [0, last_free_count]
-            if (iter->second > alloc_count)
+            if (iter->second > alloc_count) {
                 iter->second -= alloc_count;
-            else
+            } else {
                 iter->second = 0;
+            }
         }
     }
 }
@@ -503,7 +532,7 @@ void BestPractices::PostCallRecordFreeDescriptorSets(VkDevice device, VkDescript
         // we want to track frees because we're interested in suggesting re-use
         auto iter = descriptor_pool_freed_count.find(descriptorPool);
         if (iter == descriptor_pool_freed_count.end()) {
-            descriptor_pool_freed_count.insert(std::make_pair(descriptorPool, descriptorSetCount));
+            descriptor_pool_freed_count.emplace(descriptorPool, descriptorSetCount);
         } else {
             iter->second += descriptorSetCount;
         }
@@ -539,7 +568,7 @@ void BestPractices::ManualPostCallRecordAllocateMemory(VkDevice device, const Vk
     if (result != VK_SUCCESS) {
         static std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                                                     VK_ERROR_TOO_MANY_OBJECTS, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                                                    VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS_KHR};
+                                                    VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS};
         static std::vector<VkResult> success_codes = {};
         ValidateReturnCodes("vkReleaseFullScreenExclusiveModeEXT", result, error_codes, success_codes);
         return;
@@ -551,7 +580,15 @@ void BestPractices::ValidateReturnCodes(const char* api_name, VkResult result, c
                                         const std::vector<VkResult>& success_codes) const {
     auto error = std::find(error_codes.begin(), error_codes.end(), result);
     if (error != error_codes.end()) {
-        LogWarning(instance, kVUID_BestPractices_Error_Result, "%s(): Returned error %s.", api_name, string_VkResult(result));
+        static const std::vector<VkResult> common_failure_codes = {VK_ERROR_OUT_OF_DATE_KHR,
+                                                                   VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT};
+
+        auto common_failure = std::find(common_failure_codes.begin(), common_failure_codes.end(), result);
+        if (common_failure != common_failure_codes.end()) {
+            LogInfo(instance, kVUID_BestPractices_Failure_Result, "%s(): Returned error %s.", api_name, string_VkResult(result));
+        } else {
+            LogWarning(instance, kVUID_BestPractices_Error_Result, "%s(): Returned error %s.", api_name, string_VkResult(result));
+        }
         return;
     }
     auto success = std::find(success_codes.begin(), success_codes.end(), result);
@@ -724,7 +761,7 @@ bool BestPractices::PreCallValidateBindImageMemory2(VkDevice device, uint32_t bi
 
     for (uint32_t i = 0; i < bindInfoCount; i++) {
         sprintf(api_name, "vkBindImageMemory2() pBindInfos[%u]", i);
-        if (!lvl_find_in_chain<VkBindImageMemorySwapchainInfoKHR>(pBindInfos[i].pNext)) {
+        if (!LvlFindInChain<VkBindImageMemorySwapchainInfoKHR>(pBindInfos[i].pNext)) {
             skip |= ValidateBindImageMemory(pBindInfos[i].image, pBindInfos[i].memory, api_name);
         }
     }
@@ -768,19 +805,19 @@ bool BestPractices::ValidateMultisampledBlendingArm(uint32_t createInfoCount,
     bool skip = false;
 
     for (uint32_t i = 0; i < createInfoCount; i++) {
-        auto pCreateInfo = &pCreateInfos[i];
+        auto create_info = &pCreateInfos[i];
 
-        if (!pCreateInfo->pColorBlendState || !pCreateInfo->pMultisampleState ||
-            pCreateInfo->pMultisampleState->rasterizationSamples == VK_SAMPLE_COUNT_1_BIT ||
-            pCreateInfo->pMultisampleState->sampleShadingEnable) {
+        if (!create_info->pColorBlendState || !create_info->pMultisampleState ||
+            create_info->pMultisampleState->rasterizationSamples == VK_SAMPLE_COUNT_1_BIT ||
+            create_info->pMultisampleState->sampleShadingEnable) {
             return skip;
         }
 
-        auto rp_state = GetRenderPassState(pCreateInfo->renderPass);
-        auto& subpass = rp_state->createInfo.pSubpasses[pCreateInfo->subpass];
+        auto rp_state = GetRenderPassState(create_info->renderPass);
+        auto& subpass = rp_state->createInfo.pSubpasses[create_info->subpass];
 
-        for (uint32_t j = 0; j < pCreateInfo->pColorBlendState->attachmentCount; j++) {
-            auto& blend_att = pCreateInfo->pColorBlendState->pAttachments[j];
+        for (uint32_t j = 0; j < create_info->pColorBlendState->attachmentCount; j++) {
+            auto& blend_att = create_info->pColorBlendState->pAttachments[j];
             uint32_t att = subpass.pColorAttachments[j].attachment;
 
             if (att != VK_ATTACHMENT_UNUSED && blend_att.blendEnable && blend_att.colorWriteMask) {
@@ -814,13 +851,13 @@ bool BestPractices::PreCallValidateCreateGraphicsPipelines(VkDevice device, VkPi
     }
 
     for (uint32_t i = 0; i < createInfoCount; i++) {
-        auto& createInfo = pCreateInfos[i];
+        auto& create_info = pCreateInfos[i];
 
         if (!(cgpl_state->pipe_state[i]->active_shaders & VK_SHADER_STAGE_MESH_BIT_NV)) {
-            auto& vertexInput = *createInfo.pVertexInputState;
+            auto& vertex_input = *create_info.pVertexInputState;
             uint32_t count = 0;
-            for (uint32_t j = 0; j < vertexInput.vertexBindingDescriptionCount; j++) {
-                if (vertexInput.pVertexBindingDescriptions[j].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE) {
+            for (uint32_t j = 0; j < vertex_input.vertexBindingDescriptionCount; j++) {
+                if (vertex_input.pVertexBindingDescriptions[j].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE) {
                     count++;
                 }
             }
@@ -865,7 +902,7 @@ void BestPractices::ManualPostCallRecordCreateGraphicsPipelines(VkDevice device,
 
         // add the tracking state if it doesn't exist
         if (gp_cis == graphicsPipelineCIs.end()) {
-            auto result = graphicsPipelineCIs.emplace(std::make_pair(pipeline_handle, GraphicsPipelineCIs{}));
+            auto result = graphicsPipelineCIs.emplace(pipeline_handle, GraphicsPipelineCIs{});
 
             if (!result.second) continue;
 
@@ -897,10 +934,86 @@ bool BestPractices::PreCallValidateCreateComputePipelines(VkDevice device, VkPip
             "pipeline cache, which may help with performance");
     }
 
+    if (VendorCheckEnabled(kBPVendorArm)) {
+        for (size_t i = 0; i < createInfoCount; i++) {
+            skip |= ValidateCreateComputePipelineArm(pCreateInfos[i]);
+        }
+    }
+
     return skip;
 }
 
-bool BestPractices::CheckPipelineStageFlags(std::string api_name, const VkPipelineStageFlags flags) const {
+bool BestPractices::ValidateCreateComputePipelineArm(const VkComputePipelineCreateInfo& createInfo) const {
+    bool skip = false;
+    auto* module = GetShaderModuleState(createInfo.stage.module);
+    // Generate warnings about work group sizes based on active resources.
+    auto entrypoint = FindEntrypoint(module, createInfo.stage.pName, createInfo.stage.stage);
+    if (entrypoint == module->end()) return false;
+
+    uint32_t x = 1, y = 1, z = 1;
+    FindLocalSize(module, entrypoint, x, y, z);
+
+    uint32_t thread_count = x * y * z;
+
+    // Generate a priori warnings about work group sizes.
+    if (thread_count > kMaxEfficientWorkGroupThreadCountArm) {
+        skip |= LogPerformanceWarning(
+            device, kVUID_BestPractices_CreateComputePipelines_ComputeWorkGroupSize,
+            "%s vkCreateComputePipelines(): compute shader with work group dimensions (%u, %u, "
+            "%u) (%u threads total), has more threads than advised in a single work group. It is advised to use work "
+            "groups with less than %u threads, especially when using barrier() or shared memory.",
+            VendorSpecificTag(kBPVendorArm), x, y, z, thread_count, kMaxEfficientWorkGroupThreadCountArm);
+    }
+
+    if (thread_count == 1 || ((x > 1) && (x & (kThreadGroupDispatchCountAlignmentArm - 1))) ||
+        ((y > 1) && (y & (kThreadGroupDispatchCountAlignmentArm - 1))) ||
+        ((z > 1) && (z & (kThreadGroupDispatchCountAlignmentArm - 1)))) {
+        skip |= LogPerformanceWarning(device, kVUID_BestPractices_CreateComputePipelines_ComputeThreadGroupAlignment,
+                                      "%s vkCreateComputePipelines(): compute shader with work group dimensions (%u, "
+                                      "%u, %u) is not aligned to %u "
+                                      "threads. On Arm Mali architectures, not aligning work group sizes to %u may "
+                                      "leave threads idle on the shader "
+                                      "core.",
+                                      VendorSpecificTag(kBPVendorArm), x, y, z, kThreadGroupDispatchCountAlignmentArm,
+                                      kThreadGroupDispatchCountAlignmentArm);
+    }
+
+    bool has_writeable_descriptors = false;
+    bool has_atomic_descriptors = false;
+    auto accessible_ids = MarkAccessibleIds(module, entrypoint);
+    auto descriptor_uses =
+        CollectInterfaceByDescriptorSlot(module, accessible_ids, &has_writeable_descriptors, &has_atomic_descriptors);
+
+    unsigned dimensions = 0;
+    if (x > 1) dimensions++;
+    if (y > 1) dimensions++;
+    if (z > 1) dimensions++;
+    // Here the dimension will really depend on the dispatch grid, but assume it's 1D.
+    dimensions = std::max(dimensions, 1u);
+
+    // If we're accessing images, we almost certainly want to have a 2D workgroup for cache reasons.
+    // There are some false positives here. We could simply have a shader that does this within a 1D grid,
+    // or we may have a linearly tiled image, but these cases are quite unlikely in practice.
+    bool accesses_2d = false;
+    for (const auto& usage : descriptor_uses) {
+        auto dim = GetShaderResourceDimensionality(module, usage.second);
+        if (dim < 0) continue;
+        auto spvdim = spv::Dim(dim);
+        if (spvdim != spv::Dim1D && spvdim != spv::DimBuffer) accesses_2d = true;
+    }
+
+    if (accesses_2d && dimensions < 2) {
+        LogPerformanceWarning(device, kVUID_BestPractices_CreateComputePipelines_ComputeSpatialLocality,
+                              "%s vkCreateComputePipelines(): compute shader has work group dimensions (%u, %u, %u), which "
+                              "suggests a 1D dispatch, but the shader is accessing 2D or 3D images. The shader may be "
+                              "exhibiting poor spatial locality with respect to one or more shader resources.",
+                              VendorSpecificTag(kBPVendorArm), x, y, z);
+    }
+
+    return skip;
+}
+
+bool BestPractices::CheckPipelineStageFlags(const std::string& api_name, VkPipelineStageFlags flags) const {
     bool skip = false;
 
     if (flags & VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT) {
@@ -910,6 +1023,30 @@ bool BestPractices::CheckPipelineStageFlags(std::string api_name, const VkPipeli
         skip |= LogWarning(device, kVUID_BestPractices_PipelineStageFlags,
                            "You are using VK_PIPELINE_STAGE_ALL_COMMANDS_BIT when %s is called\n", api_name.c_str());
     }
+
+    return skip;
+}
+
+bool BestPractices::CheckPipelineStageFlags(const std::string& api_name, VkPipelineStageFlags2KHR flags) const {
+    bool skip = false;
+
+    if (flags & VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT_KHR) {
+        skip |= LogWarning(device, kVUID_BestPractices_PipelineStageFlags,
+                           "You are using VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT_KHR when %s is called\n", api_name.c_str());
+    } else if (flags & VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR) {
+        skip |= LogWarning(device, kVUID_BestPractices_PipelineStageFlags,
+                           "You are using VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR when %s is called\n", api_name.c_str());
+    }
+
+    return skip;
+}
+
+bool BestPractices::CheckDependencyInfo(const std::string& api_name, const VkDependencyInfoKHR& dep_info) const {
+    bool skip = false;
+    auto stage_masks = sync_utils::GetGlobalStageMasks(dep_info);
+
+    skip |= CheckPipelineStageFlags(api_name, stage_masks.src);
+    skip |= CheckPipelineStageFlags(api_name, stage_masks.dst);
 
     return skip;
 }
@@ -936,6 +1073,19 @@ bool BestPractices::PreCallValidateQueueSubmit(VkQueue queue, uint32_t submitCou
     for (uint32_t submit = 0; submit < submitCount; submit++) {
         for (uint32_t semaphore = 0; semaphore < pSubmits[submit].waitSemaphoreCount; semaphore++) {
             skip |= CheckPipelineStageFlags("vkQueueSubmit", pSubmits[submit].pWaitDstStageMask[semaphore]);
+        }
+    }
+
+    return skip;
+}
+
+bool BestPractices::PreCallValidateQueueSubmit2KHR(VkQueue queue, uint32_t submitCount, const VkSubmitInfo2KHR* pSubmits,
+                                                   VkFence fence) const {
+    bool skip = false;
+
+    for (uint32_t submit = 0; submit < submitCount; submit++) {
+        for (uint32_t semaphore = 0; semaphore < pSubmits[submit].waitSemaphoreInfoCount; semaphore++) {
+            skip |= CheckPipelineStageFlags("vkQueueSubmit2KHR", pSubmits[submit].pWaitSemaphoreInfos[semaphore].stageMask);
         }
     }
 
@@ -984,11 +1134,25 @@ bool BestPractices::PreCallValidateCmdSetEvent(VkCommandBuffer commandBuffer, Vk
     return skip;
 }
 
+bool BestPractices::PreCallValidateCmdSetEvent2KHR(VkCommandBuffer commandBuffer, VkEvent event,
+                                                   const VkDependencyInfoKHR* pDependencyInfo) const {
+    return CheckDependencyInfo("vkCmdSetEvent2KHR", *pDependencyInfo);
+}
+
 bool BestPractices::PreCallValidateCmdResetEvent(VkCommandBuffer commandBuffer, VkEvent event,
                                                  VkPipelineStageFlags stageMask) const {
     bool skip = false;
 
     skip |= CheckPipelineStageFlags("vkCmdResetEvent", stageMask);
+
+    return skip;
+}
+
+bool BestPractices::PreCallValidateCmdResetEvent2KHR(VkCommandBuffer commandBuffer, VkEvent event,
+                                                     VkPipelineStageFlags2KHR stageMask) const {
+    bool skip = false;
+
+    skip |= CheckPipelineStageFlags("vkCmdResetEvent2KHR", stageMask);
 
     return skip;
 }
@@ -1008,6 +1172,16 @@ bool BestPractices::PreCallValidateCmdWaitEvents(VkCommandBuffer commandBuffer, 
     return skip;
 }
 
+bool BestPractices::PreCallValidateCmdWaitEvents2KHR(VkCommandBuffer commandBuffer, uint32_t eventCount, const VkEvent* pEvents,
+                                                     const VkDependencyInfoKHR* pDependencyInfos) const {
+    bool skip = false;
+    for (uint32_t i = 0; i < eventCount; i++) {
+        skip = CheckDependencyInfo("vkCmdWaitEvents2KHR", pDependencyInfos[i]);
+    }
+
+    return skip;
+}
+
 bool BestPractices::PreCallValidateCmdPipelineBarrier(VkCommandBuffer commandBuffer, VkPipelineStageFlags srcStageMask,
                                                       VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags,
                                                       uint32_t memoryBarrierCount, const VkMemoryBarrier* pMemoryBarriers,
@@ -1023,11 +1197,25 @@ bool BestPractices::PreCallValidateCmdPipelineBarrier(VkCommandBuffer commandBuf
     return skip;
 }
 
+bool BestPractices::PreCallValidateCmdPipelineBarrier2KHR(VkCommandBuffer commandBuffer,
+                                                          const VkDependencyInfoKHR* pDependencyInfo) const {
+    return CheckDependencyInfo("vkCmdPipelineBarrier2KHR", *pDependencyInfo);
+}
+
 bool BestPractices::PreCallValidateCmdWriteTimestamp(VkCommandBuffer commandBuffer, VkPipelineStageFlagBits pipelineStage,
                                                      VkQueryPool queryPool, uint32_t query) const {
     bool skip = false;
 
-    skip |= CheckPipelineStageFlags("vkCmdWriteTimestamp", pipelineStage);
+    skip |= CheckPipelineStageFlags("vkCmdWriteTimestamp", static_cast<VkPipelineStageFlags>(pipelineStage));
+
+    return skip;
+}
+
+bool BestPractices::PreCallValidateCmdWriteTimestamp2KHR(VkCommandBuffer commandBuffer, VkPipelineStageFlags2KHR pipelineStage,
+                                                         VkQueryPool queryPool, uint32_t query) const {
+    bool skip = false;
+
+    skip |= CheckPipelineStageFlags("vkCmdWriteTimestamp2KHR", pipelineStage);
 
     return skip;
 }
@@ -1042,7 +1230,7 @@ void BestPractices::PostCallRecordCmdBindPipeline(VkCommandBuffer commandBuffer,
         if (gp_cis != graphicsPipelineCIs.end()) {
             auto prepass_state = cbDepthPrePassStates.find(commandBuffer);
             if (prepass_state == cbDepthPrePassStates.end()) {
-                auto result = cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+                auto result = cbDepthPrePassStates.emplace(commandBuffer, DepthPrePassState{});
 
                 if (!result.second) return;
 
@@ -1078,28 +1266,30 @@ void BestPractices::PostCallRecordCmdBindPipeline(VkCommandBuffer commandBuffer,
             }
         } else {
             // reset depth pre-pass tracking
-            cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+            cbDepthPrePassStates.emplace(commandBuffer, DepthPrePassState{});
         }
     }
 }
 
 static inline bool RenderPassUsesAttachmentOnTile(const safe_VkRenderPassCreateInfo2& createInfo, uint32_t attachment) {
     for (uint32_t subpass = 0; subpass < createInfo.subpassCount; subpass++) {
-        auto& subpassInfo = createInfo.pSubpasses[subpass];
+        auto& subpass_info = createInfo.pSubpasses[subpass];
 
         // If an attachment is ever used as a color attachment,
         // resolve attachment or depth stencil attachment,
         // it needs to exist on tile at some point.
 
-        for (uint32_t i = 0; i < subpassInfo.colorAttachmentCount; i++)
-            if (subpassInfo.pColorAttachments[i].attachment == attachment) return true;
-
-        if (subpassInfo.pResolveAttachments) {
-            for (uint32_t i = 0; i < subpassInfo.colorAttachmentCount; i++)
-                if (subpassInfo.pResolveAttachments[i].attachment == attachment) return true;
+        for (uint32_t i = 0; i < subpass_info.colorAttachmentCount; i++) {
+            if (subpass_info.pColorAttachments[i].attachment == attachment) return true;
         }
 
-        if (subpassInfo.pDepthStencilAttachment && subpassInfo.pDepthStencilAttachment->attachment == attachment) return true;
+        if (subpass_info.pResolveAttachments) {
+            for (uint32_t i = 0; i < subpass_info.colorAttachmentCount; i++) {
+                if (subpass_info.pResolveAttachments[i].attachment == attachment) return true;
+            }
+        }
+
+        if (subpass_info.pDepthStencilAttachment && subpass_info.pDepthStencilAttachment->attachment == attachment) return true;
     }
 
     return false;
@@ -1115,9 +1305,8 @@ bool BestPractices::ValidateCmdBeginRenderPass(VkCommandBuffer commandBuffer, Re
 
     auto rp_state = GetRenderPassState(pRenderPassBegin->renderPass);
     if (rp_state) {
-        if (rp_state->createInfo.flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT_KHR) {
-            const VkRenderPassAttachmentBeginInfo* rpabi =
-                lvl_find_in_chain<VkRenderPassAttachmentBeginInfo>(pRenderPassBegin->pNext);
+        if (rp_state->createInfo.flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT) {
+            const VkRenderPassAttachmentBeginInfo* rpabi = LvlFindInChain<VkRenderPassAttachmentBeginInfo>(pRenderPassBegin->pNext);
             if (rpabi) {
                 skip = ValidateAttachments(rp_state->createInfo.ptr(), rpabi->attachmentCount, rpabi->pAttachments);
             }
@@ -1126,24 +1315,24 @@ bool BestPractices::ValidateCmdBeginRenderPass(VkCommandBuffer commandBuffer, Re
         for (uint32_t att = 0; att < rp_state->createInfo.attachmentCount; att++) {
             auto& attachment = rp_state->createInfo.pAttachments[att];
 
-            bool attachmentHasReadback = false;
+            bool attachment_has_readback = false;
             if (!FormatHasStencil(attachment.format) && attachment.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
-                attachmentHasReadback = true;
+                attachment_has_readback = true;
             }
 
             if (FormatHasStencil(attachment.format) && attachment.stencilLoadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
-                attachmentHasReadback = true;
+                attachment_has_readback = true;
             }
 
-            bool attachmentNeedsReadback = false;
+            bool attachment_needs_readback = false;
 
             // Check if the attachment is actually used in any subpass on-tile
-            if (attachmentHasReadback && RenderPassUsesAttachmentOnTile(rp_state->createInfo, att)) {
-                attachmentNeedsReadback = true;
+            if (attachment_has_readback && RenderPassUsesAttachmentOnTile(rp_state->createInfo, att)) {
+                attachment_needs_readback = true;
             }
 
             // Using LOAD_OP_LOAD is expensive on tiled GPUs, so flag it as a potential improvement
-            if (attachmentNeedsReadback) {
+            if (attachment_needs_readback) {
                 skip |= VendorCheckEnabled(kBPVendorArm) &&
                         LogPerformanceWarning(
                             device, kVUID_BestPractices_BeginRenderPass_AttachmentNeedsReadback,
@@ -1170,14 +1359,14 @@ bool BestPractices::PreCallValidateCmdBeginRenderPass(VkCommandBuffer commandBuf
 
 bool BestPractices::PreCallValidateCmdBeginRenderPass2KHR(VkCommandBuffer commandBuffer,
                                                           const VkRenderPassBeginInfo* pRenderPassBegin,
-                                                          const VkSubpassBeginInfoKHR* pSubpassBeginInfo) const {
+                                                          const VkSubpassBeginInfo* pSubpassBeginInfo) const {
     bool skip = StateTracker::PreCallValidateCmdBeginRenderPass2KHR(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
     skip |= ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
     return skip;
 }
 
 bool BestPractices::PreCallValidateCmdBeginRenderPass2(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo* pRenderPassBegin,
-                                                       const VkSubpassBeginInfoKHR* pSubpassBeginInfo) const {
+                                                       const VkSubpassBeginInfo* pSubpassBeginInfo) const {
     bool skip = StateTracker::PreCallValidateCmdBeginRenderPass2(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
     skip |= ValidateCmdBeginRenderPass(commandBuffer, RENDER_PASS_VERSION_2, pRenderPassBegin);
     return skip;
@@ -1189,7 +1378,7 @@ void BestPractices::RecordCmdBeginRenderPass(VkCommandBuffer commandBuffer, Rend
 
     // add the tracking state if it doesn't exist
     if (prepass_state == cbDepthPrePassStates.end()) {
-        auto result = cbDepthPrePassStates.emplace(std::make_pair(commandBuffer, DepthPrePassState{}));
+        auto result = cbDepthPrePassStates.emplace(commandBuffer, DepthPrePassState{});
 
         if (!result.second) return;
 
@@ -1235,12 +1424,10 @@ bool BestPractices::ValidateCmdDrawType(VkCommandBuffer cmd_buffer, const char* 
     bool skip = false;
     const CMD_BUFFER_STATE* cb_state = GetCBState(cmd_buffer);
     if (cb_state) {
-        const auto last_bound_it = cb_state->lastBound.find(VK_PIPELINE_BIND_POINT_GRAPHICS);
-        const PIPELINE_STATE* pipeline_state = nullptr;
-        if (last_bound_it != cb_state->lastBound.cend()) {
-            pipeline_state = last_bound_it->second.pipeline_state;
-        }
+        const auto lv_bind_point = ConvertToLvlBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS);
+        const auto* pipeline_state = cb_state->lastBound[lv_bind_point].pipeline_state;
         const auto& current_vtx_bfr_binding_info = cb_state->current_vertex_buffer_binding_info.vertex_buffer_bindings;
+
         // Verify vertex binding
         if (pipeline_state->vertex_binding_descriptions_.size() <= 0) {
             if ((!current_vtx_bfr_binding_info.empty()) && (!cb_state->vertex_buffer_used)) {
@@ -1326,8 +1513,8 @@ bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32
     const auto* cmd_state = GetCBState(commandBuffer);
     if (cmd_state == nullptr) return skip;
 
-    const auto* ib_state = GetBufferState(cmd_state->index_buffer_binding.buffer);
-    if (ib_state == nullptr) return skip;
+    const auto* ib_state = cmd_state->index_buffer_binding.buffer_state.get();
+    if (ib_state == nullptr || cmd_state->index_buffer_binding.buffer_state->destroyed) return skip;
 
     const VkIndexType ib_type = cmd_state->index_buffer_binding.index_type;
     const auto& ib_mem_state = *ib_state->binding.mem_state;
@@ -1335,16 +1522,16 @@ bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32
     const void* ib_mem = ib_mem_state.p_driver_data;
     bool primitive_restart_enable = false;
 
-    const auto& pipeline_binding_iter = cmd_state->lastBound.find(VK_PIPELINE_BIND_POINT_GRAPHICS);
+    const auto lv_bind_point = ConvertToLvlBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS);
+    const auto& pipeline_binding_iter = cmd_state->lastBound[lv_bind_point];
+    const auto* pipeline_state = pipeline_binding_iter.pipeline_state;
 
-    if (pipeline_binding_iter != cmd_state->lastBound.end()) {
-        const auto* pipeline_state = pipeline_binding_iter->second.pipeline_state;
-        if (pipeline_state != nullptr && pipeline_state->graphicsPipelineCI.pInputAssemblyState != nullptr)
-            primitive_restart_enable = pipeline_state->graphicsPipelineCI.pInputAssemblyState->primitiveRestartEnable == VK_TRUE;
+    if (pipeline_state != nullptr && pipeline_state->graphicsPipelineCI.pInputAssemblyState != nullptr) {
+        primitive_restart_enable = pipeline_state->graphicsPipelineCI.pInputAssemblyState->primitiveRestartEnable == VK_TRUE;
     }
 
     // no point checking index buffer if the memory is nonexistant/unmapped, or if there is no graphics pipeline bound to this CB
-    if (ib_mem && pipeline_binding_iter != cmd_state->lastBound.end()) {
+    if (ib_mem && pipeline_binding_iter.IsUsing()) {
         uint32_t scan_stride;
         if (ib_type == VK_INDEX_TYPE_UINT8_EXT) {
             scan_stride = sizeof(uint8_t);
@@ -1404,24 +1591,32 @@ bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32
         }
 
         // if the max and min values were not set, then we either have no indices, or all primitive restarts, exit...
-        if (max_index < min_index) return skip;
+        // if the max and min are the same, then it implies all the indices are the same, then we don't need to do anything
+        if (max_index < min_index || max_index == min_index) return skip;
 
         if (max_index - min_index >= indexCount) {
-            skip |= LogPerformanceWarning(
-                device, kVUID_BestPractices_CmdDrawIndexed_SparseIndexBuffer,
-                "%s The indices which were specified for the draw call only utilise approximately %.02f%% of "
-                "index buffer value range. Arm Mali architectures before G71 do not have IDVS (Index-Driven "
-                "Vertex Shading), meaning all vertices corresponding to indices between the minimum and "
-                "maximum would be loaded, and possibly shaded, whether or not they are used.",
-                VendorSpecificTag(kBPVendorArm), (static_cast<float>(indexCount) / (max_index - min_index)) * 100.0f);
+            skip |=
+                LogPerformanceWarning(device, kVUID_BestPractices_CmdDrawIndexed_SparseIndexBuffer,
+                                      "%s The indices which were specified for the draw call only utilise approximately %.02f%% of "
+                                      "index buffer value range. Arm Mali architectures before G71 do not have IDVS (Index-Driven "
+                                      "Vertex Shading), meaning all vertices corresponding to indices between the minimum and "
+                                      "maximum would be loaded, and possibly shaded, whether or not they are used.",
+                                      VendorSpecificTag(kBPVendorArm),
+                                      (static_cast<float>(indexCount) / static_cast<float>(max_index - min_index)) * 100.0f);
             return skip;
         }
 
         // use a dynamic vector of bitsets as a memory-compact representation of which indices are included in the draw call
         // each bit of the n-th bucket contains the inclusion information for indices (n*n_buckets) to ((n+1)*n_buckets)
-        const size_t n_buckets = 64;
-        std::vector<std::bitset<n_buckets>> vertex_reference_buckets;
-        vertex_reference_buckets.resize((max_index - min_index + 1) / n_buckets);
+        const size_t refs_per_bucket = 64;
+        std::vector<std::bitset<refs_per_bucket>> vertex_reference_buckets;
+
+        const uint32_t n_indices = max_index - min_index + 1;
+        const uint32_t n_buckets = (n_indices / static_cast<uint32_t>(refs_per_bucket)) +
+                                   ((n_indices % static_cast<uint32_t>(refs_per_bucket)) != 0 ? 1 : 0);
+
+        // there needs to be at least one bitset to store a set of indices smaller than n_buckets
+        vertex_reference_buckets.resize(std::max(1u, n_buckets));
 
         // To avoid using too much memory, we run over the indices again.
         // Knowing the size from the last scan allows us to record index usage with bitsets
@@ -1436,8 +1631,8 @@ bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32
             }
             // keep track of the set of all indices used to reference vertices in the draw call
             size_t index_offset = scan_index - min_index;
-            size_t bitset_bucket_index = index_offset / n_buckets;
-            uint64_t used_indices = 1ull << ((index_offset % n_buckets) & 0xFFFFFFFFu);
+            size_t bitset_bucket_index = index_offset / refs_per_bucket;
+            uint64_t used_indices = 1ull << ((index_offset % refs_per_bucket) & 0xFFFFFFFFu);
             vertex_reference_buckets[bitset_bucket_index] |= used_indices;
         }
 
@@ -1447,9 +1642,9 @@ bool BestPractices::ValidateIndexBufferArm(VkCommandBuffer commandBuffer, uint32
         }
 
         // low index buffer utilization implies that: of the vertices available to the draw call, not all are utilized
-        float utilization = static_cast<float>(vertex_reference_count) / (max_index - min_index + 1);
+        float utilization = static_cast<float>(vertex_reference_count) / static_cast<float>(max_index - min_index + 1);
         // low hit rate (high miss rate) implies the order of indices in the draw call may be possible to improve
-        float cache_hit_rate = static_cast<float>(vertex_reference_count) / vertex_shade_count;
+        float cache_hit_rate = static_cast<float>(vertex_reference_count) / static_cast<float>(vertex_shade_count);
 
         if (utilization < 0.5f) {
             skip |= LogPerformanceWarning(device, kVUID_BestPractices_CmdDrawIndexed_SparseIndexBuffer,
@@ -1487,6 +1682,14 @@ void BestPractices::PostCallRecordCmdDrawIndexed(VkCommandBuffer commandBuffer, 
                                                  uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) {
     StateTracker::PostCallRecordCmdDrawIndexed(commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
     RecordCmdDrawType(commandBuffer, indexCount * instanceCount, "vkCmdDrawIndexed()");
+}
+
+bool BestPractices::PreCallValidateCmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                                                               VkBuffer countBuffer, VkDeviceSize countBufferOffset,
+                                                               uint32_t maxDrawCount, uint32_t stride) const {
+    bool skip = ValidateCmdDrawType(commandBuffer, "vkCmdDrawIndexedIndirectCount()");
+
+    return skip;
 }
 
 bool BestPractices::PreCallValidateCmdDrawIndexedIndirectCountKHR(VkCommandBuffer commandBuffer, VkBuffer buffer,
@@ -1577,13 +1780,15 @@ bool BestPractices::PreCallValidateCmdEndRenderPass(VkCommandBuffer commandBuffe
 bool BestPractices::ValidateGetPhysicalDeviceDisplayPlanePropertiesKHRQuery(VkPhysicalDevice physicalDevice,
                                                                             const char* api_name) const {
     bool skip = false;
-    const auto physical_device_state = GetPhysicalDeviceState(physicalDevice);
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
 
-    if (physical_device_state->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState == UNCALLED) {
-        skip |= LogWarning(physicalDevice, kVUID_BestPractices_DisplayPlane_PropertiesNotCalled,
-                           "Potential problem with calling %s() without first retrieving properties from "
-                           "vkGetPhysicalDeviceDisplayPlanePropertiesKHR or vkGetPhysicalDeviceDisplayPlaneProperties2KHR.",
-                           api_name);
+    if (bp_pd_state) {
+        if (bp_pd_state->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState == UNCALLED) {
+            skip |= LogWarning(physicalDevice, kVUID_BestPractices_DisplayPlane_PropertiesNotCalled,
+                               "Potential problem with calling %s() without first retrieving properties from "
+                               "vkGetPhysicalDeviceDisplayPlanePropertiesKHR or vkGetPhysicalDeviceDisplayPlaneProperties2KHR.",
+                               api_name);
+        }
     }
 
     return skip;
@@ -1622,11 +1827,11 @@ bool BestPractices::PreCallValidateGetSwapchainImagesKHR(VkDevice device, VkSwap
                                                          VkImage* pSwapchainImages) const {
     bool skip = false;
 
-    auto swapchain_state = GetSwapchainState(swapchain);
+    auto swapchain_state_itr = swapchain_bp_state_map.find(swapchain);
 
-    if (swapchain_state && pSwapchainImages) {
+    if ((swapchain_state_itr != swapchain_bp_state_map.cend()) && pSwapchainImages) {
         // Compare the preliminary value of *pSwapchainImageCount with the value this time:
-        if (swapchain_state->vkGetSwapchainImagesKHRState == UNCALLED) {
+        if (swapchain_state_itr->second.vkGetSwapchainImagesKHRState == UNCALLED) {
             skip |=
                 LogWarning(device, kVUID_Core_Swapchain_PriorCount,
                            "vkGetSwapchainImagesKHR() called with non-NULL pSwapchainImageCount; but no prior positive value has "
@@ -1640,26 +1845,27 @@ bool BestPractices::PreCallValidateGetSwapchainImagesKHR(VkDevice device, VkSwap
 // Common function to handle validation for GetPhysicalDeviceQueueFamilyProperties & 2KHR version
 bool BestPractices::ValidateCommonGetPhysicalDeviceQueueFamilyProperties(const PHYSICAL_DEVICE_STATE* pd_state,
                                                                          uint32_t requested_queue_family_property_count,
-                                                                         bool qfp_null, const char* caller_name) const {
+                                                                         const CALL_STATE call_state,
+                                                                         const char* caller_name) const {
     bool skip = false;
-    if (!qfp_null) {
-        // Verify that for each physical device, this command is called first with NULL pQueueFamilyProperties in order to get count
-        if (UNCALLED == pd_state->vkGetPhysicalDeviceQueueFamilyPropertiesState) {
-            skip |= LogWarning(
-                pd_state->phys_device, kVUID_Core_DevLimit_MissingQueryCount,
-                "%s is called with non-NULL pQueueFamilyProperties before obtaining pQueueFamilyPropertyCount. It is recommended "
-                "to first call %s with NULL pQueueFamilyProperties in order to obtain the maximal pQueueFamilyPropertyCount.",
-                caller_name, caller_name);
-            // Then verify that pCount that is passed in on second call matches what was returned
-        } else if (pd_state->queue_family_known_count != requested_queue_family_property_count) {
-            skip |= LogWarning(
-                pd_state->phys_device, kVUID_Core_DevLimit_CountMismatch,
-                "%s is called with non-NULL pQueueFamilyProperties and pQueueFamilyPropertyCount value %" PRIu32
-                ", but the largest previously returned pQueueFamilyPropertyCount for this physicalDevice is %" PRIu32
-                ". It is recommended to instead receive all the properties by calling %s with pQueueFamilyPropertyCount that was "
-                "previously obtained by calling %s with NULL pQueueFamilyProperties.",
-                caller_name, requested_queue_family_property_count, pd_state->queue_family_known_count, caller_name, caller_name);
-        }
+    // Verify that for each physical device, this command is called first with NULL pQueueFamilyProperties in order to get count
+    if (UNCALLED == call_state) {
+        skip |= LogWarning(
+            pd_state->phys_device, kVUID_Core_DevLimit_MissingQueryCount,
+            "%s is called with non-NULL pQueueFamilyProperties before obtaining pQueueFamilyPropertyCount. It is "
+            "recommended "
+            "to first call %s with NULL pQueueFamilyProperties in order to obtain the maximal pQueueFamilyPropertyCount.",
+            caller_name, caller_name);
+        // Then verify that pCount that is passed in on second call matches what was returned
+    } else if (pd_state->queue_family_known_count != requested_queue_family_property_count) {
+        skip |= LogWarning(pd_state->phys_device, kVUID_Core_DevLimit_CountMismatch,
+                           "%s is called with non-NULL pQueueFamilyProperties and pQueueFamilyPropertyCount value %" PRIu32
+                           ", but the largest previously returned pQueueFamilyPropertyCount for this physicalDevice is %" PRIu32
+                           ". It is recommended to instead receive all the properties by calling %s with "
+                           "pQueueFamilyPropertyCount that was "
+                           "previously obtained by calling %s with NULL pQueueFamilyProperties.",
+                           caller_name, requested_queue_family_property_count, pd_state->queue_family_known_count, caller_name,
+                           caller_name);
     }
 
     return skip;
@@ -1670,7 +1876,7 @@ bool BestPractices::PreCallValidateBindAccelerationStructureMemoryNV(
     bool skip = false;
 
     for (uint32_t i = 0; i < bindInfoCount; i++) {
-        const ACCELERATION_STRUCTURE_STATE* as_state = GetAccelerationStructureState(pBindInfos[i].accelerationStructure);
+        const ACCELERATION_STRUCTURE_STATE* as_state = GetAccelerationStructureStateNV(pBindInfos[i].accelerationStructure);
         if (!as_state->memory_requirements_checked) {
             // There's not an explicit requirement in the spec to call vkGetImageMemoryRequirements() prior to calling
             // BindAccelerationStructureMemoryNV but it's implied in that memory being bound must conform with
@@ -1691,29 +1897,40 @@ bool BestPractices::PreCallValidateGetPhysicalDeviceQueueFamilyProperties(VkPhys
                                                                           VkQueueFamilyProperties* pQueueFamilyProperties) const {
     const auto physical_device_state = GetPhysicalDeviceState(physicalDevice);
     assert(physical_device_state);
-    return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
-                                                                (nullptr == pQueueFamilyProperties),
-                                                                "vkGetPhysicalDeviceQueueFamilyProperties()");
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP(physical_device_state->phys_device);
+    if (pQueueFamilyProperties && bp_pd_state) {
+        return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
+                                                                    bp_pd_state->vkGetPhysicalDeviceQueueFamilyPropertiesState,
+                                                                    "vkGetPhysicalDeviceQueueFamilyProperties()");
+    }
+    return false;
 }
 
-bool BestPractices::PreCallValidateGetPhysicalDeviceQueueFamilyProperties2(
-    VkPhysicalDevice physicalDevice, uint32_t* pQueueFamilyPropertyCount,
-    VkQueueFamilyProperties2KHR* pQueueFamilyProperties) const {
+bool BestPractices::PreCallValidateGetPhysicalDeviceQueueFamilyProperties2(VkPhysicalDevice physicalDevice,
+                                                                           uint32_t* pQueueFamilyPropertyCount,
+                                                                           VkQueueFamilyProperties2* pQueueFamilyProperties) const {
     const auto physical_device_state = GetPhysicalDeviceState(physicalDevice);
     assert(physical_device_state);
-    return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
-                                                                (nullptr == pQueueFamilyProperties),
-                                                                "vkGetPhysicalDeviceQueueFamilyProperties2()");
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP(physical_device_state->phys_device);
+    if (pQueueFamilyProperties && bp_pd_state) {
+        return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
+                                                                    bp_pd_state->vkGetPhysicalDeviceQueueFamilyProperties2State,
+                                                                    "vkGetPhysicalDeviceQueueFamilyProperties2()");
+    }
+    return false;
 }
 
 bool BestPractices::PreCallValidateGetPhysicalDeviceQueueFamilyProperties2KHR(
-    VkPhysicalDevice physicalDevice, uint32_t* pQueueFamilyPropertyCount,
-    VkQueueFamilyProperties2KHR* pQueueFamilyProperties) const {
+    VkPhysicalDevice physicalDevice, uint32_t* pQueueFamilyPropertyCount, VkQueueFamilyProperties2* pQueueFamilyProperties) const {
     auto physical_device_state = GetPhysicalDeviceState(physicalDevice);
     assert(physical_device_state);
-    return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
-                                                                (nullptr == pQueueFamilyProperties),
-                                                                "vkGetPhysicalDeviceQueueFamilyProperties2KHR()");
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP(physical_device_state->phys_device);
+    if (pQueueFamilyProperties && bp_pd_state) {
+        return ValidateCommonGetPhysicalDeviceQueueFamilyProperties(physical_device_state, *pQueueFamilyPropertyCount,
+                                                                    bp_pd_state->vkGetPhysicalDeviceQueueFamilyProperties2KHRState,
+                                                                    "vkGetPhysicalDeviceQueueFamilyProperties2KHR()");
+    }
+    return false;
 }
 
 bool BestPractices::PreCallValidateGetPhysicalDeviceSurfaceFormatsKHR(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
@@ -1721,7 +1938,8 @@ bool BestPractices::PreCallValidateGetPhysicalDeviceSurfaceFormatsKHR(VkPhysical
                                                                       VkSurfaceFormatKHR* pSurfaceFormats) const {
     if (!pSurfaceFormats) return false;
     const auto physical_device_state = GetPhysicalDeviceState(physicalDevice);
-    const auto& call_state = physical_device_state->vkGetPhysicalDeviceSurfaceFormatsKHRState;
+    const auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    const auto& call_state = bp_pd_state->vkGetPhysicalDeviceSurfaceFormatsKHRState;
     bool skip = false;
     if (call_state == UNCALLED) {
         // Since we haven't recorded a preliminary value of *pSurfaceFormatCount, that likely means that the application didn't
@@ -1730,7 +1948,7 @@ bool BestPractices::PreCallValidateGetPhysicalDeviceSurfaceFormatsKHR(VkPhysical
                            "vkGetPhysicalDeviceSurfaceFormatsKHR() called with non-NULL pSurfaceFormatCount; but no prior "
                            "positive value has been seen for pSurfaceFormats.");
     } else {
-        auto prev_format_count = (uint32_t)physical_device_state->surface_formats.size();
+        auto prev_format_count = static_cast<uint32_t>(physical_device_state->surface_formats.size());
         if (*pSurfaceFormatCount > prev_format_count) {
             skip |= LogWarning(physicalDevice, kVUID_Core_DevLimit_CountMismatch,
                                "vkGetPhysicalDeviceSurfaceFormatsKHR() called with non-NULL pSurfaceFormatCount, and with "
@@ -1746,19 +1964,20 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
                                                    VkFence fence) const {
     bool skip = false;
 
-    for (uint32_t bindIdx = 0; bindIdx < bindInfoCount; bindIdx++) {
-        const VkBindSparseInfo& bindInfo = pBindInfo[bindIdx];
+    for (uint32_t bind_idx = 0; bind_idx < bindInfoCount; bind_idx++) {
+        const VkBindSparseInfo& bind_info = pBindInfo[bind_idx];
         // Store sparse binding image_state and after binding is complete make sure that any requiring metadata have it bound
-        std::unordered_set<const IMAGE_STATE*> sparse_images;
+        layer_data::unordered_set<const IMAGE_STATE*> sparse_images;
         // Track images getting metadata bound by this call in a set, it'll be recorded into the image_state
         // in RecordQueueBindSparse.
-        std::unordered_set<const IMAGE_STATE*> sparse_images_with_metadata;
+        layer_data::unordered_set<const IMAGE_STATE*> sparse_images_with_metadata;
         // If we're binding sparse image memory make sure reqs were queried and note if metadata is required and bound
-        for (uint32_t i = 0; i < bindInfo.imageBindCount; ++i) {
-            const auto& image_bind = bindInfo.pImageBinds[i];
+        for (uint32_t i = 0; i < bind_info.imageBindCount; ++i) {
+            const auto& image_bind = bind_info.pImageBinds[i];
             auto image_state = GetImageState(image_bind.image);
-            if (!image_state)
+            if (!image_state) {
                 continue;  // Param/Object validation should report image_bind.image handles being invalid, so just skip here.
+            }
             sparse_images.insert(image_state);
             if (image_state->createInfo.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
                 if (!image_state->get_sparse_reqs_called || image_state->sparse_requirements.empty()) {
@@ -1777,11 +1996,12 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
                                    report_data->FormatHandle(image_state->image).c_str());
             }
         }
-        for (uint32_t i = 0; i < bindInfo.imageOpaqueBindCount; ++i) {
-            const auto& image_opaque_bind = bindInfo.pImageOpaqueBinds[i];
-            auto image_state = GetImageState(bindInfo.pImageOpaqueBinds[i].image);
-            if (!image_state)
+        for (uint32_t i = 0; i < bind_info.imageOpaqueBindCount; ++i) {
+            const auto& image_opaque_bind = bind_info.pImageOpaqueBinds[i];
+            auto image_state = GetImageState(bind_info.pImageOpaqueBinds[i].image);
+            if (!image_state) {
                 continue;  // Param/Object validation should report image_bind.image handles being invalid, so just skip here.
+            }
             sparse_images.insert(image_state);
             if (image_state->createInfo.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
                 if (!image_state->get_sparse_reqs_called || image_state->sparse_requirements.empty()) {
@@ -1826,13 +2046,14 @@ void BestPractices::ManualPostCallRecordQueueBindSparse(VkQueue queue, uint32_t 
         return;
     }
 
-    for (uint32_t bindIdx = 0; bindIdx < bindInfoCount; bindIdx++) {
-        const VkBindSparseInfo& bindInfo = pBindInfo[bindIdx];
-        for (uint32_t i = 0; i < bindInfo.imageOpaqueBindCount; ++i) {
-            const auto& image_opaque_bind = bindInfo.pImageOpaqueBinds[i];
-            auto image_state = GetImageState(bindInfo.pImageOpaqueBinds[i].image);
-            if (!image_state)
+    for (uint32_t bind_idx = 0; bind_idx < bindInfoCount; bind_idx++) {
+        const VkBindSparseInfo& bind_info = pBindInfo[bind_idx];
+        for (uint32_t i = 0; i < bind_info.imageOpaqueBindCount; ++i) {
+            const auto& image_opaque_bind = bind_info.pImageOpaqueBinds[i];
+            auto image_state = GetImageState(bind_info.pImageOpaqueBinds[i].image);
+            if (!image_state) {
                 continue;  // Param/Object validation should report image_bind.image handles being invalid, so just skip here.
+            }
             for (uint32_t j = 0; j < image_opaque_bind.bindCount; ++j) {
                 if (image_opaque_bind.pBinds[j].flags & VK_SPARSE_MEMORY_BIND_METADATA_BIT) {
                     image_state->sparse_metadata_bound = true;
@@ -1935,6 +2156,20 @@ bool BestPractices::PreCallValidateCmdResolveImage(VkCommandBuffer commandBuffer
     return skip;
 }
 
+bool BestPractices::PreCallValidateCmdResolveImage2KHR(VkCommandBuffer commandBuffer,
+                                                       const VkResolveImageInfo2KHR* pResolveImageInfo) const {
+    bool skip = false;
+
+    skip |= VendorCheckEnabled(kBPVendorArm) &&
+            LogPerformanceWarning(device, kVUID_BestPractices_CmdResolveImage2KHR_ResolvingImage,
+                                  "%s Attempting to use vkCmdResolveImage2KHR to resolve a multisampled image. "
+                                  "This is a very slow and extremely bandwidth intensive path. "
+                                  "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
+                                  VendorSpecificTag(kBPVendorArm));
+
+    return skip;
+}
+
 bool BestPractices::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCreateInfo* pCreateInfo,
                                                  const VkAllocationCallbacks* pAllocator, VkSampler* pSampler) const {
     bool skip = false;
@@ -2021,4 +2256,279 @@ bool BestPractices::PostTransformLRUCacheModel::query_cache(uint32_t value) {
     }
     iteration++;
     return false;
+}
+
+bool BestPractices::PreCallValidateAcquireNextImageKHR(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout,
+                                                       VkSemaphore semaphore, VkFence fence, uint32_t* pImageIndex) const {
+    const auto swapchain_data = GetSwapchainState(swapchain);
+    bool skip = false;
+    if (swapchain_data && swapchain_data->images.size() == 0) {
+        skip |= LogWarning(swapchain, kVUID_Core_DrawState_SwapchainImagesNotFound,
+                           "vkAcquireNextImageKHR: No images found to acquire from. Application probably did not call "
+                           "vkGetSwapchainImagesKHR after swapchain creation.");
+    }
+    return skip;
+}
+
+void BestPractices::CommonPostCallRecordGetPhysicalDeviceQueueFamilyProperties(CALL_STATE& call_state, bool no_pointer) {
+    if (no_pointer) {
+        if (UNCALLED == call_state) {
+            call_state = QUERY_COUNT;
+        }
+    } else {  // Save queue family properties
+        call_state = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice physicalDevice,
+                                                                         uint32_t* pQueueFamilyPropertyCount,
+                                                                         VkQueueFamilyProperties* pQueueFamilyProperties) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceQueueFamilyProperties(physicalDevice, pQueueFamilyPropertyCount,
+                                                                                 pQueueFamilyProperties);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        CommonPostCallRecordGetPhysicalDeviceQueueFamilyProperties(bp_pd_state->vkGetPhysicalDeviceQueueFamilyPropertiesState,
+                                                                   nullptr == pQueueFamilyProperties);
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceQueueFamilyProperties2(VkPhysicalDevice physicalDevice,
+                                                                          uint32_t* pQueueFamilyPropertyCount,
+                                                                          VkQueueFamilyProperties2* pQueueFamilyProperties) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceQueueFamilyProperties2(physicalDevice, pQueueFamilyPropertyCount,
+                                                                                  pQueueFamilyProperties);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        CommonPostCallRecordGetPhysicalDeviceQueueFamilyProperties(bp_pd_state->vkGetPhysicalDeviceQueueFamilyProperties2State,
+                                                                   nullptr == pQueueFamilyProperties);
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceQueueFamilyProperties2KHR(VkPhysicalDevice physicalDevice,
+                                                                             uint32_t* pQueueFamilyPropertyCount,
+                                                                             VkQueueFamilyProperties2* pQueueFamilyProperties) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceQueueFamilyProperties2KHR(physicalDevice, pQueueFamilyPropertyCount,
+                                                                                     pQueueFamilyProperties);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        CommonPostCallRecordGetPhysicalDeviceQueueFamilyProperties(bp_pd_state->vkGetPhysicalDeviceQueueFamilyProperties2KHRState,
+                                                                   nullptr == pQueueFamilyProperties);
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceFeatures(VkPhysicalDevice physicalDevice, VkPhysicalDeviceFeatures* pFeatures) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceFeatures(physicalDevice, pFeatures);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceFeaturesState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceFeatures2(VkPhysicalDevice physicalDevice,
+                                                             VkPhysicalDeviceFeatures2* pFeatures) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceFeatures2(physicalDevice, pFeatures);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceFeaturesState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::PostCallRecordGetPhysicalDeviceFeatures2KHR(VkPhysicalDevice physicalDevice,
+                                                                VkPhysicalDeviceFeatures2* pFeatures) {
+    ValidationStateTracker::PostCallRecordGetPhysicalDeviceFeatures2KHR(physicalDevice, pFeatures);
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceFeaturesState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice physicalDevice,
+                                                                                VkSurfaceKHR surface,
+                                                                                VkSurfaceCapabilitiesKHR* pSurfaceCapabilities,
+                                                                                VkResult result) {
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceSurfaceCapabilitiesKHRState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfaceCapabilities2KHR(
+    VkPhysicalDevice physicalDevice, const VkPhysicalDeviceSurfaceInfo2KHR* pSurfaceInfo,
+    VkSurfaceCapabilities2KHR* pSurfaceCapabilities, VkResult result) {
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceSurfaceCapabilitiesKHRState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfaceCapabilities2EXT(VkPhysicalDevice physicalDevice,
+                                                                                 VkSurfaceKHR surface,
+                                                                                 VkSurfaceCapabilities2EXT* pSurfaceCapabilities,
+                                                                                 VkResult result) {
+    auto* bp_pd_state = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_state) {
+        bp_pd_state->vkGetPhysicalDeviceSurfaceCapabilitiesKHRState = QUERY_DETAILS;
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfacePresentModesKHR(VkPhysicalDevice physicalDevice,
+                                                                                VkSurfaceKHR surface, uint32_t* pPresentModeCount,
+                                                                                VkPresentModeKHR* pPresentModes, VkResult result) {
+    auto* bp_pd_data = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_data) {
+        auto& call_state = bp_pd_data->vkGetPhysicalDeviceSurfacePresentModesKHRState;
+
+        if (*pPresentModeCount) {
+            if (call_state < QUERY_COUNT) {
+                call_state = QUERY_COUNT;
+            }
+        }
+        if (pPresentModes) {
+            if (call_state < QUERY_DETAILS) {
+                call_state = QUERY_DETAILS;
+            }
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfaceFormatsKHR(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
+                                                                           uint32_t* pSurfaceFormatCount,
+                                                                           VkSurfaceFormatKHR* pSurfaceFormats, VkResult result) {
+    auto* bp_pd_data = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_data) {
+        auto& call_state = bp_pd_data->vkGetPhysicalDeviceSurfaceFormatsKHRState;
+
+        if (*pSurfaceFormatCount) {
+            if (call_state < QUERY_COUNT) {
+                call_state = QUERY_COUNT;
+            }
+        }
+        if (pSurfaceFormats) {
+            if (call_state < QUERY_DETAILS) {
+                call_state = QUERY_DETAILS;
+            }
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceSurfaceFormats2KHR(VkPhysicalDevice physicalDevice,
+                                                                            const VkPhysicalDeviceSurfaceInfo2KHR* pSurfaceInfo,
+                                                                            uint32_t* pSurfaceFormatCount,
+                                                                            VkSurfaceFormat2KHR* pSurfaceFormats, VkResult result) {
+    auto* bp_pd_data = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_data) {
+        if (*pSurfaceFormatCount) {
+            if (bp_pd_data->vkGetPhysicalDeviceSurfaceFormatsKHRState < QUERY_COUNT) {
+                bp_pd_data->vkGetPhysicalDeviceSurfaceFormatsKHRState = QUERY_COUNT;
+            }
+        }
+        if (pSurfaceFormats) {
+            if (bp_pd_data->vkGetPhysicalDeviceSurfaceFormatsKHRState < QUERY_DETAILS) {
+                bp_pd_data->vkGetPhysicalDeviceSurfaceFormatsKHRState = QUERY_DETAILS;
+            }
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetPhysicalDeviceDisplayPlanePropertiesKHR(VkPhysicalDevice physicalDevice,
+                                                                                   uint32_t* pPropertyCount,
+                                                                                   VkDisplayPlanePropertiesKHR* pProperties,
+                                                                                   VkResult result) {
+    auto* bp_pd_data = GetPhysicalDeviceStateBP(physicalDevice);
+    if (bp_pd_data) {
+        if (*pPropertyCount) {
+            if (bp_pd_data->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState < QUERY_COUNT) {
+                bp_pd_data->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState = QUERY_COUNT;
+            }
+        }
+        if (pProperties) {
+            if (bp_pd_data->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState < QUERY_DETAILS) {
+                bp_pd_data->vkGetPhysicalDeviceDisplayPlanePropertiesKHRState = QUERY_DETAILS;
+            }
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR* pCreateInfo,
+                                                           const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain,
+                                                           VkResult result) {
+    if (VK_SUCCESS == result) {
+        swapchain_bp_state_map.emplace(*pSwapchain, SWAPCHAIN_STATE_BP{});
+    }
+}
+
+void BestPractices::PostCallRecordDestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain,
+                                                      const VkAllocationCallbacks* pAllocator) {
+    ValidationStateTracker::PostCallRecordDestroySwapchainKHR(device, swapchain, pAllocator);
+    auto swapchain_state_itr = swapchain_bp_state_map.find(swapchain);
+    if (swapchain_state_itr != swapchain_bp_state_map.cend()) {
+        swapchain_bp_state_map.erase(swapchain_state_itr);
+    }
+}
+
+void BestPractices::ManualPostCallRecordGetSwapchainImagesKHR(VkDevice device, VkSwapchainKHR swapchain,
+                                                              uint32_t* pSwapchainImageCount, VkImage* pSwapchainImages,
+                                                              VkResult result) {
+    auto swapchain_state_itr = swapchain_bp_state_map.find(swapchain);
+    assert(swapchain_state_itr != swapchain_bp_state_map.cend());
+    auto& swapchain_state = swapchain_state_itr->second;
+    if (pSwapchainImages || *pSwapchainImageCount) {
+        if (swapchain_state.vkGetSwapchainImagesKHRState < QUERY_DETAILS) {
+            swapchain_state.vkGetSwapchainImagesKHRState = QUERY_DETAILS;
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordEnumeratePhysicalDevices(VkInstance instance, uint32_t* pPhysicalDeviceCount,
+                                                                 VkPhysicalDevice* pPhysicalDevices, VkResult result) {
+    if ((nullptr != pPhysicalDevices) && ((result == VK_SUCCESS || result == VK_INCOMPLETE))) {
+        for (uint32_t i = 0; i < *pPhysicalDeviceCount; i++) {
+            phys_device_bp_state_map.emplace(pPhysicalDevices[i], PHYSICAL_DEVICE_STATE_BP{});
+        }
+    }
+}
+
+void BestPractices::ManualPostCallRecordCreateDevice(VkPhysicalDevice gpu, const VkDeviceCreateInfo*, const VkAllocationCallbacks*,
+                                                     VkDevice*, VkResult result) {
+    if (VK_SUCCESS == result) {
+        instance_device_bp_state = &phys_device_bp_state_map[gpu];
+    }
+}
+
+PHYSICAL_DEVICE_STATE_BP* BestPractices::GetPhysicalDeviceStateBP(const VkPhysicalDevice& phys_device) {
+    if (phys_device_bp_state_map.count(phys_device) > 0) {
+        return &phys_device_bp_state_map.at(phys_device);
+    } else {
+        return nullptr;
+    }
+}
+
+const PHYSICAL_DEVICE_STATE_BP* BestPractices::GetPhysicalDeviceStateBP(const VkPhysicalDevice& phys_device) const {
+    if (phys_device_bp_state_map.count(phys_device) > 0) {
+        return &phys_device_bp_state_map.at(phys_device);
+    } else {
+        return nullptr;
+    }
+}
+
+PHYSICAL_DEVICE_STATE_BP* BestPractices::GetPhysicalDeviceStateBP() {
+    auto bp_state = (reinterpret_cast<BestPractices*>(instance_state))->instance_device_bp_state;
+    if (bp_state) {
+        return bp_state;
+    } else if (!bp_state && phys_device_bp_state_map.count(physical_device_state->phys_device) > 0) {
+        return &phys_device_bp_state_map.at(physical_device_state->phys_device);
+    } else {
+        return nullptr;
+    }
+}
+
+const PHYSICAL_DEVICE_STATE_BP* BestPractices::GetPhysicalDeviceStateBP() const {
+    auto bp_state = (reinterpret_cast<BestPractices*>(instance_state))->instance_device_bp_state;
+    if (bp_state) {
+        return bp_state;
+    } else if (!bp_state && phys_device_bp_state_map.count(physical_device_state->phys_device) > 0) {
+        return &phys_device_bp_state_map.at(physical_device_state->phys_device);
+    } else {
+        return nullptr;
+    }
 }
