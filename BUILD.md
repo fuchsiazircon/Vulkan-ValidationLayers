@@ -105,6 +105,13 @@ file. You must also take note of the SPIRV-headers install directory
 and pass it on the CMake command line for building this repository, as
 described below.
 
+#### Robin Hood hashing
+This repository has a required dependency on the
+[robin-hood-hashing repository](https://github.com/martinus/robin-hood-hashing).
+This is a header-only reimplementation of `std::unordered_map` and `std::unordered_set`
+which provides substantial performance improvements on all platforms.
+Since there is nothing to build, the install directory for this repository is the
+directory where the the repository is cloned.
 
 #### Google Test
 
@@ -219,6 +226,9 @@ specific requirements for configuring and building these components.
   execution.
 - Please use `update_deps.py --help` to list additional options and read the
   internal documentation in `update_deps.py` for further information.
+- You can build against different C++ standards by setting the
+  `VVL_CPP_STANDARD` option at cmake generation time. Current code is writtent
+  to compile under C++11.
 
 ### Generated source code
 
@@ -244,9 +254,10 @@ on/off options currently supported by this repository:
 | Option | Platform | Default | Description |
 | ------ | -------- | ------- | ----------- |
 | BUILD_LAYERS | All | `ON` | Controls whether or not the validation layers are built. |
-| BUILD_LAYER_SUPPORT_FILES | All | `OFF` | Controls whether or not layer support files are built if the layers are not built. |
+| BUILD_LAYER_SUPPORT_FILES | All | `OFF` | Controls whether or not layer support files are installed. |
 | BUILD_TESTS | All | `???` | Controls whether or not the validation layer tests are built. The default is `ON` when the Google Test repository is cloned into the `external` directory.  Otherwise, the default is `OFF`. |
 | INSTALL_TESTS | All | `OFF` | Controls whether or not the validation layer tests are installed. This option is only available when a copy of Google Test is available
+| BUILD_WERROR | All | `ON` | Controls whether or not to treat compiler warnings as errors. |
 | BUILD_WSI_XCB_SUPPORT | Linux | `ON` | Build the components with XCB support. |
 | BUILD_WSI_XLIB_SUPPORT | Linux | `ON` | Build the components with Xlib support. |
 | BUILD_WSI_WAYLAND_SUPPORT | Linux | `ON` | Build the components with Wayland support. |
@@ -298,6 +309,7 @@ work with the solution interactively.
                  -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
                  -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
                  -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+                 -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
                  ..
     cmake --build .
 
@@ -320,6 +332,7 @@ create a build directory and generate the Visual Studio project files:
                  -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
                  -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
                  -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir
+                 -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
                  ..
 
 > Note: The `..` parameter tells `cmake` the location of the top of the
@@ -403,6 +416,7 @@ location of the loader's install directory:
                  -DVULKAN_LOADER_INSTALL_DIR=absolute_path_to_install_dir \
                  -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
                  -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+                 -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
                  ..
 
 ### Windows Tests and Demos
@@ -480,6 +494,7 @@ CMake with the `--build` option or `make` to build from the command line.
           -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+          -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
           ..
     make
 
@@ -498,6 +513,7 @@ create a build directory and generate the make files.
           -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+          -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
           -DCMAKE_INSTALL_PREFIX=install ..
 
 > Note: The `..` parameter tells `cmake` the location of the top of the
@@ -654,6 +670,15 @@ level 3.
   - SDK Tools > Android SDK Platform-Tools
   - SDK Tools > Android SDK Tools
   - SDK Tools > NDK
+
+#### Android Hardware Buffer support
+
+The Validation Layers by default build and release for Android 26 (Android Oreo). While Vulkan is supported in Android 24 and 25, there is no AHardwareBuffer support. To build a version of the Validation Layers for use with Android that will not require AHB support, simply addjust the `APP_PLATFORM` in [build-android/jni/Application.mk](build-android/jni/Application.mk)
+
+```patch
+-APP_PLATFORM := android-26
++APP_PLATFORM := android-24
+```
 
 #### Add Android specifics to environment
 
@@ -822,6 +847,7 @@ build is:
           -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+          -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
           -DCMAKE_BUILD_TYPE=Debug ..
     make
 
@@ -840,6 +866,7 @@ To create and open an Xcode project:
           -DGLSLANG_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_HEADERS_INSTALL_DIR=absolute_path_to_install_dir \
           -DSPIRV_TOOLS_INSTALL_DIR=absolute_path_to_install_dir \
+          -DROBIN_HOOD_HASHING_INSTALL_DIR=absolute_path_to_install_dir \
           -GXcode ..
     open VULKAN.xcodeproj
 
