@@ -310,10 +310,10 @@ foreach(layer_info, layers) {
     if (is_fuchsia) {
       configs -= [ "//build/config/fuchsia:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
+      configs += [ "//build/config:rtti"]
     } else if (build_with_chromium) {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
-      configs += [ "//build/config/compiler:rtti"]
     }
     configs -= vulkan_undefine_configs
     configs += [ ":generated_layers_config" ]
@@ -356,36 +356,6 @@ group("vulkan_validation_layers") {
     } else {
       data_deps += [ ":VkLayer_$name" ]
     }
-  }
-}
-
-source_set("micro_layer_common") {
-  # For layers defined outside this repo
-  public_configs = [ ":vulkan_layer_config" ]
-
-  sources = [
-    "$vulkan_headers_dir/include/vulkan/vk_layer.h",
-    "$vulkan_headers_dir/include/vulkan/vk_sdk_platform.h",
-    "$vulkan_headers_dir/include/vulkan/vulkan.h",
-    "layers/vk_format_utils.cpp",
-    "layers/vk_format_utils.h",
-    "layers/vk_layer_extension_utils.cpp",
-    "layers/vk_layer_extension_utils.h",
-    "layers/vk_layer_utils_minimal.cpp",
-    "layers/vk_layer_utils_minimal.h",
-  ]
-  public_configs += [
-    ":vulkan_internal_config",
-  ]
-  public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
-  configs -= vulkan_undefine_configs
-  if (is_fuchsia) {
-    public_deps += [
-      "//third_party/Vulkan-Loader:dlopen_fuchsia",
-    ]
-  } else if (build_with_chromium) {
-    configs -= [ "//build/config/compiler:chromium_code" ]
-    configs += [ "//build/config/compiler:no_chromium_code" ]
   }
 }
 
