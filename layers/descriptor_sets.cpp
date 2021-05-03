@@ -1028,7 +1028,7 @@ bool CoreChecks::ValidateDescriptorSetBindingData(const CMD_BUFFER_STATE *cb_nod
                                                  : false;
                             uint32_t att_index = 0;
                             for (const auto &view_state : *attachments) {
-                                if (!subpasses[att_index].used || !view_state || view_state->destroyed) {
+                                if (att_index >= subpasses.size() || !subpasses[att_index].used || !view_state || view_state->destroyed) {
                                     continue;
                                 }
                                 if (ds_aspect && subpasses[att_index].usage == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) {
