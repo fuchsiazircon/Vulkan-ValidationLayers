@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "0ad149f1_abe45f6a",
+        "filename": "layers/descriptor_sets.cpp",
+        "patchSetId": 3
+      },
+      "lineNbr": 1031,
+      "author": {
+        "id": 18051
+      },
+      "writtenOn": "2021-05-03T22:15:26Z",
+      "side": 1,
+      "message": "Could this be an ASSERT instead? Seems like in the vkloop case we shouldn\u0027t be hitting this, and I don\u0027t like the idea of subtly changing the behavior of this code.",
+      "revId": "58fd2a377f24f5b3bb6e3a8206ec8dae18151e53",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
