@@ -52,6 +52,24 @@
       "parentUuid": "b24bfc19_d9412e45",
       "revId": "58fd2a377f24f5b3bb6e3a8206ec8dae18151e53",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "82d1b96f_37bc2c99",
+        "filename": "layers/descriptor_sets.cpp",
+        "patchSetId": 3
+      },
+      "lineNbr": 1031,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2021-05-03T22:45:05Z",
+      "side": 1,
+      "message": "Done",
+      "parentUuid": "e8f5f57b_916dc658",
+      "revId": "58fd2a377f24f5b3bb6e3a8206ec8dae18151e53",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
