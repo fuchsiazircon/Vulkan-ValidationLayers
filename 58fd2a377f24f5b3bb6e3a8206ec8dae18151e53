@@ -16,6 +16,24 @@
       "message": "Could this be an ASSERT instead? Seems like in the vkloop case we shouldn\u0027t be hitting this, and I don\u0027t like the idea of subtly changing the behavior of this code.",
       "revId": "58fd2a377f24f5b3bb6e3a8206ec8dae18151e53",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "b24bfc19_d9412e45",
+        "filename": "layers/descriptor_sets.cpp",
+        "patchSetId": 3
+      },
+      "lineNbr": 1031,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2021-05-03T22:26:01Z",
+      "side": 1,
+      "message": "The \"att_index \u003e\u003d subpasses-\u003esize()\" was a check I added because they have a loop iteration variable that is decoupled from the size of this container.  I believe it\u0027s ok to replace this with an assertion, but I have no evidence that this condition was being hit.\n\n!subpasses is a case that we are hitting.  The ubsan error was caused by active_subpasses being null.\n\nAre you ok with asserting on the \"att_index ...\" condition only ?",
+      "parentUuid": "0ad149f1_abe45f6a",
+      "revId": "58fd2a377f24f5b3bb6e3a8206ec8dae18151e53",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
