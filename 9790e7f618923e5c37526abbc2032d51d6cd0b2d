@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "12400828_646cfcc5",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2021-05-10T21:52:06Z",
+      "side": 1,
+      "message": "IIRC we had this dependency due to a build issue somewhere, but if the build works then LGTM.",
+      "revId": "9790e7f618923e5c37526abbc2032d51d6cd0b2d",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
