@@ -372,9 +372,7 @@ source_set("micro_layer_common") {
   public_configs += [ ":vulkan_internal_config" ]
   public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
   configs -= vulkan_undefine_configs
-  if (is_fuchsia) {
-    public_deps += [ "//third_party/Vulkan-Loader:dlopen_fuchsia" ]
-  } else if (build_with_chromium) {
+  if (build_with_chromium) {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
   }
