@@ -55,6 +55,9 @@ config("vulkan_internal_config") {
       "FALLBACK_DATA_DIRS=\"/usr/local/share:/usr/share\"",
     ]
   }
+
+  # Suppress warnings the vulkan code doesn't comply with.
+  configs = [ "//build/config:Wno-unused-but-set-variable" ]
 }
 
 # The validation layers
