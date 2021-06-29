@@ -2090,6 +2090,49 @@ VkResult DispatchGetSemaphoreZirconHandleFUCHSIA(
     const VkSemaphoreGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
     zx_handle_t*                                pZirconHandle);
 #endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchCreateBufferCollectionFUCHSIAX(
+    VkDevice                                    device,
+    const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkBufferCollectionFUCHSIAX*                 pCollection);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchSetBufferCollectionConstraintsFUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    const VkImageCreateInfo*                    pImageInfo);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchSetBufferCollectionImageConstraintsFUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    const VkImageConstraintsInfoFUCHSIAX*       pImageConstraintsInfo);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchSetBufferCollectionBufferConstraintsFUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    const VkBufferConstraintsInfoFUCHSIAX*      pBufferConstraintsInfo);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+void DispatchDestroyBufferCollectionFUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    const VkAllocationCallbacks*                pAllocator);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchGetBufferCollectionPropertiesFUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    VkBufferCollectionPropertiesFUCHSIAX*       pProperties);
+#endif // VK_USE_PLATFORM_FUCHSIA
+#ifdef VK_USE_PLATFORM_FUCHSIA
+VkResult DispatchGetBufferCollectionProperties2FUCHSIAX(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIAX                  collection,
+    VkBufferCollectionProperties2FUCHSIAX*      pProperties);
+#endif // VK_USE_PLATFORM_FUCHSIA
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 VkResult DispatchCreateScreenSurfaceQNX(
     VkInstance                                  instance,
