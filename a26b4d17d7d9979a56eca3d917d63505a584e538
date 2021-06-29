@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2aab6a2a_20fd1eaa",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 31884
+      },
+      "writtenOn": "2021-06-29T17:07:56Z",
+      "side": 1,
+      "message": "Integration patch verification: https://turquoise-internal-review.googlesource.com/c/integration/+/388431",
+      "revId": "a26b4d17d7d9979a56eca3d917d63505a584e538",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
