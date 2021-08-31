@@ -26,6 +26,7 @@ vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
 config("generated_layers_config") {
   cflags = [
     "-Wno-conversion",
+    "-Wno-deprecated-copy",
     "-Wno-implicit-fallthrough",
     "-Wno-missing-field-initializers",
     "-Wno-newline-eof",
