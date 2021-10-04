@@ -16,6 +16,24 @@
       "message": "We should check with the owners of third_party/Vulkan-ValidationLayers if they\u0027d prefer us to suppress this warning for now and fix this upstream, or whether they\u0027d prefer changing this downstream.",
       "revId": "4a7727c336bac0cb1900268ee25b13d17067f455",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "56d7b910_e5277f74",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 18051
+      },
+      "writtenOn": "2021-10-04T20:26:22Z",
+      "side": 1,
+      "message": "I\u0027m fine with fixing this downstream for now. We don\u0027t have an autoroller for this repo, so you\u0027ll need to land a manual roll.",
+      "parentUuid": "44074e1b_d97a6a07",
+      "revId": "4a7727c336bac0cb1900268ee25b13d17067f455",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
