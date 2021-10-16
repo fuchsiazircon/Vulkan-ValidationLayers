@@ -36154,6 +36154,284 @@ void safe_VkMutableDescriptorTypeCreateInfoVALVE::initialize(const safe_VkMutabl
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    wholeMemoryOperations(in_struct->wholeMemoryOperations),
+    endMemoryOperations(in_struct->endMemoryOperations),
+    startMemoryOperations(in_struct->startMemoryOperations),
+    arbitraryMemoryOperations(in_struct->arbitraryMemoryOperations),
+    initialMemoryOperations(in_struct->initialMemoryOperations),
+    memoryOperationGranularity(in_struct->memoryOperationGranularity),
+    memoryTypeBits(in_struct->memoryTypeBits)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    wholeMemoryOperations = copy_src.wholeMemoryOperations;
+    endMemoryOperations = copy_src.endMemoryOperations;
+    startMemoryOperations = copy_src.startMemoryOperations;
+    arbitraryMemoryOperations = copy_src.arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src.initialMemoryOperations;
+    memoryOperationGranularity = copy_src.memoryOperationGranularity;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::operator=(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    wholeMemoryOperations = copy_src.wholeMemoryOperations;
+    endMemoryOperations = copy_src.endMemoryOperations;
+    startMemoryOperations = copy_src.startMemoryOperations;
+    arbitraryMemoryOperations = copy_src.arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src.initialMemoryOperations;
+    memoryOperationGranularity = copy_src.memoryOperationGranularity;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::~safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::initialize(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    wholeMemoryOperations = in_struct->wholeMemoryOperations;
+    endMemoryOperations = in_struct->endMemoryOperations;
+    startMemoryOperations = in_struct->startMemoryOperations;
+    arbitraryMemoryOperations = in_struct->arbitraryMemoryOperations;
+    initialMemoryOperations = in_struct->initialMemoryOperations;
+    memoryOperationGranularity = in_struct->memoryOperationGranularity;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA::initialize(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    wholeMemoryOperations = copy_src->wholeMemoryOperations;
+    endMemoryOperations = copy_src->endMemoryOperations;
+    startMemoryOperations = copy_src->startMemoryOperations;
+    arbitraryMemoryOperations = copy_src->arbitraryMemoryOperations;
+    initialMemoryOperations = copy_src->initialMemoryOperations;
+    memoryOperationGranularity = copy_src->memoryOperationGranularity;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA(const VkMemoryRangeFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    memory(in_struct->memory),
+    offset(in_struct->offset),
+    size(in_struct->size)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_MEMORY_RANGE_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkMemoryRangeFUCHSIA::safe_VkMemoryRangeFUCHSIA(const safe_VkMemoryRangeFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    memory = copy_src.memory;
+    offset = copy_src.offset;
+    size = copy_src.size;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkMemoryRangeFUCHSIA& safe_VkMemoryRangeFUCHSIA::operator=(const safe_VkMemoryRangeFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memory = copy_src.memory;
+    offset = copy_src.offset;
+    size = copy_src.size;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkMemoryRangeFUCHSIA::~safe_VkMemoryRangeFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkMemoryRangeFUCHSIA::initialize(const VkMemoryRangeFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    memory = in_struct->memory;
+    offset = in_struct->offset;
+    size = in_struct->size;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkMemoryRangeFUCHSIA::initialize(const safe_VkMemoryRangeFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    memory = copy_src->memory;
+    offset = copy_src->offset;
+    size = copy_src->size;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA(const VkMemoryOpResultFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    discardedOffset(in_struct->discardedOffset),
+    discardedSize(in_struct->discardedSize)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_MEMORY_OP_RESULT_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkMemoryOpResultFUCHSIA::safe_VkMemoryOpResultFUCHSIA(const safe_VkMemoryOpResultFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    discardedOffset = copy_src.discardedOffset;
+    discardedSize = copy_src.discardedSize;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkMemoryOpResultFUCHSIA& safe_VkMemoryOpResultFUCHSIA::operator=(const safe_VkMemoryOpResultFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    discardedOffset = copy_src.discardedOffset;
+    discardedSize = copy_src.discardedSize;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkMemoryOpResultFUCHSIA::~safe_VkMemoryOpResultFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkMemoryOpResultFUCHSIA::initialize(const VkMemoryOpResultFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    discardedOffset = in_struct->discardedOffset;
+    discardedSize = in_struct->discardedSize;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkMemoryOpResultFUCHSIA::initialize(const safe_VkMemoryOpResultFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    discardedOffset = copy_src->discardedOffset;
+    discardedSize = copy_src->discardedSize;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    supportedOperations(in_struct->supportedOperations),
+    initialOperations(in_struct->initialOperations)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    supportedOperations = copy_src.supportedOperations;
+    initialOperations = copy_src.initialOperations;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA& safe_VkControlOpsMemoryAllocateInfoFUCHSIA::operator=(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    supportedOperations = copy_src.supportedOperations;
+    initialOperations = copy_src.initialOperations;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkControlOpsMemoryAllocateInfoFUCHSIA::~safe_VkControlOpsMemoryAllocateInfoFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkControlOpsMemoryAllocateInfoFUCHSIA::initialize(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    supportedOperations = in_struct->supportedOperations;
+    initialOperations = in_struct->initialOperations;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkControlOpsMemoryAllocateInfoFUCHSIA::initialize(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    supportedOperations = copy_src->supportedOperations;
+    initialOperations = copy_src->initialOperations;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
 safe_VkImportMemoryZirconHandleInfoFUCHSIA::safe_VkImportMemoryZirconHandleInfoFUCHSIA(const VkImportMemoryZirconHandleInfoFUCHSIA* in_struct) :
     sType(in_struct->sType),
     handleType(in_struct->handleType),
@@ -36466,6 +36744,816 @@ void safe_VkSemaphoreGetZirconHandleInfoFUCHSIA::initialize(const safe_VkSemapho
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
 
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionCreateInfoFUCHSIAX::safe_VkBufferCollectionCreateInfoFUCHSIAX(const VkBufferCollectionCreateInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    collectionToken(in_struct->collectionToken)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIAX::safe_VkBufferCollectionCreateInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_CREATE_INFO_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionCreateInfoFUCHSIAX::safe_VkBufferCollectionCreateInfoFUCHSIAX(const safe_VkBufferCollectionCreateInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    collectionToken = copy_src.collectionToken;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIAX& safe_VkBufferCollectionCreateInfoFUCHSIAX::operator=(const safe_VkBufferCollectionCreateInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collectionToken = copy_src.collectionToken;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIAX::~safe_VkBufferCollectionCreateInfoFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionCreateInfoFUCHSIAX::initialize(const VkBufferCollectionCreateInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    collectionToken = in_struct->collectionToken;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionCreateInfoFUCHSIAX::initialize(const safe_VkBufferCollectionCreateInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    collectionToken = copy_src->collectionToken;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImportMemoryBufferCollectionFUCHSIAX::safe_VkImportMemoryBufferCollectionFUCHSIAX(const VkImportMemoryBufferCollectionFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIAX::safe_VkImportMemoryBufferCollectionFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkImportMemoryBufferCollectionFUCHSIAX::safe_VkImportMemoryBufferCollectionFUCHSIAX(const safe_VkImportMemoryBufferCollectionFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIAX& safe_VkImportMemoryBufferCollectionFUCHSIAX::operator=(const safe_VkImportMemoryBufferCollectionFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIAX::~safe_VkImportMemoryBufferCollectionFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImportMemoryBufferCollectionFUCHSIAX::initialize(const VkImportMemoryBufferCollectionFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkImportMemoryBufferCollectionFUCHSIAX::initialize(const safe_VkImportMemoryBufferCollectionFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIAX::safe_VkBufferCollectionImageCreateInfoFUCHSIAX(const VkBufferCollectionImageCreateInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIAX::safe_VkBufferCollectionImageCreateInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIAX::safe_VkBufferCollectionImageCreateInfoFUCHSIAX(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIAX& safe_VkBufferCollectionImageCreateInfoFUCHSIAX::operator=(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIAX::~safe_VkBufferCollectionImageCreateInfoFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionImageCreateInfoFUCHSIAX::initialize(const VkBufferCollectionImageCreateInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionImageCreateInfoFUCHSIAX::initialize(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferConstraintsInfoFUCHSIAX::safe_VkBufferConstraintsInfoFUCHSIAX(const VkBufferConstraintsInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    pBufferCreateInfo(nullptr),
+    requiredFormatFeatures(in_struct->requiredFormatFeatures),
+    minCount(in_struct->minCount)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(in_struct->pBufferCreateInfo);
+}
+
+safe_VkBufferConstraintsInfoFUCHSIAX::safe_VkBufferConstraintsInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_CONSTRAINTS_INFO_FUCHSIAX),
+    pNext(nullptr),
+    pBufferCreateInfo(nullptr)
+{}
+
+safe_VkBufferConstraintsInfoFUCHSIAX::safe_VkBufferConstraintsInfoFUCHSIAX(const safe_VkBufferConstraintsInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    minCount = copy_src.minCount;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src.pBufferCreateInfo);
+}
+
+safe_VkBufferConstraintsInfoFUCHSIAX& safe_VkBufferConstraintsInfoFUCHSIAX::operator=(const safe_VkBufferConstraintsInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pBufferCreateInfo)
+        delete pBufferCreateInfo;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    minCount = copy_src.minCount;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src.pBufferCreateInfo);
+
+    return *this;
+}
+
+safe_VkBufferConstraintsInfoFUCHSIAX::~safe_VkBufferConstraintsInfoFUCHSIAX()
+{
+    if (pBufferCreateInfo)
+        delete pBufferCreateInfo;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferConstraintsInfoFUCHSIAX::initialize(const VkBufferConstraintsInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = in_struct->requiredFormatFeatures;
+    minCount = in_struct->minCount;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(in_struct->pBufferCreateInfo);
+}
+
+void safe_VkBufferConstraintsInfoFUCHSIAX::initialize(const safe_VkBufferConstraintsInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src->requiredFormatFeatures;
+    minCount = copy_src->minCount;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (copy_src->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src->pBufferCreateInfo);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::safe_VkBufferCollectionBufferCreateInfoFUCHSIAX(const VkBufferCollectionBufferCreateInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::safe_VkBufferCollectionBufferCreateInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::safe_VkBufferCollectionBufferCreateInfoFUCHSIAX(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::operator=(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::~safe_VkBufferCollectionBufferCreateInfoFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::initialize(const VkBufferCollectionBufferCreateInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionBufferCreateInfoFUCHSIAX::initialize(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionPropertiesFUCHSIAX::safe_VkBufferCollectionPropertiesFUCHSIAX(const VkBufferCollectionPropertiesFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    memoryTypeBits(in_struct->memoryTypeBits),
+    count(in_struct->count)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIAX::safe_VkBufferCollectionPropertiesFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_PROPERTIES_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionPropertiesFUCHSIAX::safe_VkBufferCollectionPropertiesFUCHSIAX(const safe_VkBufferCollectionPropertiesFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    count = copy_src.count;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIAX& safe_VkBufferCollectionPropertiesFUCHSIAX::operator=(const safe_VkBufferCollectionPropertiesFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    count = copy_src.count;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIAX::~safe_VkBufferCollectionPropertiesFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionPropertiesFUCHSIAX::initialize(const VkBufferCollectionPropertiesFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    count = in_struct->count;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionPropertiesFUCHSIAX::initialize(const safe_VkBufferCollectionPropertiesFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    count = copy_src->count;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkSysmemColorSpaceFUCHSIAX::safe_VkSysmemColorSpaceFUCHSIAX(const VkSysmemColorSpaceFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    colorSpace(in_struct->colorSpace)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkSysmemColorSpaceFUCHSIAX::safe_VkSysmemColorSpaceFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_SYSMEM_COLOR_SPACE_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkSysmemColorSpaceFUCHSIAX::safe_VkSysmemColorSpaceFUCHSIAX(const safe_VkSysmemColorSpaceFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    colorSpace = copy_src.colorSpace;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkSysmemColorSpaceFUCHSIAX& safe_VkSysmemColorSpaceFUCHSIAX::operator=(const safe_VkSysmemColorSpaceFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    colorSpace = copy_src.colorSpace;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkSysmemColorSpaceFUCHSIAX::~safe_VkSysmemColorSpaceFUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkSysmemColorSpaceFUCHSIAX::initialize(const VkSysmemColorSpaceFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    colorSpace = in_struct->colorSpace;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkSysmemColorSpaceFUCHSIAX::initialize(const safe_VkSysmemColorSpaceFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    colorSpace = copy_src->colorSpace;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionProperties2FUCHSIAX::safe_VkBufferCollectionProperties2FUCHSIAX(const VkBufferCollectionProperties2FUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    memoryTypeBits(in_struct->memoryTypeBits),
+    bufferCount(in_struct->bufferCount),
+    createInfoIndex(in_struct->createInfoIndex),
+    sysmemFormat(in_struct->sysmemFormat),
+    formatFeatures(in_struct->formatFeatures),
+    colorSpace(&in_struct->colorSpace),
+    samplerYcbcrConversionComponents(in_struct->samplerYcbcrConversionComponents),
+    suggestedYcbcrModel(in_struct->suggestedYcbcrModel),
+    suggestedYcbcrRange(in_struct->suggestedYcbcrRange),
+    suggestedXChromaOffset(in_struct->suggestedXChromaOffset),
+    suggestedYChromaOffset(in_struct->suggestedYChromaOffset)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionProperties2FUCHSIAX::safe_VkBufferCollectionProperties2FUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_PROPERTIES2_FUCHSIAX),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionProperties2FUCHSIAX::safe_VkBufferCollectionProperties2FUCHSIAX(const safe_VkBufferCollectionProperties2FUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    bufferCount = copy_src.bufferCount;
+    createInfoIndex = copy_src.createInfoIndex;
+    sysmemFormat = copy_src.sysmemFormat;
+    formatFeatures = copy_src.formatFeatures;
+    colorSpace.initialize(&copy_src.colorSpace);
+    samplerYcbcrConversionComponents = copy_src.samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src.suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src.suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src.suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src.suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionProperties2FUCHSIAX& safe_VkBufferCollectionProperties2FUCHSIAX::operator=(const safe_VkBufferCollectionProperties2FUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    bufferCount = copy_src.bufferCount;
+    createInfoIndex = copy_src.createInfoIndex;
+    sysmemFormat = copy_src.sysmemFormat;
+    formatFeatures = copy_src.formatFeatures;
+    colorSpace.initialize(&copy_src.colorSpace);
+    samplerYcbcrConversionComponents = copy_src.samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src.suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src.suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src.suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src.suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionProperties2FUCHSIAX::~safe_VkBufferCollectionProperties2FUCHSIAX()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionProperties2FUCHSIAX::initialize(const VkBufferCollectionProperties2FUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    bufferCount = in_struct->bufferCount;
+    createInfoIndex = in_struct->createInfoIndex;
+    sysmemFormat = in_struct->sysmemFormat;
+    formatFeatures = in_struct->formatFeatures;
+    colorSpace.initialize(&in_struct->colorSpace);
+    samplerYcbcrConversionComponents = in_struct->samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = in_struct->suggestedYcbcrModel;
+    suggestedYcbcrRange = in_struct->suggestedYcbcrRange;
+    suggestedXChromaOffset = in_struct->suggestedXChromaOffset;
+    suggestedYChromaOffset = in_struct->suggestedYChromaOffset;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionProperties2FUCHSIAX::initialize(const safe_VkBufferCollectionProperties2FUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    bufferCount = copy_src->bufferCount;
+    createInfoIndex = copy_src->createInfoIndex;
+    sysmemFormat = copy_src->sysmemFormat;
+    formatFeatures = copy_src->formatFeatures;
+    colorSpace.initialize(&copy_src->colorSpace);
+    samplerYcbcrConversionComponents = copy_src->samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src->suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src->suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src->suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src->suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImageFormatConstraintsInfoFUCHSIAX::safe_VkImageFormatConstraintsInfoFUCHSIAX(const VkImageFormatConstraintsInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    requiredFormatFeatures(in_struct->requiredFormatFeatures),
+    flags(in_struct->flags),
+    sysmemFormat(in_struct->sysmemFormat),
+    colorSpaceCount(in_struct->colorSpaceCount),
+    pColorSpaces(nullptr)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIAX(in_struct->pColorSpaces);
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIAX::safe_VkImageFormatConstraintsInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_IMAGE_FORMAT_CONSTRAINTS_INFO_FUCHSIAX),
+    pNext(nullptr),
+    pColorSpaces(nullptr)
+{}
+
+safe_VkImageFormatConstraintsInfoFUCHSIAX::safe_VkImageFormatConstraintsInfoFUCHSIAX(const safe_VkImageFormatConstraintsInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    flags = copy_src.flags;
+    sysmemFormat = copy_src.sysmemFormat;
+    colorSpaceCount = copy_src.colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIAX(*copy_src.pColorSpaces);
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIAX& safe_VkImageFormatConstraintsInfoFUCHSIAX::operator=(const safe_VkImageFormatConstraintsInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pColorSpaces)
+        delete pColorSpaces;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    flags = copy_src.flags;
+    sysmemFormat = copy_src.sysmemFormat;
+    colorSpaceCount = copy_src.colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIAX(*copy_src.pColorSpaces);
+
+    return *this;
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIAX::~safe_VkImageFormatConstraintsInfoFUCHSIAX()
+{
+    if (pColorSpaces)
+        delete pColorSpaces;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImageFormatConstraintsInfoFUCHSIAX::initialize(const VkImageFormatConstraintsInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    requiredFormatFeatures = in_struct->requiredFormatFeatures;
+    flags = in_struct->flags;
+    sysmemFormat = in_struct->sysmemFormat;
+    colorSpaceCount = in_struct->colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIAX(in_struct->pColorSpaces);
+}
+
+void safe_VkImageFormatConstraintsInfoFUCHSIAX::initialize(const safe_VkImageFormatConstraintsInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    requiredFormatFeatures = copy_src->requiredFormatFeatures;
+    flags = copy_src->flags;
+    sysmemFormat = copy_src->sysmemFormat;
+    colorSpaceCount = copy_src->colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (copy_src->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIAX(*copy_src->pColorSpaces);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImageConstraintsInfoFUCHSIAX::safe_VkImageConstraintsInfoFUCHSIAX(const VkImageConstraintsInfoFUCHSIAX* in_struct) :
+    sType(in_struct->sType),
+    createInfoCount(in_struct->createInfoCount),
+    pCreateInfos(nullptr),
+    pFormatConstraints(nullptr),
+    minBufferCount(in_struct->minBufferCount),
+    maxBufferCount(in_struct->maxBufferCount),
+    minBufferCountForCamping(in_struct->minBufferCountForCamping),
+    minBufferCountForDedicatedSlack(in_struct->minBufferCountForDedicatedSlack),
+    minBufferCountForSharedSlack(in_struct->minBufferCountForSharedSlack),
+    flags(in_struct->flags)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (createInfoCount && in_struct->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&in_struct->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && in_struct->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIAX[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&in_struct->pFormatConstraints[i]);
+        }
+    }
+}
+
+safe_VkImageConstraintsInfoFUCHSIAX::safe_VkImageConstraintsInfoFUCHSIAX() :
+    sType(VK_STRUCTURE_TYPE_IMAGE_CONSTRAINTS_INFO_FUCHSIAX),
+    pNext(nullptr),
+    pCreateInfos(nullptr),
+    pFormatConstraints(nullptr)
+{}
+
+safe_VkImageConstraintsInfoFUCHSIAX::safe_VkImageConstraintsInfoFUCHSIAX(const safe_VkImageConstraintsInfoFUCHSIAX& copy_src)
+{
+    sType = copy_src.sType;
+    createInfoCount = copy_src.createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src.minBufferCount;
+    maxBufferCount = copy_src.maxBufferCount;
+    minBufferCountForCamping = copy_src.minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (createInfoCount && copy_src.pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src.pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src.pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIAX[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src.pFormatConstraints[i]);
+        }
+    }
+}
+
+safe_VkImageConstraintsInfoFUCHSIAX& safe_VkImageConstraintsInfoFUCHSIAX::operator=(const safe_VkImageConstraintsInfoFUCHSIAX& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pCreateInfos)
+        delete[] pCreateInfos;
+    if (pFormatConstraints)
+        delete[] pFormatConstraints;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    createInfoCount = copy_src.createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src.minBufferCount;
+    maxBufferCount = copy_src.maxBufferCount;
+    minBufferCountForCamping = copy_src.minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (createInfoCount && copy_src.pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src.pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src.pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIAX[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src.pFormatConstraints[i]);
+        }
+    }
+
+    return *this;
+}
+
+safe_VkImageConstraintsInfoFUCHSIAX::~safe_VkImageConstraintsInfoFUCHSIAX()
+{
+    if (pCreateInfos)
+        delete[] pCreateInfos;
+    if (pFormatConstraints)
+        delete[] pFormatConstraints;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImageConstraintsInfoFUCHSIAX::initialize(const VkImageConstraintsInfoFUCHSIAX* in_struct)
+{
+    sType = in_struct->sType;
+    createInfoCount = in_struct->createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = in_struct->minBufferCount;
+    maxBufferCount = in_struct->maxBufferCount;
+    minBufferCountForCamping = in_struct->minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = in_struct->minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = in_struct->minBufferCountForSharedSlack;
+    flags = in_struct->flags;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (createInfoCount && in_struct->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&in_struct->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && in_struct->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIAX[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&in_struct->pFormatConstraints[i]);
+        }
+    }
+}
+
+void safe_VkImageConstraintsInfoFUCHSIAX::initialize(const safe_VkImageConstraintsInfoFUCHSIAX* copy_src)
+{
+    sType = copy_src->sType;
+    createInfoCount = copy_src->createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src->minBufferCount;
+    maxBufferCount = copy_src->maxBufferCount;
+    minBufferCountForCamping = copy_src->minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src->minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src->minBufferCountForSharedSlack;
+    flags = copy_src->flags;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (createInfoCount && copy_src->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIAX[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src->pFormatConstraints[i]);
+        }
+    }
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 
 
@@ -36572,6 +37660,816 @@ void safe_VkScreenSurfaceCreateInfoQNX::initialize(const safe_VkScreenSurfaceCre
     }
 }
 #endif // VK_USE_PLATFORM_SCREEN_QNX
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionCreateInfoFUCHSIA::safe_VkBufferCollectionCreateInfoFUCHSIA(const VkBufferCollectionCreateInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    collectionToken(in_struct->collectionToken)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIA::safe_VkBufferCollectionCreateInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_CREATE_INFO_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionCreateInfoFUCHSIA::safe_VkBufferCollectionCreateInfoFUCHSIA(const safe_VkBufferCollectionCreateInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    collectionToken = copy_src.collectionToken;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIA& safe_VkBufferCollectionCreateInfoFUCHSIA::operator=(const safe_VkBufferCollectionCreateInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collectionToken = copy_src.collectionToken;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionCreateInfoFUCHSIA::~safe_VkBufferCollectionCreateInfoFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionCreateInfoFUCHSIA::initialize(const VkBufferCollectionCreateInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    collectionToken = in_struct->collectionToken;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionCreateInfoFUCHSIA::initialize(const safe_VkBufferCollectionCreateInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    collectionToken = copy_src->collectionToken;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImportMemoryBufferCollectionFUCHSIA::safe_VkImportMemoryBufferCollectionFUCHSIA(const VkImportMemoryBufferCollectionFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIA::safe_VkImportMemoryBufferCollectionFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkImportMemoryBufferCollectionFUCHSIA::safe_VkImportMemoryBufferCollectionFUCHSIA(const safe_VkImportMemoryBufferCollectionFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIA& safe_VkImportMemoryBufferCollectionFUCHSIA::operator=(const safe_VkImportMemoryBufferCollectionFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkImportMemoryBufferCollectionFUCHSIA::~safe_VkImportMemoryBufferCollectionFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImportMemoryBufferCollectionFUCHSIA::initialize(const VkImportMemoryBufferCollectionFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkImportMemoryBufferCollectionFUCHSIA::initialize(const safe_VkImportMemoryBufferCollectionFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIA::safe_VkBufferCollectionImageCreateInfoFUCHSIA(const VkBufferCollectionImageCreateInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIA::safe_VkBufferCollectionImageCreateInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIA::safe_VkBufferCollectionImageCreateInfoFUCHSIA(const safe_VkBufferCollectionImageCreateInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIA& safe_VkBufferCollectionImageCreateInfoFUCHSIA::operator=(const safe_VkBufferCollectionImageCreateInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionImageCreateInfoFUCHSIA::~safe_VkBufferCollectionImageCreateInfoFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionImageCreateInfoFUCHSIA::initialize(const VkBufferCollectionImageCreateInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionImageCreateInfoFUCHSIA::initialize(const safe_VkBufferCollectionImageCreateInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferConstraintsInfoFUCHSIA::safe_VkBufferConstraintsInfoFUCHSIA(const VkBufferConstraintsInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    pBufferCreateInfo(nullptr),
+    requiredFormatFeatures(in_struct->requiredFormatFeatures),
+    minCount(in_struct->minCount)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(in_struct->pBufferCreateInfo);
+}
+
+safe_VkBufferConstraintsInfoFUCHSIA::safe_VkBufferConstraintsInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_CONSTRAINTS_INFO_FUCHSIA),
+    pNext(nullptr),
+    pBufferCreateInfo(nullptr)
+{}
+
+safe_VkBufferConstraintsInfoFUCHSIA::safe_VkBufferConstraintsInfoFUCHSIA(const safe_VkBufferConstraintsInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    minCount = copy_src.minCount;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src.pBufferCreateInfo);
+}
+
+safe_VkBufferConstraintsInfoFUCHSIA& safe_VkBufferConstraintsInfoFUCHSIA::operator=(const safe_VkBufferConstraintsInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pBufferCreateInfo)
+        delete pBufferCreateInfo;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    minCount = copy_src.minCount;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src.pBufferCreateInfo);
+
+    return *this;
+}
+
+safe_VkBufferConstraintsInfoFUCHSIA::~safe_VkBufferConstraintsInfoFUCHSIA()
+{
+    if (pBufferCreateInfo)
+        delete pBufferCreateInfo;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferConstraintsInfoFUCHSIA::initialize(const VkBufferConstraintsInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = in_struct->requiredFormatFeatures;
+    minCount = in_struct->minCount;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(in_struct->pBufferCreateInfo);
+}
+
+void safe_VkBufferConstraintsInfoFUCHSIA::initialize(const safe_VkBufferConstraintsInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    pBufferCreateInfo = nullptr;
+    requiredFormatFeatures = copy_src->requiredFormatFeatures;
+    minCount = copy_src->minCount;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (copy_src->pBufferCreateInfo)
+        pBufferCreateInfo = new safe_VkBufferCreateInfo(*copy_src->pBufferCreateInfo);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIA::safe_VkBufferCollectionBufferCreateInfoFUCHSIA(const VkBufferCollectionBufferCreateInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    collection(in_struct->collection),
+    index(in_struct->index)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIA::safe_VkBufferCollectionBufferCreateInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIA::safe_VkBufferCollectionBufferCreateInfoFUCHSIA(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIA& safe_VkBufferCollectionBufferCreateInfoFUCHSIA::operator=(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    collection = copy_src.collection;
+    index = copy_src.index;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionBufferCreateInfoFUCHSIA::~safe_VkBufferCollectionBufferCreateInfoFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionBufferCreateInfoFUCHSIA::initialize(const VkBufferCollectionBufferCreateInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    collection = in_struct->collection;
+    index = in_struct->index;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionBufferCreateInfoFUCHSIA::initialize(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    collection = copy_src->collection;
+    index = copy_src->index;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionPropertiesFUCHSIA::safe_VkBufferCollectionPropertiesFUCHSIA(const VkBufferCollectionPropertiesFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    memoryTypeBits(in_struct->memoryTypeBits),
+    count(in_struct->count)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIA::safe_VkBufferCollectionPropertiesFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_PROPERTIES_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionPropertiesFUCHSIA::safe_VkBufferCollectionPropertiesFUCHSIA(const safe_VkBufferCollectionPropertiesFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    count = copy_src.count;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIA& safe_VkBufferCollectionPropertiesFUCHSIA::operator=(const safe_VkBufferCollectionPropertiesFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    count = copy_src.count;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionPropertiesFUCHSIA::~safe_VkBufferCollectionPropertiesFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionPropertiesFUCHSIA::initialize(const VkBufferCollectionPropertiesFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    count = in_struct->count;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionPropertiesFUCHSIA::initialize(const safe_VkBufferCollectionPropertiesFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    count = copy_src->count;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkSysmemColorSpaceFUCHSIA::safe_VkSysmemColorSpaceFUCHSIA(const VkSysmemColorSpaceFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    colorSpace(in_struct->colorSpace)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkSysmemColorSpaceFUCHSIA::safe_VkSysmemColorSpaceFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_SYSMEM_COLOR_SPACE_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkSysmemColorSpaceFUCHSIA::safe_VkSysmemColorSpaceFUCHSIA(const safe_VkSysmemColorSpaceFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    colorSpace = copy_src.colorSpace;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkSysmemColorSpaceFUCHSIA& safe_VkSysmemColorSpaceFUCHSIA::operator=(const safe_VkSysmemColorSpaceFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    colorSpace = copy_src.colorSpace;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkSysmemColorSpaceFUCHSIA::~safe_VkSysmemColorSpaceFUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkSysmemColorSpaceFUCHSIA::initialize(const VkSysmemColorSpaceFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    colorSpace = in_struct->colorSpace;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkSysmemColorSpaceFUCHSIA::initialize(const safe_VkSysmemColorSpaceFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    colorSpace = copy_src->colorSpace;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkBufferCollectionProperties2FUCHSIA::safe_VkBufferCollectionProperties2FUCHSIA(const VkBufferCollectionProperties2FUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    memoryTypeBits(in_struct->memoryTypeBits),
+    bufferCount(in_struct->bufferCount),
+    createInfoIndex(in_struct->createInfoIndex),
+    sysmemFormat(in_struct->sysmemFormat),
+    formatFeatures(in_struct->formatFeatures),
+    colorSpace(&in_struct->colorSpace),
+    samplerYcbcrConversionComponents(in_struct->samplerYcbcrConversionComponents),
+    suggestedYcbcrModel(in_struct->suggestedYcbcrModel),
+    suggestedYcbcrRange(in_struct->suggestedYcbcrRange),
+    suggestedXChromaOffset(in_struct->suggestedXChromaOffset),
+    suggestedYChromaOffset(in_struct->suggestedYChromaOffset)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+safe_VkBufferCollectionProperties2FUCHSIA::safe_VkBufferCollectionProperties2FUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_BUFFER_COLLECTION_PROPERTIES2_FUCHSIA),
+    pNext(nullptr)
+{}
+
+safe_VkBufferCollectionProperties2FUCHSIA::safe_VkBufferCollectionProperties2FUCHSIA(const safe_VkBufferCollectionProperties2FUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    bufferCount = copy_src.bufferCount;
+    createInfoIndex = copy_src.createInfoIndex;
+    sysmemFormat = copy_src.sysmemFormat;
+    formatFeatures = copy_src.formatFeatures;
+    colorSpace.initialize(&copy_src.colorSpace);
+    samplerYcbcrConversionComponents = copy_src.samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src.suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src.suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src.suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src.suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src.pNext);
+}
+
+safe_VkBufferCollectionProperties2FUCHSIA& safe_VkBufferCollectionProperties2FUCHSIA::operator=(const safe_VkBufferCollectionProperties2FUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    memoryTypeBits = copy_src.memoryTypeBits;
+    bufferCount = copy_src.bufferCount;
+    createInfoIndex = copy_src.createInfoIndex;
+    sysmemFormat = copy_src.sysmemFormat;
+    formatFeatures = copy_src.formatFeatures;
+    colorSpace.initialize(&copy_src.colorSpace);
+    samplerYcbcrConversionComponents = copy_src.samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src.suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src.suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src.suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src.suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src.pNext);
+
+    return *this;
+}
+
+safe_VkBufferCollectionProperties2FUCHSIA::~safe_VkBufferCollectionProperties2FUCHSIA()
+{
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkBufferCollectionProperties2FUCHSIA::initialize(const VkBufferCollectionProperties2FUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    memoryTypeBits = in_struct->memoryTypeBits;
+    bufferCount = in_struct->bufferCount;
+    createInfoIndex = in_struct->createInfoIndex;
+    sysmemFormat = in_struct->sysmemFormat;
+    formatFeatures = in_struct->formatFeatures;
+    colorSpace.initialize(&in_struct->colorSpace);
+    samplerYcbcrConversionComponents = in_struct->samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = in_struct->suggestedYcbcrModel;
+    suggestedYcbcrRange = in_struct->suggestedYcbcrRange;
+    suggestedXChromaOffset = in_struct->suggestedXChromaOffset;
+    suggestedYChromaOffset = in_struct->suggestedYChromaOffset;
+    pNext = SafePnextCopy(in_struct->pNext);
+}
+
+void safe_VkBufferCollectionProperties2FUCHSIA::initialize(const safe_VkBufferCollectionProperties2FUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    memoryTypeBits = copy_src->memoryTypeBits;
+    bufferCount = copy_src->bufferCount;
+    createInfoIndex = copy_src->createInfoIndex;
+    sysmemFormat = copy_src->sysmemFormat;
+    formatFeatures = copy_src->formatFeatures;
+    colorSpace.initialize(&copy_src->colorSpace);
+    samplerYcbcrConversionComponents = copy_src->samplerYcbcrConversionComponents;
+    suggestedYcbcrModel = copy_src->suggestedYcbcrModel;
+    suggestedYcbcrRange = copy_src->suggestedYcbcrRange;
+    suggestedXChromaOffset = copy_src->suggestedXChromaOffset;
+    suggestedYChromaOffset = copy_src->suggestedYChromaOffset;
+    pNext = SafePnextCopy(copy_src->pNext);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImageFormatConstraintsInfoFUCHSIA::safe_VkImageFormatConstraintsInfoFUCHSIA(const VkImageFormatConstraintsInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    requiredFormatFeatures(in_struct->requiredFormatFeatures),
+    flags(in_struct->flags),
+    sysmemFormat(in_struct->sysmemFormat),
+    colorSpaceCount(in_struct->colorSpaceCount),
+    pColorSpaces(nullptr)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIA(in_struct->pColorSpaces);
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIA::safe_VkImageFormatConstraintsInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_IMAGE_FORMAT_CONSTRAINTS_INFO_FUCHSIA),
+    pNext(nullptr),
+    pColorSpaces(nullptr)
+{}
+
+safe_VkImageFormatConstraintsInfoFUCHSIA::safe_VkImageFormatConstraintsInfoFUCHSIA(const safe_VkImageFormatConstraintsInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    flags = copy_src.flags;
+    sysmemFormat = copy_src.sysmemFormat;
+    colorSpaceCount = copy_src.colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIA(*copy_src.pColorSpaces);
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIA& safe_VkImageFormatConstraintsInfoFUCHSIA::operator=(const safe_VkImageFormatConstraintsInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pColorSpaces)
+        delete pColorSpaces;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    requiredFormatFeatures = copy_src.requiredFormatFeatures;
+    flags = copy_src.flags;
+    sysmemFormat = copy_src.sysmemFormat;
+    colorSpaceCount = copy_src.colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (copy_src.pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIA(*copy_src.pColorSpaces);
+
+    return *this;
+}
+
+safe_VkImageFormatConstraintsInfoFUCHSIA::~safe_VkImageFormatConstraintsInfoFUCHSIA()
+{
+    if (pColorSpaces)
+        delete pColorSpaces;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImageFormatConstraintsInfoFUCHSIA::initialize(const VkImageFormatConstraintsInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    requiredFormatFeatures = in_struct->requiredFormatFeatures;
+    flags = in_struct->flags;
+    sysmemFormat = in_struct->sysmemFormat;
+    colorSpaceCount = in_struct->colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (in_struct->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIA(in_struct->pColorSpaces);
+}
+
+void safe_VkImageFormatConstraintsInfoFUCHSIA::initialize(const safe_VkImageFormatConstraintsInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    requiredFormatFeatures = copy_src->requiredFormatFeatures;
+    flags = copy_src->flags;
+    sysmemFormat = copy_src->sysmemFormat;
+    colorSpaceCount = copy_src->colorSpaceCount;
+    pColorSpaces = nullptr;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (copy_src->pColorSpaces)
+        pColorSpaces = new safe_VkSysmemColorSpaceFUCHSIA(*copy_src->pColorSpaces);
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+
+
+safe_VkImageConstraintsInfoFUCHSIA::safe_VkImageConstraintsInfoFUCHSIA(const VkImageConstraintsInfoFUCHSIA* in_struct) :
+    sType(in_struct->sType),
+    createInfoCount(in_struct->createInfoCount),
+    pCreateInfos(nullptr),
+    pFormatConstraints(nullptr),
+    minBufferCount(in_struct->minBufferCount),
+    maxBufferCount(in_struct->maxBufferCount),
+    minBufferCountForCamping(in_struct->minBufferCountForCamping),
+    minBufferCountForDedicatedSlack(in_struct->minBufferCountForDedicatedSlack),
+    minBufferCountForSharedSlack(in_struct->minBufferCountForSharedSlack),
+    flags(in_struct->flags)
+{
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (createInfoCount && in_struct->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&in_struct->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && in_struct->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIA[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&in_struct->pFormatConstraints[i]);
+        }
+    }
+}
+
+safe_VkImageConstraintsInfoFUCHSIA::safe_VkImageConstraintsInfoFUCHSIA() :
+    sType(VK_STRUCTURE_TYPE_IMAGE_CONSTRAINTS_INFO_FUCHSIA),
+    pNext(nullptr),
+    pCreateInfos(nullptr),
+    pFormatConstraints(nullptr)
+{}
+
+safe_VkImageConstraintsInfoFUCHSIA::safe_VkImageConstraintsInfoFUCHSIA(const safe_VkImageConstraintsInfoFUCHSIA& copy_src)
+{
+    sType = copy_src.sType;
+    createInfoCount = copy_src.createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src.minBufferCount;
+    maxBufferCount = copy_src.maxBufferCount;
+    minBufferCountForCamping = copy_src.minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (createInfoCount && copy_src.pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src.pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src.pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIA[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src.pFormatConstraints[i]);
+        }
+    }
+}
+
+safe_VkImageConstraintsInfoFUCHSIA& safe_VkImageConstraintsInfoFUCHSIA::operator=(const safe_VkImageConstraintsInfoFUCHSIA& copy_src)
+{
+    if (&copy_src == this) return *this;
+
+    if (pCreateInfos)
+        delete[] pCreateInfos;
+    if (pFormatConstraints)
+        delete[] pFormatConstraints;
+    if (pNext)
+        FreePnextChain(pNext);
+
+    sType = copy_src.sType;
+    createInfoCount = copy_src.createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src.minBufferCount;
+    maxBufferCount = copy_src.maxBufferCount;
+    minBufferCountForCamping = copy_src.minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src.minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src.minBufferCountForSharedSlack;
+    flags = copy_src.flags;
+    pNext = SafePnextCopy(copy_src.pNext);
+    if (createInfoCount && copy_src.pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src.pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src.pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIA[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src.pFormatConstraints[i]);
+        }
+    }
+
+    return *this;
+}
+
+safe_VkImageConstraintsInfoFUCHSIA::~safe_VkImageConstraintsInfoFUCHSIA()
+{
+    if (pCreateInfos)
+        delete[] pCreateInfos;
+    if (pFormatConstraints)
+        delete[] pFormatConstraints;
+    if (pNext)
+        FreePnextChain(pNext);
+}
+
+void safe_VkImageConstraintsInfoFUCHSIA::initialize(const VkImageConstraintsInfoFUCHSIA* in_struct)
+{
+    sType = in_struct->sType;
+    createInfoCount = in_struct->createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = in_struct->minBufferCount;
+    maxBufferCount = in_struct->maxBufferCount;
+    minBufferCountForCamping = in_struct->minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = in_struct->minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = in_struct->minBufferCountForSharedSlack;
+    flags = in_struct->flags;
+    pNext = SafePnextCopy(in_struct->pNext);
+    if (createInfoCount && in_struct->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&in_struct->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && in_struct->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIA[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&in_struct->pFormatConstraints[i]);
+        }
+    }
+}
+
+void safe_VkImageConstraintsInfoFUCHSIA::initialize(const safe_VkImageConstraintsInfoFUCHSIA* copy_src)
+{
+    sType = copy_src->sType;
+    createInfoCount = copy_src->createInfoCount;
+    pCreateInfos = nullptr;
+    pFormatConstraints = nullptr;
+    minBufferCount = copy_src->minBufferCount;
+    maxBufferCount = copy_src->maxBufferCount;
+    minBufferCountForCamping = copy_src->minBufferCountForCamping;
+    minBufferCountForDedicatedSlack = copy_src->minBufferCountForDedicatedSlack;
+    minBufferCountForSharedSlack = copy_src->minBufferCountForSharedSlack;
+    flags = copy_src->flags;
+    pNext = SafePnextCopy(copy_src->pNext);
+    if (createInfoCount && copy_src->pCreateInfos) {
+        pCreateInfos = new safe_VkImageCreateInfo[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pCreateInfos[i].initialize(&copy_src->pCreateInfos[i]);
+        }
+    }
+    if (createInfoCount && copy_src->pFormatConstraints) {
+        pFormatConstraints = new safe_VkImageFormatConstraintsInfoFUCHSIA[createInfoCount];
+        for (uint32_t i = 0; i < createInfoCount; ++i) {
+            pFormatConstraints[i].initialize(&copy_src->pFormatConstraints[i]);
+        }
+    }
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
 
 
 safe_VkDeviceOrHostAddressKHR::safe_VkDeviceOrHostAddressKHR(const VkDeviceOrHostAddressKHR* in_struct)
@@ -39186,8 +41084,32 @@ void *SafePnextCopy(const void *pNext) {
             break;
 #endif // VK_USE_PLATFORM_ANDROID_KHR
 #ifdef VK_USE_PLATFORM_FUCHSIA
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA:
+            safe_pNext = new safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(reinterpret_cast<const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA:
+            safe_pNext = new safe_VkControlOpsMemoryAllocateInfoFUCHSIA(reinterpret_cast<const VkControlOpsMemoryAllocateInfoFUCHSIA *>(pNext));
+            break;
         case VK_STRUCTURE_TYPE_IMPORT_MEMORY_ZIRCON_HANDLE_INFO_FUCHSIA:
             safe_pNext = new safe_VkImportMemoryZirconHandleInfoFUCHSIA(reinterpret_cast<const VkImportMemoryZirconHandleInfoFUCHSIA *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIAX:
+            safe_pNext = new safe_VkImportMemoryBufferCollectionFUCHSIAX(reinterpret_cast<const VkImportMemoryBufferCollectionFUCHSIAX *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIAX:
+            safe_pNext = new safe_VkBufferCollectionImageCreateInfoFUCHSIAX(reinterpret_cast<const VkBufferCollectionImageCreateInfoFUCHSIAX *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIAX:
+            safe_pNext = new safe_VkBufferCollectionBufferCreateInfoFUCHSIAX(reinterpret_cast<const VkBufferCollectionBufferCreateInfoFUCHSIAX *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA:
+            safe_pNext = new safe_VkImportMemoryBufferCollectionFUCHSIA(reinterpret_cast<const VkImportMemoryBufferCollectionFUCHSIA *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIA:
+            safe_pNext = new safe_VkBufferCollectionImageCreateInfoFUCHSIA(reinterpret_cast<const VkBufferCollectionImageCreateInfoFUCHSIA *>(pNext));
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIA:
+            safe_pNext = new safe_VkBufferCollectionBufferCreateInfoFUCHSIA(reinterpret_cast<const VkBufferCollectionBufferCreateInfoFUCHSIA *>(pNext));
             break;
 #endif // VK_USE_PLATFORM_FUCHSIA
 #ifdef VK_USE_PLATFORM_GGP
@@ -40044,8 +41966,32 @@ void FreePnextChain(const void *pNext) {
             break;
 #endif // VK_USE_PLATFORM_ANDROID_KHR
 #ifdef VK_USE_PLATFORM_FUCHSIA
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_CONTROL_PROPERTIES_FUCHSIA:
+            delete reinterpret_cast<const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_CONTROL_OPS_MEMORY_ALLOCATE_INFO_FUCHSIA:
+            delete reinterpret_cast<const safe_VkControlOpsMemoryAllocateInfoFUCHSIA *>(header);
+            break;
         case VK_STRUCTURE_TYPE_IMPORT_MEMORY_ZIRCON_HANDLE_INFO_FUCHSIA:
             delete reinterpret_cast<const safe_VkImportMemoryZirconHandleInfoFUCHSIA *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIAX:
+            delete reinterpret_cast<const safe_VkImportMemoryBufferCollectionFUCHSIAX *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIAX:
+            delete reinterpret_cast<const safe_VkBufferCollectionImageCreateInfoFUCHSIAX *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIAX:
+            delete reinterpret_cast<const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_IMPORT_MEMORY_BUFFER_COLLECTION_FUCHSIA:
+            delete reinterpret_cast<const safe_VkImportMemoryBufferCollectionFUCHSIA *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_IMAGE_CREATE_INFO_FUCHSIA:
+            delete reinterpret_cast<const safe_VkBufferCollectionImageCreateInfoFUCHSIA *>(header);
+            break;
+        case VK_STRUCTURE_TYPE_BUFFER_COLLECTION_BUFFER_CREATE_INFO_FUCHSIA:
+            delete reinterpret_cast<const safe_VkBufferCollectionBufferCreateInfoFUCHSIA *>(header);
             break;
 #endif // VK_USE_PLATFORM_FUCHSIA
 #ifdef VK_USE_PLATFORM_GGP

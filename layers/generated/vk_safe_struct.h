@@ -8393,6 +8393,84 @@ struct safe_VkMutableDescriptorTypeCreateInfoVALVE {
 };
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkMemoryOpFlagsFUCHSIA wholeMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA endMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA startMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA arbitraryMemoryOperations;
+    VkMemoryOpFlagsFUCHSIA initialMemoryOperations;
+    VkDeviceSize memoryOperationGranularity;
+    uint32_t memoryTypeBits;
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& operator=(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA& copy_src);
+    safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA();
+    ~safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA();
+    void initialize(const VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* in_struct);
+    void initialize(const safe_VkPhysicalDeviceMemoryControlPropertiesFUCHSIA* copy_src);
+    VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *ptr() { return reinterpret_cast<VkPhysicalDeviceMemoryControlPropertiesFUCHSIA *>(this); }
+    VkPhysicalDeviceMemoryControlPropertiesFUCHSIA const *ptr() const { return reinterpret_cast<VkPhysicalDeviceMemoryControlPropertiesFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkMemoryRangeFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkDeviceMemory memory;
+    VkDeviceSize offset;
+    VkDeviceSize size;
+    safe_VkMemoryRangeFUCHSIA(const VkMemoryRangeFUCHSIA* in_struct);
+    safe_VkMemoryRangeFUCHSIA(const safe_VkMemoryRangeFUCHSIA& copy_src);
+    safe_VkMemoryRangeFUCHSIA& operator=(const safe_VkMemoryRangeFUCHSIA& copy_src);
+    safe_VkMemoryRangeFUCHSIA();
+    ~safe_VkMemoryRangeFUCHSIA();
+    void initialize(const VkMemoryRangeFUCHSIA* in_struct);
+    void initialize(const safe_VkMemoryRangeFUCHSIA* copy_src);
+    VkMemoryRangeFUCHSIA *ptr() { return reinterpret_cast<VkMemoryRangeFUCHSIA *>(this); }
+    VkMemoryRangeFUCHSIA const *ptr() const { return reinterpret_cast<VkMemoryRangeFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkMemoryOpResultFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    VkDeviceSize discardedOffset;
+    VkDeviceSize discardedSize;
+    safe_VkMemoryOpResultFUCHSIA(const VkMemoryOpResultFUCHSIA* in_struct);
+    safe_VkMemoryOpResultFUCHSIA(const safe_VkMemoryOpResultFUCHSIA& copy_src);
+    safe_VkMemoryOpResultFUCHSIA& operator=(const safe_VkMemoryOpResultFUCHSIA& copy_src);
+    safe_VkMemoryOpResultFUCHSIA();
+    ~safe_VkMemoryOpResultFUCHSIA();
+    void initialize(const VkMemoryOpResultFUCHSIA* in_struct);
+    void initialize(const safe_VkMemoryOpResultFUCHSIA* copy_src);
+    VkMemoryOpResultFUCHSIA *ptr() { return reinterpret_cast<VkMemoryOpResultFUCHSIA *>(this); }
+    VkMemoryOpResultFUCHSIA const *ptr() const { return reinterpret_cast<VkMemoryOpResultFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkControlOpsMemoryAllocateInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkMemoryOpFlagsFUCHSIA supportedOperations;
+    VkMemoryOpFlagsFUCHSIA initialOperations;
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA& operator=(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA& copy_src);
+    safe_VkControlOpsMemoryAllocateInfoFUCHSIA();
+    ~safe_VkControlOpsMemoryAllocateInfoFUCHSIA();
+    void initialize(const VkControlOpsMemoryAllocateInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkControlOpsMemoryAllocateInfoFUCHSIA* copy_src);
+    VkControlOpsMemoryAllocateInfoFUCHSIA *ptr() { return reinterpret_cast<VkControlOpsMemoryAllocateInfoFUCHSIA *>(this); }
+    VkControlOpsMemoryAllocateInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkControlOpsMemoryAllocateInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
 struct safe_VkImportMemoryZirconHandleInfoFUCHSIA {
     VkStructureType sType;
     const void* pNext;
@@ -8483,6 +8561,204 @@ struct safe_VkSemaphoreGetZirconHandleInfoFUCHSIA {
 };
 #endif // VK_USE_PLATFORM_FUCHSIA
 
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionCreateInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    zx_handle_t collectionToken;
+    safe_VkBufferCollectionCreateInfoFUCHSIAX(const VkBufferCollectionCreateInfoFUCHSIAX* in_struct);
+    safe_VkBufferCollectionCreateInfoFUCHSIAX(const safe_VkBufferCollectionCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionCreateInfoFUCHSIAX& operator=(const safe_VkBufferCollectionCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionCreateInfoFUCHSIAX();
+    ~safe_VkBufferCollectionCreateInfoFUCHSIAX();
+    void initialize(const VkBufferCollectionCreateInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferCollectionCreateInfoFUCHSIAX* copy_src);
+    VkBufferCollectionCreateInfoFUCHSIAX *ptr() { return reinterpret_cast<VkBufferCollectionCreateInfoFUCHSIAX *>(this); }
+    VkBufferCollectionCreateInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferCollectionCreateInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImportMemoryBufferCollectionFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIAX collection;
+    uint32_t index;
+    safe_VkImportMemoryBufferCollectionFUCHSIAX(const VkImportMemoryBufferCollectionFUCHSIAX* in_struct);
+    safe_VkImportMemoryBufferCollectionFUCHSIAX(const safe_VkImportMemoryBufferCollectionFUCHSIAX& copy_src);
+    safe_VkImportMemoryBufferCollectionFUCHSIAX& operator=(const safe_VkImportMemoryBufferCollectionFUCHSIAX& copy_src);
+    safe_VkImportMemoryBufferCollectionFUCHSIAX();
+    ~safe_VkImportMemoryBufferCollectionFUCHSIAX();
+    void initialize(const VkImportMemoryBufferCollectionFUCHSIAX* in_struct);
+    void initialize(const safe_VkImportMemoryBufferCollectionFUCHSIAX* copy_src);
+    VkImportMemoryBufferCollectionFUCHSIAX *ptr() { return reinterpret_cast<VkImportMemoryBufferCollectionFUCHSIAX *>(this); }
+    VkImportMemoryBufferCollectionFUCHSIAX const *ptr() const { return reinterpret_cast<VkImportMemoryBufferCollectionFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionImageCreateInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIAX collection;
+    uint32_t index;
+    safe_VkBufferCollectionImageCreateInfoFUCHSIAX(const VkBufferCollectionImageCreateInfoFUCHSIAX* in_struct);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIAX(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIAX& operator=(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIAX();
+    ~safe_VkBufferCollectionImageCreateInfoFUCHSIAX();
+    void initialize(const VkBufferCollectionImageCreateInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferCollectionImageCreateInfoFUCHSIAX* copy_src);
+    VkBufferCollectionImageCreateInfoFUCHSIAX *ptr() { return reinterpret_cast<VkBufferCollectionImageCreateInfoFUCHSIAX *>(this); }
+    VkBufferCollectionImageCreateInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferCollectionImageCreateInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferConstraintsInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    safe_VkBufferCreateInfo* pBufferCreateInfo;
+    VkFormatFeatureFlags requiredFormatFeatures;
+    uint32_t minCount;
+    safe_VkBufferConstraintsInfoFUCHSIAX(const VkBufferConstraintsInfoFUCHSIAX* in_struct);
+    safe_VkBufferConstraintsInfoFUCHSIAX(const safe_VkBufferConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkBufferConstraintsInfoFUCHSIAX& operator=(const safe_VkBufferConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkBufferConstraintsInfoFUCHSIAX();
+    ~safe_VkBufferConstraintsInfoFUCHSIAX();
+    void initialize(const VkBufferConstraintsInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferConstraintsInfoFUCHSIAX* copy_src);
+    VkBufferConstraintsInfoFUCHSIAX *ptr() { return reinterpret_cast<VkBufferConstraintsInfoFUCHSIAX *>(this); }
+    VkBufferConstraintsInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferConstraintsInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionBufferCreateInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIAX collection;
+    uint32_t index;
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIAX(const VkBufferCollectionBufferCreateInfoFUCHSIAX* in_struct);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIAX(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& operator=(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX& copy_src);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIAX();
+    ~safe_VkBufferCollectionBufferCreateInfoFUCHSIAX();
+    void initialize(const VkBufferCollectionBufferCreateInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferCollectionBufferCreateInfoFUCHSIAX* copy_src);
+    VkBufferCollectionBufferCreateInfoFUCHSIAX *ptr() { return reinterpret_cast<VkBufferCollectionBufferCreateInfoFUCHSIAX *>(this); }
+    VkBufferCollectionBufferCreateInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferCollectionBufferCreateInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionPropertiesFUCHSIAX {
+    VkStructureType sType;
+    void* pNext;
+    uint32_t memoryTypeBits;
+    uint32_t count;
+    safe_VkBufferCollectionPropertiesFUCHSIAX(const VkBufferCollectionPropertiesFUCHSIAX* in_struct);
+    safe_VkBufferCollectionPropertiesFUCHSIAX(const safe_VkBufferCollectionPropertiesFUCHSIAX& copy_src);
+    safe_VkBufferCollectionPropertiesFUCHSIAX& operator=(const safe_VkBufferCollectionPropertiesFUCHSIAX& copy_src);
+    safe_VkBufferCollectionPropertiesFUCHSIAX();
+    ~safe_VkBufferCollectionPropertiesFUCHSIAX();
+    void initialize(const VkBufferCollectionPropertiesFUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferCollectionPropertiesFUCHSIAX* copy_src);
+    VkBufferCollectionPropertiesFUCHSIAX *ptr() { return reinterpret_cast<VkBufferCollectionPropertiesFUCHSIAX *>(this); }
+    VkBufferCollectionPropertiesFUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferCollectionPropertiesFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkSysmemColorSpaceFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    uint32_t colorSpace;
+    safe_VkSysmemColorSpaceFUCHSIAX(const VkSysmemColorSpaceFUCHSIAX* in_struct);
+    safe_VkSysmemColorSpaceFUCHSIAX(const safe_VkSysmemColorSpaceFUCHSIAX& copy_src);
+    safe_VkSysmemColorSpaceFUCHSIAX& operator=(const safe_VkSysmemColorSpaceFUCHSIAX& copy_src);
+    safe_VkSysmemColorSpaceFUCHSIAX();
+    ~safe_VkSysmemColorSpaceFUCHSIAX();
+    void initialize(const VkSysmemColorSpaceFUCHSIAX* in_struct);
+    void initialize(const safe_VkSysmemColorSpaceFUCHSIAX* copy_src);
+    VkSysmemColorSpaceFUCHSIAX *ptr() { return reinterpret_cast<VkSysmemColorSpaceFUCHSIAX *>(this); }
+    VkSysmemColorSpaceFUCHSIAX const *ptr() const { return reinterpret_cast<VkSysmemColorSpaceFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionProperties2FUCHSIAX {
+    VkStructureType sType;
+    void* pNext;
+    uint32_t memoryTypeBits;
+    uint32_t bufferCount;
+    uint32_t createInfoIndex;
+    uint64_t sysmemFormat;
+    VkFormatFeatureFlags formatFeatures;
+    safe_VkSysmemColorSpaceFUCHSIAX colorSpace;
+    VkComponentMapping samplerYcbcrConversionComponents;
+    VkSamplerYcbcrModelConversion suggestedYcbcrModel;
+    VkSamplerYcbcrRange suggestedYcbcrRange;
+    VkChromaLocation suggestedXChromaOffset;
+    VkChromaLocation suggestedYChromaOffset;
+    safe_VkBufferCollectionProperties2FUCHSIAX(const VkBufferCollectionProperties2FUCHSIAX* in_struct);
+    safe_VkBufferCollectionProperties2FUCHSIAX(const safe_VkBufferCollectionProperties2FUCHSIAX& copy_src);
+    safe_VkBufferCollectionProperties2FUCHSIAX& operator=(const safe_VkBufferCollectionProperties2FUCHSIAX& copy_src);
+    safe_VkBufferCollectionProperties2FUCHSIAX();
+    ~safe_VkBufferCollectionProperties2FUCHSIAX();
+    void initialize(const VkBufferCollectionProperties2FUCHSIAX* in_struct);
+    void initialize(const safe_VkBufferCollectionProperties2FUCHSIAX* copy_src);
+    VkBufferCollectionProperties2FUCHSIAX *ptr() { return reinterpret_cast<VkBufferCollectionProperties2FUCHSIAX *>(this); }
+    VkBufferCollectionProperties2FUCHSIAX const *ptr() const { return reinterpret_cast<VkBufferCollectionProperties2FUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImageFormatConstraintsInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    VkFormatFeatureFlags requiredFormatFeatures;
+    VkImageFormatConstraintsFlagsFUCHSIAX flags;
+    uint64_t sysmemFormat;
+    uint32_t colorSpaceCount;
+    safe_VkSysmemColorSpaceFUCHSIAX* pColorSpaces;
+    safe_VkImageFormatConstraintsInfoFUCHSIAX(const VkImageFormatConstraintsInfoFUCHSIAX* in_struct);
+    safe_VkImageFormatConstraintsInfoFUCHSIAX(const safe_VkImageFormatConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkImageFormatConstraintsInfoFUCHSIAX& operator=(const safe_VkImageFormatConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkImageFormatConstraintsInfoFUCHSIAX();
+    ~safe_VkImageFormatConstraintsInfoFUCHSIAX();
+    void initialize(const VkImageFormatConstraintsInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkImageFormatConstraintsInfoFUCHSIAX* copy_src);
+    VkImageFormatConstraintsInfoFUCHSIAX *ptr() { return reinterpret_cast<VkImageFormatConstraintsInfoFUCHSIAX *>(this); }
+    VkImageFormatConstraintsInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkImageFormatConstraintsInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImageConstraintsInfoFUCHSIAX {
+    VkStructureType sType;
+    const void* pNext;
+    uint32_t createInfoCount;
+    safe_VkImageCreateInfo* pCreateInfos;
+    safe_VkImageFormatConstraintsInfoFUCHSIAX* pFormatConstraints;
+    uint32_t minBufferCount;
+    uint32_t maxBufferCount;
+    uint32_t minBufferCountForCamping;
+    uint32_t minBufferCountForDedicatedSlack;
+    uint32_t minBufferCountForSharedSlack;
+    VkImageConstraintsInfoFlagsFUCHSIAX flags;
+    safe_VkImageConstraintsInfoFUCHSIAX(const VkImageConstraintsInfoFUCHSIAX* in_struct);
+    safe_VkImageConstraintsInfoFUCHSIAX(const safe_VkImageConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkImageConstraintsInfoFUCHSIAX& operator=(const safe_VkImageConstraintsInfoFUCHSIAX& copy_src);
+    safe_VkImageConstraintsInfoFUCHSIAX();
+    ~safe_VkImageConstraintsInfoFUCHSIAX();
+    void initialize(const VkImageConstraintsInfoFUCHSIAX* in_struct);
+    void initialize(const safe_VkImageConstraintsInfoFUCHSIAX* copy_src);
+    VkImageConstraintsInfoFUCHSIAX *ptr() { return reinterpret_cast<VkImageConstraintsInfoFUCHSIAX *>(this); }
+    VkImageConstraintsInfoFUCHSIAX const *ptr() const { return reinterpret_cast<VkImageConstraintsInfoFUCHSIAX const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 struct safe_VkScreenSurfaceCreateInfoQNX {
     VkStructureType sType;
@@ -8501,6 +8777,204 @@ struct safe_VkScreenSurfaceCreateInfoQNX {
     VkScreenSurfaceCreateInfoQNX const *ptr() const { return reinterpret_cast<VkScreenSurfaceCreateInfoQNX const *>(this); }
 };
 #endif // VK_USE_PLATFORM_SCREEN_QNX
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionCreateInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    zx_handle_t collectionToken;
+    safe_VkBufferCollectionCreateInfoFUCHSIA(const VkBufferCollectionCreateInfoFUCHSIA* in_struct);
+    safe_VkBufferCollectionCreateInfoFUCHSIA(const safe_VkBufferCollectionCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionCreateInfoFUCHSIA& operator=(const safe_VkBufferCollectionCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionCreateInfoFUCHSIA();
+    ~safe_VkBufferCollectionCreateInfoFUCHSIA();
+    void initialize(const VkBufferCollectionCreateInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkBufferCollectionCreateInfoFUCHSIA* copy_src);
+    VkBufferCollectionCreateInfoFUCHSIA *ptr() { return reinterpret_cast<VkBufferCollectionCreateInfoFUCHSIA *>(this); }
+    VkBufferCollectionCreateInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkBufferCollectionCreateInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImportMemoryBufferCollectionFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIA collection;
+    uint32_t index;
+    safe_VkImportMemoryBufferCollectionFUCHSIA(const VkImportMemoryBufferCollectionFUCHSIA* in_struct);
+    safe_VkImportMemoryBufferCollectionFUCHSIA(const safe_VkImportMemoryBufferCollectionFUCHSIA& copy_src);
+    safe_VkImportMemoryBufferCollectionFUCHSIA& operator=(const safe_VkImportMemoryBufferCollectionFUCHSIA& copy_src);
+    safe_VkImportMemoryBufferCollectionFUCHSIA();
+    ~safe_VkImportMemoryBufferCollectionFUCHSIA();
+    void initialize(const VkImportMemoryBufferCollectionFUCHSIA* in_struct);
+    void initialize(const safe_VkImportMemoryBufferCollectionFUCHSIA* copy_src);
+    VkImportMemoryBufferCollectionFUCHSIA *ptr() { return reinterpret_cast<VkImportMemoryBufferCollectionFUCHSIA *>(this); }
+    VkImportMemoryBufferCollectionFUCHSIA const *ptr() const { return reinterpret_cast<VkImportMemoryBufferCollectionFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionImageCreateInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIA collection;
+    uint32_t index;
+    safe_VkBufferCollectionImageCreateInfoFUCHSIA(const VkBufferCollectionImageCreateInfoFUCHSIA* in_struct);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIA(const safe_VkBufferCollectionImageCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIA& operator=(const safe_VkBufferCollectionImageCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionImageCreateInfoFUCHSIA();
+    ~safe_VkBufferCollectionImageCreateInfoFUCHSIA();
+    void initialize(const VkBufferCollectionImageCreateInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkBufferCollectionImageCreateInfoFUCHSIA* copy_src);
+    VkBufferCollectionImageCreateInfoFUCHSIA *ptr() { return reinterpret_cast<VkBufferCollectionImageCreateInfoFUCHSIA *>(this); }
+    VkBufferCollectionImageCreateInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkBufferCollectionImageCreateInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferConstraintsInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    safe_VkBufferCreateInfo* pBufferCreateInfo;
+    VkFormatFeatureFlags requiredFormatFeatures;
+    uint32_t minCount;
+    safe_VkBufferConstraintsInfoFUCHSIA(const VkBufferConstraintsInfoFUCHSIA* in_struct);
+    safe_VkBufferConstraintsInfoFUCHSIA(const safe_VkBufferConstraintsInfoFUCHSIA& copy_src);
+    safe_VkBufferConstraintsInfoFUCHSIA& operator=(const safe_VkBufferConstraintsInfoFUCHSIA& copy_src);
+    safe_VkBufferConstraintsInfoFUCHSIA();
+    ~safe_VkBufferConstraintsInfoFUCHSIA();
+    void initialize(const VkBufferConstraintsInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkBufferConstraintsInfoFUCHSIA* copy_src);
+    VkBufferConstraintsInfoFUCHSIA *ptr() { return reinterpret_cast<VkBufferConstraintsInfoFUCHSIA *>(this); }
+    VkBufferConstraintsInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkBufferConstraintsInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionBufferCreateInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkBufferCollectionFUCHSIA collection;
+    uint32_t index;
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIA(const VkBufferCollectionBufferCreateInfoFUCHSIA* in_struct);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIA(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIA& operator=(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA& copy_src);
+    safe_VkBufferCollectionBufferCreateInfoFUCHSIA();
+    ~safe_VkBufferCollectionBufferCreateInfoFUCHSIA();
+    void initialize(const VkBufferCollectionBufferCreateInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkBufferCollectionBufferCreateInfoFUCHSIA* copy_src);
+    VkBufferCollectionBufferCreateInfoFUCHSIA *ptr() { return reinterpret_cast<VkBufferCollectionBufferCreateInfoFUCHSIA *>(this); }
+    VkBufferCollectionBufferCreateInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkBufferCollectionBufferCreateInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionPropertiesFUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    uint32_t memoryTypeBits;
+    uint32_t count;
+    safe_VkBufferCollectionPropertiesFUCHSIA(const VkBufferCollectionPropertiesFUCHSIA* in_struct);
+    safe_VkBufferCollectionPropertiesFUCHSIA(const safe_VkBufferCollectionPropertiesFUCHSIA& copy_src);
+    safe_VkBufferCollectionPropertiesFUCHSIA& operator=(const safe_VkBufferCollectionPropertiesFUCHSIA& copy_src);
+    safe_VkBufferCollectionPropertiesFUCHSIA();
+    ~safe_VkBufferCollectionPropertiesFUCHSIA();
+    void initialize(const VkBufferCollectionPropertiesFUCHSIA* in_struct);
+    void initialize(const safe_VkBufferCollectionPropertiesFUCHSIA* copy_src);
+    VkBufferCollectionPropertiesFUCHSIA *ptr() { return reinterpret_cast<VkBufferCollectionPropertiesFUCHSIA *>(this); }
+    VkBufferCollectionPropertiesFUCHSIA const *ptr() const { return reinterpret_cast<VkBufferCollectionPropertiesFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkSysmemColorSpaceFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    uint32_t colorSpace;
+    safe_VkSysmemColorSpaceFUCHSIA(const VkSysmemColorSpaceFUCHSIA* in_struct);
+    safe_VkSysmemColorSpaceFUCHSIA(const safe_VkSysmemColorSpaceFUCHSIA& copy_src);
+    safe_VkSysmemColorSpaceFUCHSIA& operator=(const safe_VkSysmemColorSpaceFUCHSIA& copy_src);
+    safe_VkSysmemColorSpaceFUCHSIA();
+    ~safe_VkSysmemColorSpaceFUCHSIA();
+    void initialize(const VkSysmemColorSpaceFUCHSIA* in_struct);
+    void initialize(const safe_VkSysmemColorSpaceFUCHSIA* copy_src);
+    VkSysmemColorSpaceFUCHSIA *ptr() { return reinterpret_cast<VkSysmemColorSpaceFUCHSIA *>(this); }
+    VkSysmemColorSpaceFUCHSIA const *ptr() const { return reinterpret_cast<VkSysmemColorSpaceFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkBufferCollectionProperties2FUCHSIA {
+    VkStructureType sType;
+    void* pNext;
+    uint32_t memoryTypeBits;
+    uint32_t bufferCount;
+    uint32_t createInfoIndex;
+    uint64_t sysmemFormat;
+    VkFormatFeatureFlags formatFeatures;
+    safe_VkSysmemColorSpaceFUCHSIA colorSpace;
+    VkComponentMapping samplerYcbcrConversionComponents;
+    VkSamplerYcbcrModelConversion suggestedYcbcrModel;
+    VkSamplerYcbcrRange suggestedYcbcrRange;
+    VkChromaLocation suggestedXChromaOffset;
+    VkChromaLocation suggestedYChromaOffset;
+    safe_VkBufferCollectionProperties2FUCHSIA(const VkBufferCollectionProperties2FUCHSIA* in_struct);
+    safe_VkBufferCollectionProperties2FUCHSIA(const safe_VkBufferCollectionProperties2FUCHSIA& copy_src);
+    safe_VkBufferCollectionProperties2FUCHSIA& operator=(const safe_VkBufferCollectionProperties2FUCHSIA& copy_src);
+    safe_VkBufferCollectionProperties2FUCHSIA();
+    ~safe_VkBufferCollectionProperties2FUCHSIA();
+    void initialize(const VkBufferCollectionProperties2FUCHSIA* in_struct);
+    void initialize(const safe_VkBufferCollectionProperties2FUCHSIA* copy_src);
+    VkBufferCollectionProperties2FUCHSIA *ptr() { return reinterpret_cast<VkBufferCollectionProperties2FUCHSIA *>(this); }
+    VkBufferCollectionProperties2FUCHSIA const *ptr() const { return reinterpret_cast<VkBufferCollectionProperties2FUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImageFormatConstraintsInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    VkFormatFeatureFlags requiredFormatFeatures;
+    VkImageFormatConstraintsFlagsFUCHSIA flags;
+    uint64_t sysmemFormat;
+    uint32_t colorSpaceCount;
+    safe_VkSysmemColorSpaceFUCHSIA* pColorSpaces;
+    safe_VkImageFormatConstraintsInfoFUCHSIA(const VkImageFormatConstraintsInfoFUCHSIA* in_struct);
+    safe_VkImageFormatConstraintsInfoFUCHSIA(const safe_VkImageFormatConstraintsInfoFUCHSIA& copy_src);
+    safe_VkImageFormatConstraintsInfoFUCHSIA& operator=(const safe_VkImageFormatConstraintsInfoFUCHSIA& copy_src);
+    safe_VkImageFormatConstraintsInfoFUCHSIA();
+    ~safe_VkImageFormatConstraintsInfoFUCHSIA();
+    void initialize(const VkImageFormatConstraintsInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkImageFormatConstraintsInfoFUCHSIA* copy_src);
+    VkImageFormatConstraintsInfoFUCHSIA *ptr() { return reinterpret_cast<VkImageFormatConstraintsInfoFUCHSIA *>(this); }
+    VkImageFormatConstraintsInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkImageFormatConstraintsInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+struct safe_VkImageConstraintsInfoFUCHSIA {
+    VkStructureType sType;
+    const void* pNext;
+    uint32_t createInfoCount;
+    safe_VkImageCreateInfo* pCreateInfos;
+    safe_VkImageFormatConstraintsInfoFUCHSIA* pFormatConstraints;
+    uint32_t minBufferCount;
+    uint32_t maxBufferCount;
+    uint32_t minBufferCountForCamping;
+    uint32_t minBufferCountForDedicatedSlack;
+    uint32_t minBufferCountForSharedSlack;
+    VkImageConstraintsInfoFlagsFUCHSIA flags;
+    safe_VkImageConstraintsInfoFUCHSIA(const VkImageConstraintsInfoFUCHSIA* in_struct);
+    safe_VkImageConstraintsInfoFUCHSIA(const safe_VkImageConstraintsInfoFUCHSIA& copy_src);
+    safe_VkImageConstraintsInfoFUCHSIA& operator=(const safe_VkImageConstraintsInfoFUCHSIA& copy_src);
+    safe_VkImageConstraintsInfoFUCHSIA();
+    ~safe_VkImageConstraintsInfoFUCHSIA();
+    void initialize(const VkImageConstraintsInfoFUCHSIA* in_struct);
+    void initialize(const safe_VkImageConstraintsInfoFUCHSIA* copy_src);
+    VkImageConstraintsInfoFUCHSIA *ptr() { return reinterpret_cast<VkImageConstraintsInfoFUCHSIA *>(this); }
+    VkImageConstraintsInfoFUCHSIA const *ptr() const { return reinterpret_cast<VkImageConstraintsInfoFUCHSIA const *>(this); }
+};
+#endif // VK_USE_PLATFORM_FUCHSIA
 
 union safe_VkDeviceOrHostAddressKHR {
     VkDeviceAddress deviceAddress;

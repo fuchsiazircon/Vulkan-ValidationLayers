@@ -926,6 +926,11 @@ void ValidationStateTracker::AddMemObjInfo(void *object, const VkDeviceMemory me
         mem_info->export_handle_type_flags = export_info->handleTypes;
     }
 
+    auto supports_memory_control = lvl_find_in_chain<VkControlOpsMemoryAllocateInfoFUCHSIA>(pAllocateInfo->pNext);
+    if (supports_memory_control && supports_memory_control->supportedOperations) {
+        mem_info->supports_memory_control = true;;
+    }
+
     auto alloc_flags = LvlFindInChain<VkMemoryAllocateFlagsInfo>(pAllocateInfo->pNext);
     if (alloc_flags) {
         auto dev_mask = alloc_flags->deviceMask;
@@ -4586,7 +4591,7 @@ void ValidationStateTracker::RecordRenderPassDAG(RenderPassCreateVersion rp_vers
             const auto prev_pass = prev.first->pass;
             const auto &prev_depends = pass_depends[prev_pass];
             for (uint32_t j = 0; j < prev_pass; j++) {
-                depends[j] = depends[j] | prev_depends[j];
+                depends[j] = depends[j] || prev_depends[j];
             }
             depends[prev_pass] = true;
         }
@@ -5396,6 +5401,16 @@ void ValidationStateTracker::PostCallRecordCreateAndroidSurfaceKHR(VkInstance in
     RecordVulkanSurface(pSurface);
 }
 #endif  // VK_USE_PLATFORM_ANDROID_KHR
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+void ValidationStateTracker::PostCallRecordCreateImagePipeSurfaceFUCHSIA(VkInstance instance,
+                                                                         const VkImagePipeSurfaceCreateInfoFUCHSIA *pCreateInfo,
+                                                                         const VkAllocationCallbacks *pAllocator,
+                                                                         VkSurfaceKHR *pSurface, VkResult result) {
+    if (VK_SUCCESS != result) return;
+    RecordVulkanSurface(pSurface);
+}
+#endif  // VK_USE_PLATFORM_FUCHSIA
 
 #ifdef VK_USE_PLATFORM_IOS_MVK
 void ValidationStateTracker::PostCallRecordCreateIOSSurfaceMVK(VkInstance instance, const VkIOSSurfaceCreateInfoMVK *pCreateInfo,

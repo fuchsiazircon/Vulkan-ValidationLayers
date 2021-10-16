@@ -1,4 +1,4 @@
-#!/usr/bin/python2
+#!/usr/bin/env python2.7
 
 # Copyright (C) 2019 The ANGLE Project Authors.
 #

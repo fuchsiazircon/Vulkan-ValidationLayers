@@ -994,6 +994,9 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateCmdSetFragmentShadingRateEnumNV,
     InterceptIdPreCallRecordCmdSetFragmentShadingRateEnumNV,
     InterceptIdPostCallRecordCmdSetFragmentShadingRateEnumNV,
+    InterceptIdPreCallValidateModifyMemoryRangesFUCHSIA,
+    InterceptIdPreCallRecordModifyMemoryRangesFUCHSIA,
+    InterceptIdPostCallRecordModifyMemoryRangesFUCHSIA,
     InterceptIdPreCallValidateGetMemoryZirconHandleFUCHSIA,
     InterceptIdPreCallRecordGetMemoryZirconHandleFUCHSIA,
     InterceptIdPostCallRecordGetMemoryZirconHandleFUCHSIA,
@@ -1006,6 +1009,51 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateGetSemaphoreZirconHandleFUCHSIA,
     InterceptIdPreCallRecordGetSemaphoreZirconHandleFUCHSIA,
     InterceptIdPostCallRecordGetSemaphoreZirconHandleFUCHSIA,
+    InterceptIdPreCallValidateCreateBufferCollectionFUCHSIAX,
+    InterceptIdPreCallRecordCreateBufferCollectionFUCHSIAX,
+    InterceptIdPostCallRecordCreateBufferCollectionFUCHSIAX,
+    InterceptIdPreCallValidateSetBufferCollectionConstraintsFUCHSIAX,
+    InterceptIdPreCallRecordSetBufferCollectionConstraintsFUCHSIAX,
+    InterceptIdPostCallRecordSetBufferCollectionConstraintsFUCHSIAX,
+    InterceptIdPreCallValidateSetBufferCollectionImageConstraintsFUCHSIAX,
+    InterceptIdPreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX,
+    InterceptIdPostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX,
+    InterceptIdPreCallValidateSetBufferCollectionBufferConstraintsFUCHSIAX,
+    InterceptIdPreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX,
+    InterceptIdPostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX,
+    InterceptIdPreCallValidateDestroyBufferCollectionFUCHSIAX,
+    InterceptIdPreCallRecordDestroyBufferCollectionFUCHSIAX,
+    InterceptIdPostCallRecordDestroyBufferCollectionFUCHSIAX,
+    InterceptIdPreCallValidateGetBufferCollectionPropertiesFUCHSIAX,
+    InterceptIdPreCallRecordGetBufferCollectionPropertiesFUCHSIAX,
+    InterceptIdPostCallRecordGetBufferCollectionPropertiesFUCHSIAX,
+    InterceptIdPreCallValidateGetBufferCollectionProperties2FUCHSIAX,
+    InterceptIdPreCallRecordGetBufferCollectionProperties2FUCHSIAX,
+    InterceptIdPostCallRecordGetBufferCollectionProperties2FUCHSIAX,
+    InterceptIdPreCallValidateCreateBufferCollectionFUCHSIA,
+    InterceptIdPreCallRecordCreateBufferCollectionFUCHSIA,
+    InterceptIdPostCallRecordCreateBufferCollectionFUCHSIA,
+    InterceptIdPreCallValidateSetBufferCollectionConstraintsFUCHSIA,
+    InterceptIdPreCallRecordSetBufferCollectionConstraintsFUCHSIA,
+    InterceptIdPostCallRecordSetBufferCollectionConstraintsFUCHSIA,
+    InterceptIdPreCallValidateSetBufferCollectionImageConstraintsFUCHSIA,
+    InterceptIdPreCallRecordSetBufferCollectionImageConstraintsFUCHSIA,
+    InterceptIdPostCallRecordSetBufferCollectionImageConstraintsFUCHSIA,
+    InterceptIdPreCallValidateSetBufferCollectionBufferConstraintsFUCHSIA,
+    InterceptIdPreCallRecordSetBufferCollectionBufferConstraintsFUCHSIA,
+    InterceptIdPostCallRecordSetBufferCollectionBufferConstraintsFUCHSIA,
+    InterceptIdPreCallValidateDestroyBufferCollectionFUCHSIA,
+    InterceptIdPreCallRecordDestroyBufferCollectionFUCHSIA,
+    InterceptIdPostCallRecordDestroyBufferCollectionFUCHSIA,
+    InterceptIdPreCallValidateGetBufferCollectionPropertiesFUCHSIA,
+    InterceptIdPreCallRecordGetBufferCollectionPropertiesFUCHSIA,
+    InterceptIdPostCallRecordGetBufferCollectionPropertiesFUCHSIA,
+    InterceptIdPreCallValidateGetBufferCollectionProperties2FUCHSIA,
+    InterceptIdPreCallRecordGetBufferCollectionProperties2FUCHSIA,
+    InterceptIdPostCallRecordGetBufferCollectionProperties2FUCHSIA,
+    InterceptIdPreCallValidateTrimCompactImageDeviceMemoryFUCHSIA,
+    InterceptIdPreCallRecordTrimCompactImageDeviceMemoryFUCHSIA,
+    InterceptIdPostCallRecordTrimCompactImageDeviceMemoryFUCHSIA,
     InterceptIdPreCallValidateCreateAccelerationStructureKHR,
     InterceptIdPreCallRecordCreateAccelerationStructureKHR,
     InterceptIdPostCallRecordCreateAccelerationStructureKHR,
@@ -2149,6 +2197,11 @@ void ValidationObject::InitObjectDispatchVectors() {
 #ifdef VK_USE_PLATFORM_DIRECTFB_EXT
 #endif
 #ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateModifyMemoryRangesFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordModifyMemoryRangesFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordModifyMemoryRangesFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
     BUILD_DISPATCH_VECTOR(PreCallValidateGetMemoryZirconHandleFUCHSIA);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetMemoryZirconHandleFUCHSIA);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetMemoryZirconHandleFUCHSIA);
@@ -2168,9 +2221,84 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallRecordGetSemaphoreZirconHandleFUCHSIA);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetSemaphoreZirconHandleFUCHSIA);
 #endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateCreateBufferCollectionFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCreateBufferCollectionFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCreateBufferCollectionFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionConstraintsFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionImageConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionBufferConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyBufferCollectionFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyBufferCollectionFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyBufferCollectionFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionPropertiesFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionPropertiesFUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionPropertiesFUCHSIAX);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionProperties2FUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionProperties2FUCHSIAX);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionProperties2FUCHSIAX);
+#endif
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 #endif
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateCreateBufferCollectionFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCreateBufferCollectionFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCreateBufferCollectionFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionConstraintsFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionImageConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionImageConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionImageConstraintsFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionBufferConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyBufferCollectionFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyBufferCollectionFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyBufferCollectionFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionPropertiesFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionPropertiesFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionPropertiesFUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionProperties2FUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionProperties2FUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionProperties2FUCHSIA);
+#endif
+#ifdef VK_USE_PLATFORM_FUCHSIA
+    BUILD_DISPATCH_VECTOR(PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA);
+    BUILD_DISPATCH_VECTOR(PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA);
 #endif
     BUILD_DISPATCH_VECTOR(PreCallValidateCreateAccelerationStructureKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCreateAccelerationStructureKHR);
