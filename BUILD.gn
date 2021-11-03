@@ -27,6 +27,7 @@ config("generated_layers_config") {
   cflags = [
     "-Wno-conversion",
     "-Wno-deprecated-copy",
+    "-Wno-extra-semi",
     "-Wno-implicit-fallthrough",
     "-Wno-missing-field-initializers",
     "-Wno-newline-eof",
@@ -59,6 +60,7 @@ config("vulkan_internal_config") {
 
   # Suppress warnings the vulkan code doesn't comply with.
   configs = [ "//build/config:Wno-unused-but-set-variable" ]
+  cflags = [ "-Wno-extra-semi" ]
 }
 
 # The validation layers
@@ -69,6 +71,7 @@ config("vulkan_layer_config") {
     "layers",
     "layers/generated",
   ]
+  cflags = [ "-Wno-extra-semi" ]
 }
 
 core_validation_sources = [
