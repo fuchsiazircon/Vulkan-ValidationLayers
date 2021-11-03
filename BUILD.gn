@@ -60,7 +60,7 @@ config("vulkan_internal_config") {
 
   # Suppress warnings the vulkan code doesn't comply with.
   configs = [ "//build/config:Wno-unused-but-set-variable" ]
-  cflags = [ "-Wno-extra-semi" ]
+  cflags += [ "-Wno-extra-semi" ]
 }
 
 # The validation layers
