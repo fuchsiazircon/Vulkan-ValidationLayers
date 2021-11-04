@@ -16,6 +16,24 @@
       "message": "not quite a typo?",
       "revId": "239a7ab6844b9276fae600714b72b1388c4e6c97",
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5d0aeaf0_39485b2e",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 24521
+      },
+      "writtenOn": "2021-11-04T23:57:06Z",
+      "side": 1,
+      "message": "Reworded as error",
+      "parentUuid": "d00db48e_e7acf887",
+      "revId": "239a7ab6844b9276fae600714b72b1388c4e6c97",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     }
   ]
 }
