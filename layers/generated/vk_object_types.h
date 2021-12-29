@@ -68,6 +68,7 @@ typedef enum VulkanObjectType {
     kVulkanObjectTypeSwapchainKHR = 29,
     kVulkanObjectTypeDisplayKHR = 30,
     kVulkanObjectTypeDisplayModeKHR = 31,
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
     kVulkanObjectTypeDeferredOperationKHR = 32,
     kVulkanObjectTypeDebugReportCallbackEXT = 33,
     kVulkanObjectTypeDebugUtilsMessengerEXT = 34,
@@ -80,6 +81,23 @@ typedef enum VulkanObjectType {
     kVulkanObjectTypeBufferCollectionFUCHSIA = 41,
     kVulkanObjectTypeAccelerationStructureKHR = 42,
     kVulkanObjectTypeMax = 43,
+=======
+    kVulkanObjectTypeVideoSessionKHR = 32,
+    kVulkanObjectTypeVideoSessionParametersKHR = 33,
+    kVulkanObjectTypeDeferredOperationKHR = 34,
+    kVulkanObjectTypeDebugReportCallbackEXT = 35,
+    kVulkanObjectTypeCuModuleNVX = 36,
+    kVulkanObjectTypeCuFunctionNVX = 37,
+    kVulkanObjectTypeDebugUtilsMessengerEXT = 38,
+    kVulkanObjectTypeValidationCacheEXT = 39,
+    kVulkanObjectTypeAccelerationStructureNV = 40,
+    kVulkanObjectTypePerformanceConfigurationINTEL = 41,
+    kVulkanObjectTypeIndirectCommandsLayoutNV = 42,
+    kVulkanObjectTypePrivateDataSlotEXT = 43,
+    kVulkanObjectTypeBufferCollectionFUCHSIA = 44,
+    kVulkanObjectTypeAccelerationStructureKHR = 45,
+    kVulkanObjectTypeMax = 46,
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
     // Aliases for backwards compatibilty of "promoted" types
     kVulkanObjectTypeDescriptorUpdateTemplateKHR = kVulkanObjectTypeDescriptorUpdateTemplate,
     kVulkanObjectTypeSamplerYcbcrConversionKHR = kVulkanObjectTypeSamplerYcbcrConversion,
@@ -119,15 +137,22 @@ static const char * const object_string[kVulkanObjectTypeMax] = {
     "VkSwapchainKHR",
     "VkDisplayKHR",
     "VkDisplayModeKHR",
+    "VkVideoSessionKHR",
+    "VkVideoSessionParametersKHR",
     "VkDeferredOperationKHR",
     "VkDebugReportCallbackEXT",
+    "VkCuModuleNVX",
+    "VkCuFunctionNVX",
     "VkDebugUtilsMessengerEXT",
     "VkValidationCacheEXT",
     "VkAccelerationStructureNV",
     "VkPerformanceConfigurationINTEL",
     "VkIndirectCommandsLayoutNV",
     "VkPrivateDataSlotEXT",
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
     "VkBufferCollectionFUCHSIAX",
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
     "VkBufferCollectionFUCHSIA",
     "VkAccelerationStructureKHR",
 };
@@ -166,8 +191,20 @@ const VkDebugReportObjectTypeEXT get_debug_report_enum[] = {
     VK_DEBUG_REPORT_OBJECT_TYPE_SWAPCHAIN_KHR_EXT,   // kVulkanObjectTypeSwapchainKHR
     VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_KHR_EXT,   // kVulkanObjectTypeDisplayKHR
     VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_MODE_KHR_EXT,   // kVulkanObjectTypeDisplayModeKHR
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeVideoSessionKHR
+#else
+    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeVideoSessionKHR
+#endif
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeVideoSessionParametersKHR
+#else
+    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeVideoSessionParametersKHR
+#endif
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeDeferredOperationKHR
     VK_DEBUG_REPORT_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT_EXT,   // kVulkanObjectTypeDebugReportCallbackEXT
+    VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT,   // kVulkanObjectTypeCuModuleNVX
+    VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT,   // kVulkanObjectTypeCuFunctionNVX
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeDebugUtilsMessengerEXT
     VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT,   // kVulkanObjectTypeValidationCacheEXT
     VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT,   // kVulkanObjectTypeAccelerationStructureNV
@@ -175,11 +212,14 @@ const VkDebugReportObjectTypeEXT get_debug_report_enum[] = {
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeIndirectCommandsLayoutNV
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypePrivateDataSlotEXT
 #ifdef VK_USE_PLATFORM_FUCHSIA
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
     VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX_EXT,   // kVulkanObjectTypeBufferCollectionFUCHSIAX
 #else
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeBufferCollectionFUCHSIAX
 #endif
 #ifdef VK_USE_PLATFORM_FUCHSIA
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
     VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT,   // kVulkanObjectTypeBufferCollectionFUCHSIA
 #else
     VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,   // kVulkanObjectTypeBufferCollectionFUCHSIA
@@ -221,15 +261,22 @@ static inline VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType inte
         case kVulkanObjectTypeSwapchainKHR: return VK_OBJECT_TYPE_SWAPCHAIN_KHR;
         case kVulkanObjectTypeDisplayKHR: return VK_OBJECT_TYPE_DISPLAY_KHR;
         case kVulkanObjectTypeDisplayModeKHR: return VK_OBJECT_TYPE_DISPLAY_MODE_KHR;
+        case kVulkanObjectTypeVideoSessionKHR: return VK_OBJECT_TYPE_VIDEO_SESSION_KHR;
+        case kVulkanObjectTypeVideoSessionParametersKHR: return VK_OBJECT_TYPE_VIDEO_SESSION_PARAMETERS_KHR;
         case kVulkanObjectTypeDeferredOperationKHR: return VK_OBJECT_TYPE_DEFERRED_OPERATION_KHR;
         case kVulkanObjectTypeDebugReportCallbackEXT: return VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT;
+        case kVulkanObjectTypeCuModuleNVX: return VK_OBJECT_TYPE_CU_MODULE_NVX;
+        case kVulkanObjectTypeCuFunctionNVX: return VK_OBJECT_TYPE_CU_FUNCTION_NVX;
         case kVulkanObjectTypeDebugUtilsMessengerEXT: return VK_OBJECT_TYPE_DEBUG_UTILS_MESSENGER_EXT;
         case kVulkanObjectTypeValidationCacheEXT: return VK_OBJECT_TYPE_VALIDATION_CACHE_EXT;
         case kVulkanObjectTypeAccelerationStructureNV: return VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV;
         case kVulkanObjectTypePerformanceConfigurationINTEL: return VK_OBJECT_TYPE_PERFORMANCE_CONFIGURATION_INTEL;
         case kVulkanObjectTypeIndirectCommandsLayoutNV: return VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_NV;
         case kVulkanObjectTypePrivateDataSlotEXT: return VK_OBJECT_TYPE_PRIVATE_DATA_SLOT_EXT;
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
         case kVulkanObjectTypeBufferCollectionFUCHSIAX: return VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX;
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
         case kVulkanObjectTypeBufferCollectionFUCHSIA: return VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA;
         case kVulkanObjectTypeAccelerationStructureKHR: return VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR;
         default: return VK_OBJECT_TYPE_UNKNOWN;
@@ -270,15 +317,22 @@ static inline VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulk
         case VK_OBJECT_TYPE_SWAPCHAIN_KHR: return kVulkanObjectTypeSwapchainKHR;
         case VK_OBJECT_TYPE_DISPLAY_KHR: return kVulkanObjectTypeDisplayKHR;
         case VK_OBJECT_TYPE_DISPLAY_MODE_KHR: return kVulkanObjectTypeDisplayModeKHR;
+        case VK_OBJECT_TYPE_VIDEO_SESSION_KHR: return kVulkanObjectTypeVideoSessionKHR;
+        case VK_OBJECT_TYPE_VIDEO_SESSION_PARAMETERS_KHR: return kVulkanObjectTypeVideoSessionParametersKHR;
         case VK_OBJECT_TYPE_DEFERRED_OPERATION_KHR: return kVulkanObjectTypeDeferredOperationKHR;
         case VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT: return kVulkanObjectTypeDebugReportCallbackEXT;
+        case VK_OBJECT_TYPE_CU_MODULE_NVX: return kVulkanObjectTypeCuModuleNVX;
+        case VK_OBJECT_TYPE_CU_FUNCTION_NVX: return kVulkanObjectTypeCuFunctionNVX;
         case VK_OBJECT_TYPE_DEBUG_UTILS_MESSENGER_EXT: return kVulkanObjectTypeDebugUtilsMessengerEXT;
         case VK_OBJECT_TYPE_VALIDATION_CACHE_EXT: return kVulkanObjectTypeValidationCacheEXT;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV: return kVulkanObjectTypeAccelerationStructureNV;
         case VK_OBJECT_TYPE_PERFORMANCE_CONFIGURATION_INTEL: return kVulkanObjectTypePerformanceConfigurationINTEL;
         case VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_NV: return kVulkanObjectTypeIndirectCommandsLayoutNV;
         case VK_OBJECT_TYPE_PRIVATE_DATA_SLOT_EXT: return kVulkanObjectTypePrivateDataSlotEXT;
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX: return kVulkanObjectTypeBufferCollectionFUCHSIAX;
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA: return kVulkanObjectTypeBufferCollectionFUCHSIA;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR: return kVulkanObjectTypeAccelerationStructureKHR;
         default: return kVulkanObjectTypeUnknown;
@@ -321,10 +375,15 @@ static inline VkObjectType convertDebugReportObjectToCoreObject(VkDebugReportObj
         case VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT: return VK_OBJECT_TYPE_VALIDATION_CACHE_EXT;
         case VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_YCBCR_CONVERSION_EXT: return VK_OBJECT_TYPE_SAMPLER_YCBCR_CONVERSION;
         case VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_EXT: return VK_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT: return VK_OBJECT_TYPE_CU_MODULE_NVX;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT: return VK_OBJECT_TYPE_CU_FUNCTION_NVX;
         case VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT: return VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR;
         case VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT: return VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV;
         case VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT: return VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA;
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
         case VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX_EXT: return VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX;
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
         default: return VK_OBJECT_TYPE_UNKNOWN;
     }
 }
@@ -364,11 +423,16 @@ static inline VkDebugReportObjectTypeEXT convertCoreObjectToDebugReportObject(Vk
         case VK_OBJECT_TYPE_DISPLAY_KHR: return VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_KHR_EXT;
         case VK_OBJECT_TYPE_DISPLAY_MODE_KHR: return VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_MODE_KHR_EXT;
         case VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT: return VK_DEBUG_REPORT_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT_EXT;
+        case VK_OBJECT_TYPE_CU_MODULE_NVX: return VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT;
+        case VK_OBJECT_TYPE_CU_FUNCTION_NVX: return VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR: return VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT;
         case VK_OBJECT_TYPE_VALIDATION_CACHE_EXT: return VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV: return VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT;
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA: return VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT;
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX: return VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIAX_EXT;
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
         default: return VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
     }
 }
@@ -498,6 +562,7 @@ template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeBufferCollectionFUCHSIA
     typedef VkBufferCollectionFUCHSIA Type;
 };
 #endif
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
 #ifdef VK_USE_PLATFORM_FUCHSIA
 template <> struct VkHandleInfo<VkBufferCollectionFUCHSIAX> {
     static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeBufferCollectionFUCHSIAX;
@@ -511,6 +576,8 @@ template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeBufferCollectionFUCHSIA
     typedef VkBufferCollectionFUCHSIAX Type;
 };
 #endif
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
 template <> struct VkHandleInfo<VkBufferView> {
     static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeBufferView;
     static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_VIEW_EXT;
@@ -532,6 +599,28 @@ template <> struct VkHandleInfo<VkCommandPool> {
 };
 template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeCommandPool> {
     typedef VkCommandPool Type;
+};
+template <> struct VkHandleInfo<VkCuFunctionNVX> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeCuFunctionNVX;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_CU_FUNCTION_NVX;
+    static const char* Typename() {
+        return "VkCuFunctionNVX";
+    }
+};
+template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeCuFunctionNVX> {
+    typedef VkCuFunctionNVX Type;
+};
+template <> struct VkHandleInfo<VkCuModuleNVX> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeCuModuleNVX;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_CU_MODULE_NVX;
+    static const char* Typename() {
+        return "VkCuModuleNVX";
+    }
+};
+template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeCuModuleNVX> {
+    typedef VkCuModuleNVX Type;
 };
 template <> struct VkHandleInfo<VkDebugReportCallbackEXT> {
     static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeDebugReportCallbackEXT;
@@ -863,17 +952,40 @@ template <> struct VkHandleInfo<VkValidationCacheEXT> {
 template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeValidationCacheEXT> {
     typedef VkValidationCacheEXT Type;
 };
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+template <> struct VkHandleInfo<VkVideoSessionKHR> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeVideoSessionKHR;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_VIDEO_SESSION_KHR;
+    static const char* Typename() {
+        return "VkVideoSessionKHR";
+    }
+};
+template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeVideoSessionKHR> {
+    typedef VkVideoSessionKHR Type;
+};
+#endif
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+template <> struct VkHandleInfo<VkVideoSessionParametersKHR> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeVideoSessionParametersKHR;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_VIDEO_SESSION_PARAMETERS_KHR;
+    static const char* Typename() {
+        return "VkVideoSessionParametersKHR";
+    }
+};
+template <> struct VulkanObjectTypeInfo<kVulkanObjectTypeVideoSessionParametersKHR> {
+    typedef VkVideoSessionParametersKHR Type;
+};
+#endif
 #endif // TYPESAFE_NONDISPATCHABLE_HANDLES
 struct VulkanTypedHandle {
     uint64_t handle;
     VulkanObjectType type;
-    // node is optional, and if non-NULL is used to avoid a hash table lookup
-    class BASE_NODE *node;
     template <typename Handle>
-    VulkanTypedHandle(Handle handle_, VulkanObjectType type_, class BASE_NODE *node_ = nullptr) :
+    VulkanTypedHandle(Handle handle_, VulkanObjectType type_) :
         handle(CastToUint64(handle_)),
-        type(type_),
-        node(node_) {
+        type(type_) {
 #ifdef TYPESAFE_NONDISPATCHABLE_HANDLES
         // For 32 bit it's not always safe to check for traits <-> type
         // as all non-dispatchable handles have the same type-id and thus traits,
@@ -889,8 +1001,7 @@ struct VulkanTypedHandle {
         return CastFromUint64<Handle>(handle);
     }
     VulkanTypedHandle() :
-        handle(VK_NULL_HANDLE),
-        type(kVulkanObjectTypeUnknown),
-        node(nullptr) {}
+        handle(CastToUint64(VK_NULL_HANDLE)),
+        type(kVulkanObjectTypeUnknown) {}
 };
 

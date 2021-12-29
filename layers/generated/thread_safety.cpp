@@ -25,12 +25,12 @@
 #include "thread_safety.h"
 
 
-read_lock_guard_t ThreadSafety::read_lock() {
-    return read_lock_guard_t(validation_object_mutex, std::defer_lock);
+ReadLockGuard ThreadSafety::ReadLock() {
+    return ReadLockGuard(validation_object_mutex, std::defer_lock);
 }
 
-write_lock_guard_t ThreadSafety::write_lock() {
-    return write_lock_guard_t(validation_object_mutex, std::defer_lock);
+WriteLockGuard ThreadSafety::WriteLock() {
+    return WriteLockGuard(validation_object_mutex, std::defer_lock);
 }
 
 void ThreadSafety::PreCallRecordAllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *pAllocateInfo,
@@ -46,7 +46,7 @@ void ThreadSafety::PostCallRecordAllocateCommandBuffers(VkDevice device, const V
 
     // Record mapping from command buffer to command pool
     if(pCommandBuffers) {
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         auto &pool_command_buffers = pool_command_buffers_map[pAllocateInfo->commandPool];
         for (uint32_t index = 0; index < pAllocateInfo->commandBufferCount; index++) {
             command_pool_map.insert_or_assign(pCommandBuffers[index], pAllocateInfo->commandPool);
@@ -103,7 +103,7 @@ void ThreadSafety::PostCallRecordAllocateDescriptorSets(VkDevice device, const V
     FinishWriteObject(pAllocateInfo->descriptorPool, "vkAllocateDescriptorSets");
     // Host access to pAllocateInfo::descriptorPool must be externally synchronized
     if (VK_SUCCESS == result) {
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         auto &pool_descriptor_sets = pool_descriptor_sets_map[pAllocateInfo->descriptorPool];
         for (uint32_t index0 = 0; index0 < pAllocateInfo->descriptorSetCount; index0++) {
             CreateObject(pDescriptorSets[index0]);
@@ -152,7 +152,7 @@ void ThreadSafety::PostCallRecordFreeDescriptorSets(
     // Host access to each member of pDescriptorSets must be externally synchronized
     // Host access to pAllocateInfo::descriptorPool must be externally synchronized
     if (VK_SUCCESS == result) {
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         auto &pool_descriptor_sets = pool_descriptor_sets_map[descriptorPool];
         for (uint32_t index0 = 0; index0 < descriptorSetCount; index0++) {
             DestroyObject(pDescriptorSets[index0]);
@@ -168,7 +168,7 @@ void ThreadSafety::PreCallRecordDestroyDescriptorPool(
     StartReadObjectParentInstance(device, "vkDestroyDescriptorPool");
     StartWriteObject(descriptorPool, "vkDestroyDescriptorPool");
     // Host access to descriptorPool must be externally synchronized
-    auto lock = read_lock_guard_t(thread_safety_lock);
+    auto lock = ReadLockGuard(thread_safety_lock);
     auto iterator = pool_descriptor_sets_map.find(descriptorPool);
     // Possible to have no descriptor sets allocated from pool
     if (iterator != pool_descriptor_sets_map.end()) {
@@ -187,7 +187,7 @@ void ThreadSafety::PostCallRecordDestroyDescriptorPool(
     DestroyObject(descriptorPool);
     // Host access to descriptorPool must be externally synchronized
     {
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         // remove references to implicitly freed descriptor sets
         for(auto descriptor_set : pool_descriptor_sets_map[descriptorPool]) {
             FinishWriteObject(descriptor_set, "vkDestroyDescriptorPool");
@@ -206,7 +206,7 @@ void ThreadSafety::PreCallRecordResetDescriptorPool(
     StartWriteObject(descriptorPool, "vkResetDescriptorPool");
     // Host access to descriptorPool must be externally synchronized
     // any sname:VkDescriptorSet objects allocated from pname:descriptorPool must be externally synchronized between host accesses
-    auto lock = read_lock_guard_t(thread_safety_lock);
+    auto lock = ReadLockGuard(thread_safety_lock);
     auto iterator = pool_descriptor_sets_map.find(descriptorPool);
     // Possible to have no descriptor sets allocated from pool
     if (iterator != pool_descriptor_sets_map.end()) {
@@ -227,7 +227,7 @@ void ThreadSafety::PostCallRecordResetDescriptorPool(
     // any sname:VkDescriptorSet objects allocated from pname:descriptorPool must be externally synchronized between host accesses
     if (VK_SUCCESS == result) {
         // remove references to implicitly freed descriptor sets
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         for(auto descriptor_set : pool_descriptor_sets_map[descriptorPool]) {
             FinishWriteObject(descriptor_set, "vkResetDescriptorPool");
             DestroyObject(descriptor_set);
@@ -391,7 +391,7 @@ void ThreadSafety::PreCallRecordFreeCommandBuffers(VkDevice device, VkCommandPoo
         // so this isn't a no-op
         // The driver may immediately reuse command buffers in another thread.
         // These updates need to be done before calling down to the driver.
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         auto &pool_command_buffers = pool_command_buffers_map[commandPool];
         for (uint32_t index = 0; index < commandBufferCount; index++) {
             StartWriteObject(pCommandBuffers[index], "vkFreeCommandBuffers", lockCommandPool);
@@ -452,7 +452,7 @@ void ThreadSafety::PreCallRecordDestroyCommandPool(VkDevice device, VkCommandPoo
     c_VkCommandPoolContents.StartWrite(commandPool, "vkDestroyCommandPool");
     // Host access to commandPool must be externally synchronized
 
-    auto lock = write_lock_guard_t(thread_safety_lock);
+    auto lock = WriteLockGuard(thread_safety_lock);
     // The driver may immediately reuse command buffers in another thread.
     // These updates need to be done before calling down to the driver.
     // remove references to implicitly freed command pools
@@ -484,7 +484,7 @@ void ThreadSafety::PostCallRecordGetSwapchainImagesKHR(VkDevice device, VkSwapch
     FinishReadObjectParentInstance(device, "vkGetSwapchainImagesKHR");
     FinishReadObjectParentInstance(swapchain, "vkGetSwapchainImagesKHR");
     if (pSwapchainImages != NULL) {
-        auto lock = write_lock_guard_t(thread_safety_lock);
+        auto lock = WriteLockGuard(thread_safety_lock);
         auto &wrapped_swapchain_image_handles = swapchain_wrapped_image_handle_map[swapchain];
         for (uint32_t i = static_cast<uint32_t>(wrapped_swapchain_image_handles.size()); i < *pSwapchainImageCount; i++) {
             CreateObject(pSwapchainImages[i]);
@@ -500,7 +500,7 @@ void ThreadSafety::PreCallRecordDestroySwapchainKHR(
     StartReadObjectParentInstance(device, "vkDestroySwapchainKHR");
     StartWriteObjectParentInstance(swapchain, "vkDestroySwapchainKHR");
     // Host access to swapchain must be externally synchronized
-    auto lock = read_lock_guard_t(thread_safety_lock);
+    auto lock = ReadLockGuard(thread_safety_lock);
     for (auto &image_handle : swapchain_wrapped_image_handle_map[swapchain]) {
         StartWriteObject(image_handle, "vkDestroySwapchainKHR");
     }
@@ -514,7 +514,7 @@ void ThreadSafety::PostCallRecordDestroySwapchainKHR(
     FinishWriteObjectParentInstance(swapchain, "vkDestroySwapchainKHR");
     DestroyObjectParentInstance(swapchain);
     // Host access to swapchain must be externally synchronized
-    auto lock = write_lock_guard_t(thread_safety_lock);
+    auto lock = WriteLockGuard(thread_safety_lock);
     for (auto &image_handle : swapchain_wrapped_image_handle_map[swapchain]) {
         FinishWriteObject(image_handle, "vkDestroySwapchainKHR");
         DestroyObject(image_handle);
@@ -535,7 +535,7 @@ void ThreadSafety::PostCallRecordDestroyDevice(
     FinishWriteObjectParentInstance(device, "vkDestroyDevice");
     DestroyObjectParentInstance(device);
     // Host access to device must be externally synchronized
-    auto lock = write_lock_guard_t(thread_safety_lock);
+    auto lock = WriteLockGuard(thread_safety_lock);
     for (auto &queue : device_queues_map[device]) {
         DestroyObject(queue);
     }
@@ -557,7 +557,7 @@ void ThreadSafety::PostCallRecordGetDeviceQueue(
     VkQueue*                                    pQueue) {
     FinishReadObjectParentInstance(device, "vkGetDeviceQueue");
     CreateObject(*pQueue);
-    auto lock = write_lock_guard_t(thread_safety_lock);
+    auto lock = WriteLockGuard(thread_safety_lock);
     device_queues_map[device].insert(*pQueue);
 }
 
@@ -574,7 +574,7 @@ void ThreadSafety::PostCallRecordGetDeviceQueue2(
     VkQueue*                                    pQueue) {
     FinishReadObjectParentInstance(device, "vkGetDeviceQueue2");
     CreateObject(*pQueue);
-    auto lock = write_lock_guard_t(thread_safety_lock);
+    auto lock = WriteLockGuard(thread_safety_lock);
     device_queues_map[device].insert(*pQueue);
 }
 
@@ -730,7 +730,7 @@ void ThreadSafety::PostCallRecordGetRandROutputDisplayEXT(
 void ThreadSafety::PreCallRecordDeviceWaitIdle(
     VkDevice                                    device) {
     StartReadObjectParentInstance(device, "vkDeviceWaitIdle");
-    auto lock = read_lock_guard_t(thread_safety_lock);
+    auto lock = ReadLockGuard(thread_safety_lock);
     const auto &queue_set = device_queues_map[device];
     for (const auto &queue : queue_set) {
         StartWriteObject(queue, "vkDeviceWaitIdle");
@@ -741,7 +741,7 @@ void ThreadSafety::PostCallRecordDeviceWaitIdle(
     VkDevice                                    device,
     VkResult                                    result) {
     FinishReadObjectParentInstance(device, "vkDeviceWaitIdle");
-    auto lock = read_lock_guard_t(thread_safety_lock);
+    auto lock = ReadLockGuard(thread_safety_lock);
     const auto &queue_set = device_queues_map[device];
     for (const auto &queue : queue_set) {
         FinishWriteObject(queue, "vkDeviceWaitIdle");
@@ -2092,6 +2092,7 @@ void ThreadSafety::PreCallRecordResetCommandBuffer(
     VkCommandBufferResetFlags                   flags) {
     StartWriteObject(commandBuffer, "vkResetCommandBuffer");
     // Host access to commandBuffer must be externally synchronized
+    // the sname:VkCommandPool that pname:commandBuffer was allocated from must be externally synchronized between host accesses
 }
 
 void ThreadSafety::PostCallRecordResetCommandBuffer(
@@ -2100,6 +2101,7 @@ void ThreadSafety::PostCallRecordResetCommandBuffer(
     VkResult                                    result) {
     FinishWriteObject(commandBuffer, "vkResetCommandBuffer");
     // Host access to commandBuffer must be externally synchronized
+    // the sname:VkCommandPool that pname:commandBuffer was allocated from must be externally synchronized between host accesses
 }
 
 void ThreadSafety::PreCallRecordCmdBindPipeline(
@@ -3968,6 +3970,213 @@ void ThreadSafety::PostCallRecordCreateWin32SurfaceKHR(
 }
 #endif // VK_USE_PLATFORM_WIN32_KHR
 
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+
+void ThreadSafety::PreCallRecordCreateVideoSessionKHR(
+    VkDevice                                    device,
+    const VkVideoSessionCreateInfoKHR*          pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkVideoSessionKHR*                          pVideoSession) {
+    StartReadObjectParentInstance(device, "vkCreateVideoSessionKHR");
+}
+
+void ThreadSafety::PostCallRecordCreateVideoSessionKHR(
+    VkDevice                                    device,
+    const VkVideoSessionCreateInfoKHR*          pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkVideoSessionKHR*                          pVideoSession,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkCreateVideoSessionKHR");
+    if (result == VK_SUCCESS) {
+        CreateObject(*pVideoSession);
+    }
+}
+
+void ThreadSafety::PreCallRecordDestroyVideoSessionKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    const VkAllocationCallbacks*                pAllocator) {
+    StartReadObjectParentInstance(device, "vkDestroyVideoSessionKHR");
+    StartReadObject(videoSession, "vkDestroyVideoSessionKHR");
+}
+
+void ThreadSafety::PostCallRecordDestroyVideoSessionKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    const VkAllocationCallbacks*                pAllocator) {
+    FinishReadObjectParentInstance(device, "vkDestroyVideoSessionKHR");
+    FinishReadObject(videoSession, "vkDestroyVideoSessionKHR");
+}
+
+void ThreadSafety::PreCallRecordGetVideoSessionMemoryRequirementsKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    uint32_t*                                   pVideoSessionMemoryRequirementsCount,
+    VkVideoGetMemoryPropertiesKHR*              pVideoSessionMemoryRequirements) {
+    StartReadObjectParentInstance(device, "vkGetVideoSessionMemoryRequirementsKHR");
+    StartReadObject(videoSession, "vkGetVideoSessionMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PostCallRecordGetVideoSessionMemoryRequirementsKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    uint32_t*                                   pVideoSessionMemoryRequirementsCount,
+    VkVideoGetMemoryPropertiesKHR*              pVideoSessionMemoryRequirements,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkGetVideoSessionMemoryRequirementsKHR");
+    FinishReadObject(videoSession, "vkGetVideoSessionMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PreCallRecordBindVideoSessionMemoryKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    uint32_t                                    videoSessionBindMemoryCount,
+    const VkVideoBindMemoryKHR*                 pVideoSessionBindMemories) {
+    StartReadObjectParentInstance(device, "vkBindVideoSessionMemoryKHR");
+    StartReadObject(videoSession, "vkBindVideoSessionMemoryKHR");
+}
+
+void ThreadSafety::PostCallRecordBindVideoSessionMemoryKHR(
+    VkDevice                                    device,
+    VkVideoSessionKHR                           videoSession,
+    uint32_t                                    videoSessionBindMemoryCount,
+    const VkVideoBindMemoryKHR*                 pVideoSessionBindMemories,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkBindVideoSessionMemoryKHR");
+    FinishReadObject(videoSession, "vkBindVideoSessionMemoryKHR");
+}
+
+void ThreadSafety::PreCallRecordCreateVideoSessionParametersKHR(
+    VkDevice                                    device,
+    const VkVideoSessionParametersCreateInfoKHR* pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkVideoSessionParametersKHR*                pVideoSessionParameters) {
+    StartReadObjectParentInstance(device, "vkCreateVideoSessionParametersKHR");
+}
+
+void ThreadSafety::PostCallRecordCreateVideoSessionParametersKHR(
+    VkDevice                                    device,
+    const VkVideoSessionParametersCreateInfoKHR* pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkVideoSessionParametersKHR*                pVideoSessionParameters,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkCreateVideoSessionParametersKHR");
+    if (result == VK_SUCCESS) {
+        CreateObject(*pVideoSessionParameters);
+    }
+}
+
+void ThreadSafety::PreCallRecordUpdateVideoSessionParametersKHR(
+    VkDevice                                    device,
+    VkVideoSessionParametersKHR                 videoSessionParameters,
+    const VkVideoSessionParametersUpdateInfoKHR* pUpdateInfo) {
+    StartReadObjectParentInstance(device, "vkUpdateVideoSessionParametersKHR");
+    StartReadObject(videoSessionParameters, "vkUpdateVideoSessionParametersKHR");
+}
+
+void ThreadSafety::PostCallRecordUpdateVideoSessionParametersKHR(
+    VkDevice                                    device,
+    VkVideoSessionParametersKHR                 videoSessionParameters,
+    const VkVideoSessionParametersUpdateInfoKHR* pUpdateInfo,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkUpdateVideoSessionParametersKHR");
+    FinishReadObject(videoSessionParameters, "vkUpdateVideoSessionParametersKHR");
+}
+
+void ThreadSafety::PreCallRecordDestroyVideoSessionParametersKHR(
+    VkDevice                                    device,
+    VkVideoSessionParametersKHR                 videoSessionParameters,
+    const VkAllocationCallbacks*                pAllocator) {
+    StartReadObjectParentInstance(device, "vkDestroyVideoSessionParametersKHR");
+    StartReadObject(videoSessionParameters, "vkDestroyVideoSessionParametersKHR");
+}
+
+void ThreadSafety::PostCallRecordDestroyVideoSessionParametersKHR(
+    VkDevice                                    device,
+    VkVideoSessionParametersKHR                 videoSessionParameters,
+    const VkAllocationCallbacks*                pAllocator) {
+    FinishReadObjectParentInstance(device, "vkDestroyVideoSessionParametersKHR");
+    FinishReadObject(videoSessionParameters, "vkDestroyVideoSessionParametersKHR");
+}
+
+void ThreadSafety::PreCallRecordCmdBeginVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoBeginCodingInfoKHR*            pBeginInfo) {
+    StartReadObject(commandBuffer, "vkCmdBeginVideoCodingKHR");
+}
+
+void ThreadSafety::PostCallRecordCmdBeginVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoBeginCodingInfoKHR*            pBeginInfo) {
+    FinishReadObject(commandBuffer, "vkCmdBeginVideoCodingKHR");
+}
+
+void ThreadSafety::PreCallRecordCmdEndVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoEndCodingInfoKHR*              pEndCodingInfo) {
+    StartReadObject(commandBuffer, "vkCmdEndVideoCodingKHR");
+}
+
+void ThreadSafety::PostCallRecordCmdEndVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoEndCodingInfoKHR*              pEndCodingInfo) {
+    FinishReadObject(commandBuffer, "vkCmdEndVideoCodingKHR");
+}
+
+void ThreadSafety::PreCallRecordCmdControlVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoCodingControlInfoKHR*          pCodingControlInfo) {
+    StartReadObject(commandBuffer, "vkCmdControlVideoCodingKHR");
+}
+
+void ThreadSafety::PostCallRecordCmdControlVideoCodingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoCodingControlInfoKHR*          pCodingControlInfo) {
+    FinishReadObject(commandBuffer, "vkCmdControlVideoCodingKHR");
+}
+#endif // VK_ENABLE_BETA_EXTENSIONS
+
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+
+void ThreadSafety::PreCallRecordCmdDecodeVideoKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoDecodeInfoKHR*                 pFrameInfo) {
+    StartReadObject(commandBuffer, "vkCmdDecodeVideoKHR");
+}
+
+void ThreadSafety::PostCallRecordCmdDecodeVideoKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoDecodeInfoKHR*                 pFrameInfo) {
+    FinishReadObject(commandBuffer, "vkCmdDecodeVideoKHR");
+}
+#endif // VK_ENABLE_BETA_EXTENSIONS
+
+void ThreadSafety::PreCallRecordCmdBeginRenderingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkRenderingInfoKHR*                   pRenderingInfo) {
+    StartWriteObject(commandBuffer, "vkCmdBeginRenderingKHR");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdBeginRenderingKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkRenderingInfoKHR*                   pRenderingInfo) {
+    FinishWriteObject(commandBuffer, "vkCmdBeginRenderingKHR");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdEndRenderingKHR(
+    VkCommandBuffer                             commandBuffer) {
+    StartWriteObject(commandBuffer, "vkCmdEndRenderingKHR");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdEndRenderingKHR(
+    VkCommandBuffer                             commandBuffer) {
+    FinishWriteObject(commandBuffer, "vkCmdEndRenderingKHR");
+    // Host access to commandBuffer must be externally synchronized
+}
+
 void ThreadSafety::PreCallRecordGetDeviceGroupPeerMemoryFeaturesKHR(
     VkDevice                                    device,
     uint32_t                                    heapIndex,
@@ -4685,6 +4894,27 @@ void ThreadSafety::PostCallRecordCmdSetFragmentShadingRateKHR(
     // Host access to commandBuffer must be externally synchronized
 }
 
+void ThreadSafety::PreCallRecordWaitForPresentKHR(
+    VkDevice                                    device,
+    VkSwapchainKHR                              swapchain,
+    uint64_t                                    presentId,
+    uint64_t                                    timeout) {
+    StartReadObjectParentInstance(device, "vkWaitForPresentKHR");
+    StartWriteObjectParentInstance(swapchain, "vkWaitForPresentKHR");
+    // Host access to swapchain must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordWaitForPresentKHR(
+    VkDevice                                    device,
+    VkSwapchainKHR                              swapchain,
+    uint64_t                                    presentId,
+    uint64_t                                    timeout,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkWaitForPresentKHR");
+    FinishWriteObjectParentInstance(swapchain, "vkWaitForPresentKHR");
+    // Host access to swapchain must be externally synchronized
+}
+
 void ThreadSafety::PreCallRecordGetBufferDeviceAddressKHR(
     VkDevice                                    device,
     const VkBufferDeviceAddressInfo*            pInfo) {
@@ -4853,6 +5083,21 @@ void ThreadSafety::PostCallRecordGetPipelineExecutableInternalRepresentationsKHR
     VkResult                                    result) {
     FinishReadObjectParentInstance(device, "vkGetPipelineExecutableInternalRepresentationsKHR");
 }
+
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+
+void ThreadSafety::PreCallRecordCmdEncodeVideoKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoEncodeInfoKHR*                 pEncodeInfo) {
+    StartReadObject(commandBuffer, "vkCmdEncodeVideoKHR");
+}
+
+void ThreadSafety::PostCallRecordCmdEncodeVideoKHR(
+    VkCommandBuffer                             commandBuffer,
+    const VkVideoEncodeInfoKHR*                 pEncodeInfo) {
+    FinishReadObject(commandBuffer, "vkCmdEncodeVideoKHR");
+}
+#endif // VK_ENABLE_BETA_EXTENSIONS
 
 void ThreadSafety::PreCallRecordCmdSetEvent2KHR(
     VkCommandBuffer                             commandBuffer,
@@ -5095,6 +5340,50 @@ void ThreadSafety::PostCallRecordCmdResolveImage2KHR(
     // Host access to commandBuffer must be externally synchronized
 }
 
+void ThreadSafety::PreCallRecordGetDeviceBufferMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceBufferMemoryRequirementsKHR*  pInfo,
+    VkMemoryRequirements2*                      pMemoryRequirements) {
+    StartReadObjectParentInstance(device, "vkGetDeviceBufferMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PostCallRecordGetDeviceBufferMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceBufferMemoryRequirementsKHR*  pInfo,
+    VkMemoryRequirements2*                      pMemoryRequirements) {
+    FinishReadObjectParentInstance(device, "vkGetDeviceBufferMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PreCallRecordGetDeviceImageMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceImageMemoryRequirementsKHR*   pInfo,
+    VkMemoryRequirements2*                      pMemoryRequirements) {
+    StartReadObjectParentInstance(device, "vkGetDeviceImageMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PostCallRecordGetDeviceImageMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceImageMemoryRequirementsKHR*   pInfo,
+    VkMemoryRequirements2*                      pMemoryRequirements) {
+    FinishReadObjectParentInstance(device, "vkGetDeviceImageMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PreCallRecordGetDeviceImageSparseMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceImageMemoryRequirementsKHR*   pInfo,
+    uint32_t*                                   pSparseMemoryRequirementCount,
+    VkSparseImageMemoryRequirements2*           pSparseMemoryRequirements) {
+    StartReadObjectParentInstance(device, "vkGetDeviceImageSparseMemoryRequirementsKHR");
+}
+
+void ThreadSafety::PostCallRecordGetDeviceImageSparseMemoryRequirementsKHR(
+    VkDevice                                    device,
+    const VkDeviceImageMemoryRequirementsKHR*   pInfo,
+    uint32_t*                                   pSparseMemoryRequirementCount,
+    VkSparseImageMemoryRequirements2*           pSparseMemoryRequirements) {
+    FinishReadObjectParentInstance(device, "vkGetDeviceImageSparseMemoryRequirementsKHR");
+}
+
 void ThreadSafety::PreCallRecordCreateDebugReportCallbackEXT(
     VkInstance                                  instance,
     const VkDebugReportCallbackCreateInfoEXT*   pCreateInfo,
@@ -5323,6 +5612,90 @@ void ThreadSafety::PostCallRecordCmdDrawIndirectByteCountEXT(
     // Host access to commandBuffer must be externally synchronized
 }
 
+void ThreadSafety::PreCallRecordCreateCuModuleNVX(
+    VkDevice                                    device,
+    const VkCuModuleCreateInfoNVX*              pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkCuModuleNVX*                              pModule) {
+    StartReadObjectParentInstance(device, "vkCreateCuModuleNVX");
+}
+
+void ThreadSafety::PostCallRecordCreateCuModuleNVX(
+    VkDevice                                    device,
+    const VkCuModuleCreateInfoNVX*              pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkCuModuleNVX*                              pModule,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkCreateCuModuleNVX");
+    if (result == VK_SUCCESS) {
+        CreateObject(*pModule);
+    }
+}
+
+void ThreadSafety::PreCallRecordCreateCuFunctionNVX(
+    VkDevice                                    device,
+    const VkCuFunctionCreateInfoNVX*            pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkCuFunctionNVX*                            pFunction) {
+    StartReadObjectParentInstance(device, "vkCreateCuFunctionNVX");
+}
+
+void ThreadSafety::PostCallRecordCreateCuFunctionNVX(
+    VkDevice                                    device,
+    const VkCuFunctionCreateInfoNVX*            pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkCuFunctionNVX*                            pFunction,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkCreateCuFunctionNVX");
+    if (result == VK_SUCCESS) {
+        CreateObject(*pFunction);
+    }
+}
+
+void ThreadSafety::PreCallRecordDestroyCuModuleNVX(
+    VkDevice                                    device,
+    VkCuModuleNVX                               module,
+    const VkAllocationCallbacks*                pAllocator) {
+    StartReadObjectParentInstance(device, "vkDestroyCuModuleNVX");
+    StartReadObject(module, "vkDestroyCuModuleNVX");
+}
+
+void ThreadSafety::PostCallRecordDestroyCuModuleNVX(
+    VkDevice                                    device,
+    VkCuModuleNVX                               module,
+    const VkAllocationCallbacks*                pAllocator) {
+    FinishReadObjectParentInstance(device, "vkDestroyCuModuleNVX");
+    FinishReadObject(module, "vkDestroyCuModuleNVX");
+}
+
+void ThreadSafety::PreCallRecordDestroyCuFunctionNVX(
+    VkDevice                                    device,
+    VkCuFunctionNVX                             function,
+    const VkAllocationCallbacks*                pAllocator) {
+    StartReadObjectParentInstance(device, "vkDestroyCuFunctionNVX");
+    StartReadObject(function, "vkDestroyCuFunctionNVX");
+}
+
+void ThreadSafety::PostCallRecordDestroyCuFunctionNVX(
+    VkDevice                                    device,
+    VkCuFunctionNVX                             function,
+    const VkAllocationCallbacks*                pAllocator) {
+    FinishReadObjectParentInstance(device, "vkDestroyCuFunctionNVX");
+    FinishReadObject(function, "vkDestroyCuFunctionNVX");
+}
+
+void ThreadSafety::PreCallRecordCmdCuLaunchKernelNVX(
+    VkCommandBuffer                             commandBuffer,
+    const VkCuLaunchInfoNVX*                    pLaunchInfo) {
+    StartReadObject(commandBuffer, "vkCmdCuLaunchKernelNVX");
+}
+
+void ThreadSafety::PostCallRecordCmdCuLaunchKernelNVX(
+    VkCommandBuffer                             commandBuffer,
+    const VkCuLaunchInfoNVX*                    pLaunchInfo) {
+    FinishReadObject(commandBuffer, "vkCmdCuLaunchKernelNVX");
+}
+
 void ThreadSafety::PreCallRecordGetImageViewHandleNVX(
     VkDevice                                    device,
     const VkImageViewHandleInfoNVX*             pInfo) {
@@ -5407,6 +5780,15 @@ void ThreadSafety::PostCallRecordCmdDrawIndexedIndirectCountAMD(
     FinishReadObject(countBuffer, "vkCmdDrawIndexedIndirectCountAMD");
     // Host access to commandBuffer must be externally synchronized
 }
+
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+#endif // VK_ENABLE_BETA_EXTENSIONS
+
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+#endif // VK_ENABLE_BETA_EXTENSIONS
+
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+#endif // VK_ENABLE_BETA_EXTENSIONS
 
 void ThreadSafety::PreCallRecordGetShaderInfoAMD(
     VkDevice                                    device,
@@ -6511,6 +6893,9 @@ void ThreadSafety::PostCallRecordGetCalibratedTimestampsEXT(
     FinishReadObjectParentInstance(device, "vkGetCalibratedTimestampsEXT");
 }
 
+#ifdef VK_ENABLE_BETA_EXTENSIONS
+#endif // VK_ENABLE_BETA_EXTENSIONS
+
 #ifdef VK_USE_PLATFORM_GGP
 #endif // VK_USE_PLATFORM_GGP
 
@@ -7240,6 +7625,21 @@ void ThreadSafety::PostCallRecordDestroyIndirectCommandsLayoutNV(
     // Host access to indirectCommandsLayout must be externally synchronized
 }
 
+void ThreadSafety::PreCallRecordAcquireDrmDisplayEXT(
+    VkPhysicalDevice                            physicalDevice,
+    int32_t                                     drmFd,
+    VkDisplayKHR                                display) {
+    StartReadObject(display, "vkAcquireDrmDisplayEXT");
+}
+
+void ThreadSafety::PostCallRecordAcquireDrmDisplayEXT(
+    VkPhysicalDevice                            physicalDevice,
+    int32_t                                     drmFd,
+    VkDisplayKHR                                display,
+    VkResult                                    result) {
+    FinishReadObject(display, "vkAcquireDrmDisplayEXT");
+}
+
 void ThreadSafety::PreCallRecordCreatePrivateDataSlotEXT(
     VkDevice                                    device,
     const VkPrivateDataSlotCreateInfoEXT*       pCreateInfo,
@@ -7375,6 +7775,26 @@ void ThreadSafety::PostCallRecordCreateDirectFBSurfaceEXT(
 }
 #endif // VK_USE_PLATFORM_DIRECTFB_EXT
 
+void ThreadSafety::PreCallRecordCmdSetVertexInputEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    vertexBindingDescriptionCount,
+    const VkVertexInputBindingDescription2EXT*  pVertexBindingDescriptions,
+    uint32_t                                    vertexAttributeDescriptionCount,
+    const VkVertexInputAttributeDescription2EXT* pVertexAttributeDescriptions) {
+    StartWriteObject(commandBuffer, "vkCmdSetVertexInputEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetVertexInputEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    vertexBindingDescriptionCount,
+    const VkVertexInputBindingDescription2EXT*  pVertexBindingDescriptions,
+    uint32_t                                    vertexAttributeDescriptionCount,
+    const VkVertexInputAttributeDescription2EXT* pVertexAttributeDescriptions) {
+    FinishWriteObject(commandBuffer, "vkCmdSetVertexInputEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 void ThreadSafety::PreCallRecordModifyMemoryRangesFUCHSIA(
@@ -7465,6 +7885,7 @@ void ThreadSafety::PostCallRecordGetSemaphoreZirconHandleFUCHSIA(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
 void ThreadSafety::PreCallRecordCreateBufferCollectionFUCHSIAX(
     VkDevice                                    device,
     const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo,
@@ -7586,6 +8007,227 @@ void ThreadSafety::PostCallRecordGetBufferCollectionProperties2FUCHSIAX(
     FinishReadObject(collection, "vkGetBufferCollectionProperties2FUCHSIAX");
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
+=======
+void ThreadSafety::PreCallRecordCreateBufferCollectionFUCHSIA(
+    VkDevice                                    device,
+    const VkBufferCollectionCreateInfoFUCHSIA*  pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkBufferCollectionFUCHSIA*                  pCollection) {
+    StartReadObjectParentInstance(device, "vkCreateBufferCollectionFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordCreateBufferCollectionFUCHSIA(
+    VkDevice                                    device,
+    const VkBufferCollectionCreateInfoFUCHSIA*  pCreateInfo,
+    const VkAllocationCallbacks*                pAllocator,
+    VkBufferCollectionFUCHSIA*                  pCollection,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkCreateBufferCollectionFUCHSIA");
+    if (result == VK_SUCCESS) {
+        CreateObject(*pCollection);
+    }
+}
+
+void ThreadSafety::PreCallRecordSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkImageConstraintsInfoFUCHSIA*        pImageConstraintsInfo) {
+    StartReadObjectParentInstance(device, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+    StartReadObject(collection, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkImageConstraintsInfoFUCHSIA*        pImageConstraintsInfo,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+    FinishReadObject(collection, "vkSetBufferCollectionImageConstraintsFUCHSIA");
+}
+
+void ThreadSafety::PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkBufferConstraintsInfoFUCHSIA*       pBufferConstraintsInfo) {
+    StartReadObjectParentInstance(device, "vkSetBufferCollectionBufferConstraintsFUCHSIA");
+    StartReadObject(collection, "vkSetBufferCollectionBufferConstraintsFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkBufferConstraintsInfoFUCHSIA*       pBufferConstraintsInfo,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkSetBufferCollectionBufferConstraintsFUCHSIA");
+    FinishReadObject(collection, "vkSetBufferCollectionBufferConstraintsFUCHSIA");
+}
+
+void ThreadSafety::PreCallRecordDestroyBufferCollectionFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkAllocationCallbacks*                pAllocator) {
+    StartReadObjectParentInstance(device, "vkDestroyBufferCollectionFUCHSIA");
+    StartReadObject(collection, "vkDestroyBufferCollectionFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordDestroyBufferCollectionFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    const VkAllocationCallbacks*                pAllocator) {
+    FinishReadObjectParentInstance(device, "vkDestroyBufferCollectionFUCHSIA");
+    FinishReadObject(collection, "vkDestroyBufferCollectionFUCHSIA");
+}
+
+void ThreadSafety::PreCallRecordGetBufferCollectionPropertiesFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    VkBufferCollectionPropertiesFUCHSIA*        pProperties) {
+    StartReadObjectParentInstance(device, "vkGetBufferCollectionPropertiesFUCHSIA");
+    StartReadObject(collection, "vkGetBufferCollectionPropertiesFUCHSIA");
+}
+
+void ThreadSafety::PostCallRecordGetBufferCollectionPropertiesFUCHSIA(
+    VkDevice                                    device,
+    VkBufferCollectionFUCHSIA                   collection,
+    VkBufferCollectionPropertiesFUCHSIA*        pProperties,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkGetBufferCollectionPropertiesFUCHSIA");
+    FinishReadObject(collection, "vkGetBufferCollectionPropertiesFUCHSIA");
+}
+#endif // VK_USE_PLATFORM_FUCHSIA
+
+void ThreadSafety::PreCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI(
+    VkDevice                                    device,
+    VkRenderPass                                renderpass,
+    VkExtent2D*                                 pMaxWorkgroupSize) {
+    StartReadObjectParentInstance(device, "vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI");
+    StartReadObject(renderpass, "vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI");
+}
+
+void ThreadSafety::PostCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI(
+    VkDevice                                    device,
+    VkRenderPass                                renderpass,
+    VkExtent2D*                                 pMaxWorkgroupSize,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI");
+    FinishReadObject(renderpass, "vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI");
+}
+
+void ThreadSafety::PreCallRecordCmdSubpassShadingHUAWEI(
+    VkCommandBuffer                             commandBuffer) {
+    StartWriteObject(commandBuffer, "vkCmdSubpassShadingHUAWEI");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSubpassShadingHUAWEI(
+    VkCommandBuffer                             commandBuffer) {
+    FinishWriteObject(commandBuffer, "vkCmdSubpassShadingHUAWEI");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdBindInvocationMaskHUAWEI(
+    VkCommandBuffer                             commandBuffer,
+    VkImageView                                 imageView,
+    VkImageLayout                               imageLayout) {
+    StartWriteObject(commandBuffer, "vkCmdBindInvocationMaskHUAWEI");
+    StartReadObject(imageView, "vkCmdBindInvocationMaskHUAWEI");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdBindInvocationMaskHUAWEI(
+    VkCommandBuffer                             commandBuffer,
+    VkImageView                                 imageView,
+    VkImageLayout                               imageLayout) {
+    FinishWriteObject(commandBuffer, "vkCmdBindInvocationMaskHUAWEI");
+    FinishReadObject(imageView, "vkCmdBindInvocationMaskHUAWEI");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordGetMemoryRemoteAddressNV(
+    VkDevice                                    device,
+    const VkMemoryGetRemoteAddressInfoNV*       pMemoryGetRemoteAddressInfo,
+    VkRemoteAddressNV*                          pAddress) {
+    StartReadObjectParentInstance(device, "vkGetMemoryRemoteAddressNV");
+}
+
+void ThreadSafety::PostCallRecordGetMemoryRemoteAddressNV(
+    VkDevice                                    device,
+    const VkMemoryGetRemoteAddressInfoNV*       pMemoryGetRemoteAddressInfo,
+    VkRemoteAddressNV*                          pAddress,
+    VkResult                                    result) {
+    FinishReadObjectParentInstance(device, "vkGetMemoryRemoteAddressNV");
+}
+
+void ThreadSafety::PreCallRecordCmdSetPatchControlPointsEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    patchControlPoints) {
+    StartWriteObject(commandBuffer, "vkCmdSetPatchControlPointsEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetPatchControlPointsEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    patchControlPoints) {
+    FinishWriteObject(commandBuffer, "vkCmdSetPatchControlPointsEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdSetRasterizerDiscardEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    rasterizerDiscardEnable) {
+    StartWriteObject(commandBuffer, "vkCmdSetRasterizerDiscardEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetRasterizerDiscardEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    rasterizerDiscardEnable) {
+    FinishWriteObject(commandBuffer, "vkCmdSetRasterizerDiscardEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdSetDepthBiasEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    depthBiasEnable) {
+    StartWriteObject(commandBuffer, "vkCmdSetDepthBiasEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetDepthBiasEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    depthBiasEnable) {
+    FinishWriteObject(commandBuffer, "vkCmdSetDepthBiasEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdSetLogicOpEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkLogicOp                                   logicOp) {
+    StartWriteObject(commandBuffer, "vkCmdSetLogicOpEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetLogicOpEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkLogicOp                                   logicOp) {
+    FinishWriteObject(commandBuffer, "vkCmdSetLogicOpEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdSetPrimitiveRestartEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    primitiveRestartEnable) {
+    StartWriteObject(commandBuffer, "vkCmdSetPrimitiveRestartEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetPrimitiveRestartEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    VkBool32                                    primitiveRestartEnable) {
+    FinishWriteObject(commandBuffer, "vkCmdSetPrimitiveRestartEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
 
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 
@@ -7610,6 +8252,7 @@ void ThreadSafety::PostCallRecordCreateScreenSurfaceQNX(
 }
 #endif // VK_USE_PLATFORM_SCREEN_QNX
 
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
 void ThreadSafety::PreCallRecordCreateBufferCollectionFUCHSIA(
@@ -7757,6 +8400,85 @@ void ThreadSafety::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
     FinishReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
 }
 #endif // VK_USE_PLATFORM_FUCHSIA
+=======
+void ThreadSafety::PreCallRecordCmdSetColorWriteEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    attachmentCount,
+    const VkBool32*                             pColorWriteEnables) {
+    StartWriteObject(commandBuffer, "vkCmdSetColorWriteEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdSetColorWriteEnableEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    attachmentCount,
+    const VkBool32*                             pColorWriteEnables) {
+    FinishWriteObject(commandBuffer, "vkCmdSetColorWriteEnableEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdDrawMultiEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    drawCount,
+    const VkMultiDrawInfoEXT*                   pVertexInfo,
+    uint32_t                                    instanceCount,
+    uint32_t                                    firstInstance,
+    uint32_t                                    stride) {
+    StartWriteObject(commandBuffer, "vkCmdDrawMultiEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdDrawMultiEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    drawCount,
+    const VkMultiDrawInfoEXT*                   pVertexInfo,
+    uint32_t                                    instanceCount,
+    uint32_t                                    firstInstance,
+    uint32_t                                    stride) {
+    FinishWriteObject(commandBuffer, "vkCmdDrawMultiEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordCmdDrawMultiIndexedEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    drawCount,
+    const VkMultiDrawIndexedInfoEXT*            pIndexInfo,
+    uint32_t                                    instanceCount,
+    uint32_t                                    firstInstance,
+    uint32_t                                    stride,
+    const int32_t*                              pVertexOffset) {
+    StartWriteObject(commandBuffer, "vkCmdDrawMultiIndexedEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PostCallRecordCmdDrawMultiIndexedEXT(
+    VkCommandBuffer                             commandBuffer,
+    uint32_t                                    drawCount,
+    const VkMultiDrawIndexedInfoEXT*            pIndexInfo,
+    uint32_t                                    instanceCount,
+    uint32_t                                    firstInstance,
+    uint32_t                                    stride,
+    const int32_t*                              pVertexOffset) {
+    FinishWriteObject(commandBuffer, "vkCmdDrawMultiIndexedEXT");
+    // Host access to commandBuffer must be externally synchronized
+}
+
+void ThreadSafety::PreCallRecordSetDeviceMemoryPriorityEXT(
+    VkDevice                                    device,
+    VkDeviceMemory                              memory,
+    float                                       priority) {
+    StartReadObjectParentInstance(device, "vkSetDeviceMemoryPriorityEXT");
+    StartReadObject(memory, "vkSetDeviceMemoryPriorityEXT");
+}
+
+void ThreadSafety::PostCallRecordSetDeviceMemoryPriorityEXT(
+    VkDevice                                    device,
+    VkDeviceMemory                              memory,
+    float                                       priority) {
+    FinishReadObjectParentInstance(device, "vkSetDeviceMemoryPriorityEXT");
+    FinishReadObject(memory, "vkSetDeviceMemoryPriorityEXT");
+}
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
 
 void ThreadSafety::PreCallRecordCreateAccelerationStructureKHR(
     VkDevice                                    device,

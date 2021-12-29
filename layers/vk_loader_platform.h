@@ -33,7 +33,11 @@
 #undef NOMINMAX
 #include "vulkan/vk_sdk_platform.h"
 
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
 #if defined(__linux__) || defined(__APPLE__) || defined(__Fuchsia__)
+=======
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
 /* Linux-specific common code: */
 
 // Headers:

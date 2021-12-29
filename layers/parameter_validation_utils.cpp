@@ -24,6 +24,7 @@
 #include "chassis.h"
 #include "stateless_validation.h"
 #include "layer_chassis_dispatch.h"
+#include "core_validation_error_enums.h"
 
 static const int kMaxParamCheckerStringLength = 256;
 
@@ -33,13 +34,13 @@ inline bool in_inclusive_range(const T &value, const T &min, const T &max) {
     return !((value < min) || (max < value));
 }
 
-read_lock_guard_t StatelessValidation::read_lock() { return read_lock_guard_t(validation_object_mutex, std::defer_lock); }
-write_lock_guard_t StatelessValidation::write_lock() { return write_lock_guard_t(validation_object_mutex, std::defer_lock); }
+ReadLockGuard StatelessValidation::ReadLock() { return ReadLockGuard(validation_object_mutex, std::defer_lock); }
+WriteLockGuard StatelessValidation::WriteLock() { return WriteLockGuard(validation_object_mutex, std::defer_lock); }
 
 static layer_data::unordered_map<VkCommandBuffer, VkCommandPool> secondary_cb_map{};
 static ReadWriteLock secondary_cb_map_mutex;
-static read_lock_guard_t cb_read_lock() { return read_lock_guard_t(secondary_cb_map_mutex); }
-static write_lock_guard_t cb_write_lock() { return write_lock_guard_t(secondary_cb_map_mutex); }
+static ReadLockGuard CBReadLock() { return ReadLockGuard(secondary_cb_map_mutex); }
+static WriteLockGuard CBWriteLock() { return WriteLockGuard(secondary_cb_map_mutex); }
 
 bool StatelessValidation::validate_string(const char *apiName, const ParameterName &stringName, const std::string &vuid,
                                           const char *validateString) const {
@@ -94,7 +95,7 @@ bool StatelessValidation::validate_instance_extensions(const VkInstanceCreateInf
 }
 
 bool StatelessValidation::SupportedByPdev(const VkPhysicalDevice physical_device, const std::string ext_name) const {
-    if (instance_extensions.vk_khr_get_physical_device_properties_2) {
+    if (instance_extensions.vk_khr_get_physical_device_properties2) {
         // Struct is legal IF it's supported
         const auto &dev_exts_enumerated = device_extensions_enumerated.find(physical_device);
         if (dev_exts_enumerated == device_extensions_enumerated.end()) return true;
@@ -253,7 +254,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
     DispatchGetPhysicalDeviceProperties(physicalDevice, &device_properties);
     memcpy(&stateless_validation->device_limits, &device_properties.limits, sizeof(VkPhysicalDeviceLimits));
 
-    if (device_extensions.vk_nv_shading_rate_image) {
+    if (IsExtEnabled(device_extensions.vk_nv_shading_rate_image)) {
         // Get the needed shading rate image limits
         auto shading_rate_image_props = LvlInitStruct<VkPhysicalDeviceShadingRateImagePropertiesNV>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&shading_rate_image_props);
@@ -261,7 +262,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         phys_dev_ext_props.shading_rate_image_props = shading_rate_image_props;
     }
 
-    if (device_extensions.vk_nv_mesh_shader) {
+    if (IsExtEnabled(device_extensions.vk_nv_mesh_shader)) {
         // Get the needed mesh shader limits
         auto mesh_shader_props = LvlInitStruct<VkPhysicalDeviceMeshShaderPropertiesNV>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&mesh_shader_props);
@@ -269,7 +270,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         phys_dev_ext_props.mesh_shader_props = mesh_shader_props;
     }
 
-    if (device_extensions.vk_nv_ray_tracing) {
+    if (IsExtEnabled(device_extensions.vk_nv_ray_tracing)) {
         // Get the needed ray tracing limits
         auto ray_tracing_props = LvlInitStruct<VkPhysicalDeviceRayTracingPropertiesNV>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&ray_tracing_props);
@@ -277,7 +278,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         phys_dev_ext_props.ray_tracing_propsNV = ray_tracing_props;
     }
 
-    if (device_extensions.vk_khr_ray_tracing_pipeline) {
+    if (IsExtEnabled(device_extensions.vk_khr_ray_tracing_pipeline)) {
         // Get the needed ray tracing limits
         auto ray_tracing_props = LvlInitStruct<VkPhysicalDeviceRayTracingPipelinePropertiesKHR>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&ray_tracing_props);
@@ -285,7 +286,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         phys_dev_ext_props.ray_tracing_propsKHR = ray_tracing_props;
     }
 
-    if (device_extensions.vk_khr_acceleration_structure) {
+    if (IsExtEnabled(device_extensions.vk_khr_acceleration_structure)) {
         // Get the needed ray tracing acc structure limits
         auto acc_structure_props = LvlInitStruct<VkPhysicalDeviceAccelerationStructurePropertiesKHR>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&acc_structure_props);
@@ -293,12 +294,28 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         phys_dev_ext_props.acc_structure_props = acc_structure_props;
     }
 
-    if (device_extensions.vk_ext_transform_feedback) {
+    if (IsExtEnabled(device_extensions.vk_ext_transform_feedback)) {
         // Get the needed transform feedback limits
         auto transform_feedback_props = LvlInitStruct<VkPhysicalDeviceTransformFeedbackPropertiesEXT>();
         auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&transform_feedback_props);
         DispatchGetPhysicalDeviceProperties2KHR(physicalDevice, &prop2);
         phys_dev_ext_props.transform_feedback_props = transform_feedback_props;
+    }
+
+    if (IsExtEnabled(device_extensions.vk_ext_vertex_attribute_divisor)) {
+        // Get the needed vertex attribute divisor limits
+        auto vertex_attribute_divisor_props = LvlInitStruct<VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT>();
+        auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&vertex_attribute_divisor_props);
+        DispatchGetPhysicalDeviceProperties2KHR(physicalDevice, &prop2);
+        phys_dev_ext_props.vertex_attribute_divisor_props = vertex_attribute_divisor_props;
+    }
+
+    if (IsExtEnabled(device_extensions.vk_ext_blend_operation_advanced)) {
+        // Get the needed vertex attribute divisor limits
+        auto blend_operation_advanced_props = LvlInitStruct<VkPhysicalDeviceBlendOperationAdvancedPropertiesEXT>();
+        auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&blend_operation_advanced_props);
+        DispatchGetPhysicalDeviceProperties2KHR(physicalDevice, &prop2);
+        phys_dev_ext_props.blend_operation_advanced_props = blend_operation_advanced_props;
     }
 
     stateless_validation->phys_dev_ext_props = this->phys_dev_ext_props;
@@ -354,7 +371,7 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
     }
 
     {
-        bool maint1 = IsExtEnabled(extension_state_by_name(device_extensions, VK_KHR_MAINTENANCE1_EXTENSION_NAME));
+        bool maint1 = IsExtEnabled(extension_state_by_name(device_extensions, VK_KHR_MAINTENANCE_1_EXTENSION_NAME));
         bool negative_viewport =
             IsExtEnabled(extension_state_by_name(device_extensions, VK_AMD_NEGATIVE_VIEWPORT_HEIGHT_EXTENSION_NAME));
         if (maint1 && negative_viewport) {
@@ -365,8 +382,10 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
     }
 
     {
-        bool khr_bda = IsExtEnabled(extension_state_by_name(device_extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
-        bool ext_bda = IsExtEnabled(extension_state_by_name(device_extensions, VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
+        bool khr_bda =
+            IsExtEnabledByCreateinfo(extension_state_by_name(device_extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
+        bool ext_bda =
+            IsExtEnabledByCreateinfo(extension_state_by_name(device_extensions, VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
         if (khr_bda && ext_bda) {
             skip |= LogError(device, "VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328",
                              "VkDeviceCreateInfo->ppEnabledExtensionNames must not contain both VK_KHR_buffer_device_address and "
@@ -402,7 +421,7 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
             "must also be VK_TRUE.");
     }
     auto vertex_attribute_divisor_features = LvlFindInChain<VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT>(pCreateInfo->pNext);
-    if (vertex_attribute_divisor_features && (!device_extensions.vk_ext_vertex_attribute_divisor)) {
+    if (vertex_attribute_divisor_features && (!IsExtEnabled(device_extensions.vk_ext_vertex_attribute_divisor))) {
         skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                          "VkDeviceCreateInfo->pNext includes a VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT "
                          "struct, VK_EXT_vertex_attribute_divisor must be enabled when it creates a device.");
@@ -514,11 +533,17 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                              VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME);
             }
         }
+        if (vulkan_12_features->bufferDeviceAddress == VK_TRUE) {
+            if (IsExtEnabledByCreateinfo(extension_state_by_name(device_extensions, VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME))) {
+                skip |= LogError(instance, "VUID-VkDeviceCreateInfo-pNext-04748",
+                                 "vkCreateDevice(): pNext chain includes VkPhysicalDeviceVulkan12Features with bufferDeviceAddress "
+                                 "set to VK_TRUE and ppEnabledExtensionNames contains VK_EXT_buffer_device_address");
+            }
+        }
     }
 
     // Validate pCreateInfo->pQueueCreateInfos
     if (pCreateInfo->pQueueCreateInfos) {
-        layer_data::unordered_set<uint32_t> set;
 
         for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; ++i) {
             const VkDeviceQueueCreateInfo &queue_create_info = pCreateInfo->pQueueCreateInfos[i];
@@ -530,13 +555,6 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                              "].queueFamilyIndex is VK_QUEUE_FAMILY_IGNORED, but it is required to provide a valid queue family "
                              "index value.",
                              i);
-            } else if (set.count(requested_queue_family)) {
-                skip |= LogError(physicalDevice, "VUID-VkDeviceCreateInfo-queueFamilyIndex-00372",
-                                 "vkCreateDevice: pCreateInfo->pQueueCreateInfos[%" PRIu32 "].queueFamilyIndex (=%" PRIu32
-                                 ") is not unique within pCreateInfo->pQueueCreateInfos array.",
-                                 i, requested_queue_family);
-            } else {
-                set.insert(requested_queue_family);
             }
 
             if (queue_create_info.pQueuePriorities != nullptr) {
@@ -560,10 +578,10 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
             } else if (vulkan_11_features) {
                 protected_memory = vulkan_11_features->protectedMemory;
             }
-            if ((queue_create_info.flags == VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT) && (protected_memory == VK_FALSE)) {
+            if (((queue_create_info.flags & VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT) != 0) && (protected_memory == VK_FALSE)) {
                 skip |= LogError(physicalDevice, "VUID-VkDeviceQueueCreateInfo-flags-02861",
-                                 "vkCreateDevice: pCreateInfo->flags set to VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT without the "
-                                 "protectedMemory feature being set as well.");
+                                 "vkCreateDevice: pCreateInfo->flags contains VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT without the "
+                                 "protectedMemory feature being enabled as well.");
             }
         }
     }
@@ -950,21 +968,23 @@ bool StatelessValidation::manual_PreCallValidateCreateImage(VkDevice device, con
             if (FormatIsDepthOrStencil(image_format)) {
                 if ((image_stencil_struct->stencilUsage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) != 0) {
                     if (pCreateInfo->extent.width > device_limits.maxFramebufferWidth) {
-                        skip |= LogError(
-                            device, "VUID-VkImageCreateInfo-Format-02536",
-                            "vkCreateImage(): Depth-stencil image contains VkImageStencilUsageCreateInfo structure with "
-                            "stencilUsage including VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT and image width (%u) exceeds device "
-                            "maxFramebufferWidth (%u)",
-                            pCreateInfo->extent.width, device_limits.maxFramebufferWidth);
+                        skip |=
+                            LogError(device, "VUID-VkImageCreateInfo-Format-02536",
+                                     "vkCreateImage(): Depth-stencil image contains VkImageStencilUsageCreateInfo structure with "
+                                     "stencilUsage including VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT and image width (%" PRIu32
+                                     ") exceeds device "
+                                     "maxFramebufferWidth (%" PRIu32 ")",
+                                     pCreateInfo->extent.width, device_limits.maxFramebufferWidth);
                     }
 
                     if (pCreateInfo->extent.height > device_limits.maxFramebufferHeight) {
-                        skip |= LogError(
-                            device, "VUID-VkImageCreateInfo-format-02537",
-                            "vkCreateImage(): Depth-stencil image contains VkImageStencilUsageCreateInfo structure with "
-                            "stencilUsage including VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT and image height (%u) exceeds device "
-                            "maxFramebufferHeight (%u)",
-                            pCreateInfo->extent.height, device_limits.maxFramebufferHeight);
+                        skip |=
+                            LogError(device, "VUID-VkImageCreateInfo-format-02537",
+                                     "vkCreateImage(): Depth-stencil image contains VkImageStencilUsageCreateInfo structure with "
+                                     "stencilUsage including VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT and image height (%" PRIu32
+                                     ") exceeds device "
+                                     "maxFramebufferHeight (%" PRIu32 ")",
+                                     pCreateInfo->extent.height, device_limits.maxFramebufferHeight);
                     }
                 }
 
@@ -1022,7 +1042,7 @@ bool StatelessValidation::manual_PreCallValidateCreateImage(VkDevice device, con
         }
 
         std::vector<uint64_t> image_create_drm_format_modifiers;
-        if (device_extensions.vk_ext_image_drm_format_modifier) {
+        if (IsExtEnabled(device_extensions.vk_ext_image_drm_format_modifier)) {
             const auto drm_format_mod_list = LvlFindInChain<VkImageDrmFormatModifierListCreateInfoEXT>(pCreateInfo->pNext);
             const auto drm_format_mod_explict = LvlFindInChain<VkImageDrmFormatModifierExplicitCreateInfoEXT>(pCreateInfo->pNext);
             if (pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
@@ -1104,7 +1124,8 @@ bool StatelessValidation::manual_PreCallValidateCreateImage(VkDevice device, con
             }
             if (pCreateInfo->mipLevels != 1) {
                 skip |= LogError(device, "VUID-VkImageCreateInfo-flags-02568",
-                                 "vkCreateImage: if flags includes VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT, mipLevels (%d) must be 1.",
+                                 "vkCreateImage: if flags includes VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT, mipLevels (%" PRIu32
+                                 ") must be 1.",
                                  pCreateInfo->mipLevels);
             }
         }
@@ -1124,7 +1145,7 @@ bool StatelessValidation::manual_PreCallValidateCreateImage(VkDevice device, con
                                      string_VkImageType(pCreateInfo->imageType));
                 }
                 if (pCreateInfo->mipLevels != 1) {
-                    skip |= LogError(device, vuid, "%s must have a mipLevels value of 1 instead of %u.", base_message,
+                    skip |= LogError(device, vuid, "%s must have a mipLevels value of 1 instead of %" PRIu32 ".", base_message,
                                      pCreateInfo->mipLevels);
                 }
                 if (pCreateInfo->samples != VK_SAMPLE_COUNT_1_BIT) {
@@ -1170,16 +1191,17 @@ bool StatelessValidation::manual_PreCallValidateCreateImage(VkDevice device, con
             if (((image_flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) == 0) && (viewFormatCount > 1)) {
                 skip |= LogError(device, "VUID-VkImageCreateInfo-flags-04738",
                                  "vkCreateImage(): If the VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT is not set, then "
-                                 "VkImageFormatListCreateInfo::viewFormatCount (%u) must be 0 or 1.",
+                                 "VkImageFormatListCreateInfo::viewFormatCount (%" PRIu32 ") must be 0 or 1.",
                                  viewFormatCount);
             }
             // Check if viewFormatCount is not zero that it is all compatible
             for (uint32_t i = 0; i < viewFormatCount; i++) {
                 if (FormatCompatibilityClass(format_list_info->pViewFormats[i]) != FormatCompatibilityClass(image_format)) {
                     skip |= LogError(device, "VUID-VkImageCreateInfo-pNext-04737",
-                                     "vkCreateImage(): VkImageFormatListCreateInfo::pViewFormats[%u] (%s) and "
+                                     "vkCreateImage(): VkImageFormatListCreateInfo::pViewFormats[%" PRIu32
+                                     "] (%s) and "
                                      "VkImageCreateInfo::format (%s) are not compatible.",
-                                     i, string_VkFormat(format_list_info->pViewFormats[0]), string_VkFormat(image_format));
+                                     i, string_VkFormat(format_list_info->pViewFormats[i]), string_VkFormat(image_format));
                 }
             }
         }
@@ -1203,19 +1225,20 @@ bool StatelessValidation::manual_PreCallValidateCreateImageView(VkDevice device,
         if (pCreateInfo->subresourceRange.layerCount != VK_REMAINING_ARRAY_LAYERS) {
             if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE && pCreateInfo->subresourceRange.layerCount != 6) {
                 skip |= LogError(device, "VUID-VkImageViewCreateInfo-viewType-02960",
-                                 "vkCreateImageView(): subresourceRange.layerCount (%d) must be 6 or VK_REMAINING_ARRAY_LAYERS.",
+                                 "vkCreateImageView(): subresourceRange.layerCount (%" PRIu32
+                                 ") must be 6 or VK_REMAINING_ARRAY_LAYERS.",
                                  pCreateInfo->subresourceRange.layerCount);
             }
             if (pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY && (pCreateInfo->subresourceRange.layerCount % 6) != 0) {
-                skip |= LogError(
-                    device, "VUID-VkImageViewCreateInfo-viewType-02961",
-                    "vkCreateImageView(): subresourceRange.layerCount (%d) must be a multiple of 6 or VK_REMAINING_ARRAY_LAYERS.",
-                    pCreateInfo->subresourceRange.layerCount);
+                skip |= LogError(device, "VUID-VkImageViewCreateInfo-viewType-02961",
+                                 "vkCreateImageView(): subresourceRange.layerCount (%" PRIu32
+                                 ") must be a multiple of 6 or VK_REMAINING_ARRAY_LAYERS.",
+                                 pCreateInfo->subresourceRange.layerCount);
             }
         }
 
         auto astc_decode_mode = LvlFindInChain<VkImageViewASTCDecodeModeEXT>(pCreateInfo->pNext);
-        if ((device_extensions.vk_ext_astc_decode_mode) && (astc_decode_mode != nullptr)) {
+        if (IsExtEnabled(device_extensions.vk_ext_astc_decode_mode) && (astc_decode_mode != nullptr)) {
             if ((astc_decode_mode->decodeMode != VK_FORMAT_R16G16B16A16_SFLOAT) &&
                 (astc_decode_mode->decodeMode != VK_FORMAT_R8G8B8A8_UNORM) &&
                 (astc_decode_mode->decodeMode != VK_FORMAT_E5B9G9R9_UFLOAT_PACK32)) {
@@ -1303,7 +1326,8 @@ bool StatelessValidation::manual_PreCallValidateViewport(const VkViewport &viewp
 
     // height
     bool height_healthy = true;
-    const bool negative_height_enabled = device_extensions.vk_khr_maintenance1 || device_extensions.vk_amd_negative_viewport_height;
+    const bool negative_height_enabled =
+        IsExtEnabled(device_extensions.vk_khr_maintenance1) || IsExtEnabled(device_extensions.vk_amd_negative_viewport_height);
     const auto max_h = device_limits.maxViewportDimensions[1];
 
     if (!negative_height_enabled && !(viewport.height > 0.0f)) {
@@ -1373,7 +1397,7 @@ bool StatelessValidation::manual_PreCallValidateViewport(const VkViewport &viewp
     }
 
     // The extension was not created with a feature bit whichs prevents displaying the 2 variations of the VUIDs
-    if (!device_extensions.vk_ext_depth_range_unrestricted) {
+    if (!IsExtEnabled(device_extensions.vk_ext_depth_range_unrestricted)) {
         // minDepth
         if (!(viewport.minDepth >= 0.0) || !(viewport.minDepth <= 1.0)) {
             // Also VUID-VkViewport-minDepth-02540
@@ -1496,6 +1520,97 @@ bool StatelessValidation::ValidateCoarseSampleOrderCustomNV(const VkCoarseSample
     return skip;
 }
 
+bool StatelessValidation::manual_PreCallValidateCreatePipelineLayout(VkDevice device, const VkPipelineLayoutCreateInfo *pCreateInfo,
+                                                                     const VkAllocationCallbacks *pAllocator,
+                                                                     VkPipelineLayout *pPipelineLayout) const {
+    bool skip = false;
+    // Validate layout count against device physical limit
+    if (pCreateInfo->setLayoutCount > device_limits.maxBoundDescriptorSets) {
+        skip |= LogError(device, "VUID-VkPipelineLayoutCreateInfo-setLayoutCount-00286",
+                         "vkCreatePipelineLayout(): setLayoutCount (%" PRIu32
+                         ") exceeds physical device maxBoundDescriptorSets limit (%" PRIu32 ").",
+                         pCreateInfo->setLayoutCount, device_limits.maxBoundDescriptorSets);
+    }
+
+    // Validate Push Constant ranges
+    for (uint32_t i = 0; i < pCreateInfo->pushConstantRangeCount; ++i) {
+        const uint32_t offset = pCreateInfo->pPushConstantRanges[i].offset;
+        const uint32_t size = pCreateInfo->pPushConstantRanges[i].size;
+        const uint32_t max_push_constants_size = device_limits.maxPushConstantsSize;
+        // Check that offset + size don't exceed the max.
+        // Prevent arithetic overflow here by avoiding addition and testing in this order.
+        if (offset >= max_push_constants_size) {
+            skip |= LogError(device, "VUID-VkPushConstantRange-offset-00294",
+                             "vkCreatePipelineLayout(): pCreateInfo->pPushConstantRanges[%" PRIu32 "].offset (%" PRIu32
+                             ") that exceeds this "
+                             "device's maxPushConstantSize of %" PRIu32 ".",
+                             i, offset, max_push_constants_size);
+        }
+        if (size > max_push_constants_size - offset) {
+            skip |= LogError(device, "VUID-VkPushConstantRange-size-00298",
+                             "vkCreatePipelineLayout(): pCreateInfo->pPushConstantRanges[%" PRIu32 "] offset (%" PRIu32
+                             ") and size (%" PRIu32
+                             ") "
+                             "together exceeds this device's maxPushConstantSize of %" PRIu32 ".",
+                             i, offset, size, max_push_constants_size);
+        }
+
+        // size needs to be non-zero and a multiple of 4.
+        if (size == 0) {
+            skip |= LogError(device, "VUID-VkPushConstantRange-size-00296",
+                             "vkCreatePipelineLayout(): pCreateInfo->pPushConstantRanges[%" PRIu32 "].size (%" PRIu32
+                             ") is not greater than zero.",
+                             i, size);
+        }
+        if (size & 0x3) {
+            skip |= LogError(device, "VUID-VkPushConstantRange-size-00297",
+                             "vkCreatePipelineLayout(): pCreateInfo->pPushConstantRanges[%" PRIu32 "].size (%" PRIu32
+                             ") is not a multiple of 4.",
+                             i, size);
+        }
+
+        // offset needs to be a multiple of 4.
+        if ((offset & 0x3) != 0) {
+            skip |= LogError(device, "VUID-VkPushConstantRange-offset-00295",
+                             "vkCreatePipelineLayout(): pCreateInfo->pPushConstantRanges[%" PRIu32 "].offset (%" PRIu32
+                             ") is not a multiple of 4.",
+                             i, offset);
+        }
+    }
+
+    // As of 1.0.28, there is a VU that states that a stage flag cannot appear more than once in the list of push constant ranges.
+    for (uint32_t i = 0; i < pCreateInfo->pushConstantRangeCount; ++i) {
+        for (uint32_t j = i + 1; j < pCreateInfo->pushConstantRangeCount; ++j) {
+            if (0 != (pCreateInfo->pPushConstantRanges[i].stageFlags & pCreateInfo->pPushConstantRanges[j].stageFlags)) {
+                skip |=
+                    LogError(device, "VUID-VkPipelineLayoutCreateInfo-pPushConstantRanges-00292",
+                             "vkCreatePipelineLayout() Duplicate stage flags found in ranges %" PRIu32 " and %" PRIu32 ".", i, j);
+            }
+        }
+    }
+    return skip;
+}
+
+bool StatelessValidation::ValidatePipelineShaderStageCreateInfo(const char *func_name, const char *msg,
+                                                                 const VkPipelineShaderStageCreateInfo *pCreateInfo) const {
+    bool skip = false;
+
+    const auto *required_subgroup_size_features =
+        LvlFindInChain<VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT>(pCreateInfo->pNext);
+
+    if (required_subgroup_size_features) {
+        if ((pCreateInfo->flags & VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_EXT) != 0) {
+            skip |= LogError(
+                device, "VUID-VkPipelineShaderStageCreateInfo-pNext-02754",
+                "%s(): %s->flags (0x%x) includes VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_EXT while "
+                "VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT is included in the pNext chain.",
+                func_name, msg, pCreateInfo->flags);
+        }
+    }
+
+    return skip;
+}
+
 bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice device, VkPipelineCache pipelineCache,
                                                                         uint32_t createInfoCount,
                                                                         const VkGraphicsPipelineCreateInfo *pCreateInfos,
@@ -1533,6 +1648,12 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
             bool has_dynamic_depth_bounds_test_enable = false;
             bool has_dynamic_stencil_test_enable = false;
             bool has_dynamic_stencil_op = false;
+            bool has_patch_control_points = false;
+            bool has_rasterizer_discard_enable = false;
+            bool has_depth_bias_enable = false;
+            bool has_logic_op = false;
+            bool has_primitive_restart_enable = false;
+            bool has_dynamic_vertex_input = false;
             if (pCreateInfos[i].pDynamicState != nullptr) {
                 const auto &dynamic_state_info = *pCreateInfos[i].pDynamicState;
                 for (uint32_t state_index = 0; state_index < dynamic_state_info.dynamicStateCount; ++state_index) {
@@ -1541,7 +1662,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_viewport == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_viewport = true;
@@ -1550,7 +1671,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_scissor == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_SCISSOR was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_scissor = true;
@@ -1559,7 +1680,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_line_width == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_LINE_WIDTH was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_line_width = true;
@@ -1568,7 +1689,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_depth_bias == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_BIAS was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_depth_bias = true;
@@ -1577,7 +1698,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_blend_constant == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_BLEND_CONSTANTS was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_blend_constant = true;
@@ -1586,7 +1707,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_depth_bounds == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_BOUNDS was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_depth_bounds = true;
@@ -1595,7 +1716,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_stencil_compare == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK was listed twice in "
-                                             "the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_stencil_compare = true;
@@ -1604,7 +1725,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_stencil_write == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_STENCIL_WRITE_MASK was listed twice in "
-                                             "the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_stencil_write = true;
@@ -1613,7 +1734,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_stencil_reference == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_STENCIL_REFERENCE was listed twice in "
-                                             "the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_stencil_reference = true;
@@ -1622,7 +1743,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_viewport_w_scaling_nv == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV was listed twice "
-                                             "in the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "in the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_viewport_w_scaling_nv = true;
@@ -1631,7 +1752,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_discard_rectangle_ext == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT was listed twice "
-                                             "in the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "in the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_discard_rectangle_ext = true;
@@ -1640,7 +1761,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_sample_locations_ext == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT was listed twice in "
-                                             "the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_sample_locations_ext = true;
@@ -1649,7 +1770,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_exclusive_scissor_nv == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV was listed twice in "
-                                             "the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_exclusive_scissor_nv = true;
@@ -1658,7 +1779,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_shading_rate_palette_nv == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV was "
-                                             "listed twice in the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "listed twice in the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_shading_rate_palette_nv = true;
@@ -1667,7 +1788,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_viewport_course_sample_order_nv == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT_COARSE_SAMPLE_ORDER_NV was "
-                                             "listed twice in the pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "listed twice in the pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_viewport_course_sample_order_nv = true;
@@ -1676,7 +1797,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_line_stipple == true) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_LINE_STIPPLE_EXT was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_line_stipple = true;
@@ -1685,7 +1806,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_cull_mode) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_CULL_MODE_EXT was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_cull_mode = true;
@@ -1694,7 +1815,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_front_face) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_FRONT_FACE_EXT was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_front_face = true;
@@ -1704,7 +1825,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_primitive_topology = true;
@@ -1714,7 +1835,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_viewport_with_count = true;
@@ -1724,7 +1845,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_scissor_with_count = true;
@@ -1734,7 +1855,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT was "
                                              "listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_vertex_input_binding_stride = true;
@@ -1744,7 +1865,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_depth_test_enable = true;
@@ -1754,7 +1875,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_depth_write_enable = true;
@@ -1764,7 +1885,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |=
                                 LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                          "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_COMPARE_OP_EXT was listed twice in the "
-                                         "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                         "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                          i);
                         }
                         has_dynamic_depth_compare_op = true;
@@ -1774,7 +1895,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_depth_bounds_test_enable = true;
@@ -1784,7 +1905,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             skip |= LogError(
                                 device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                 "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE_EXT was listed twice in the "
-                                "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                 i);
                         }
                         has_dynamic_stencil_test_enable = true;
@@ -1793,7 +1914,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (has_dynamic_stencil_op) {
                             skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
                                              "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_STENCIL_OP_EXT was listed twice in the "
-                                             "pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                              i);
                         }
                         has_dynamic_stencil_op = true;
@@ -1803,8 +1924,67 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         skip |= LogError(
                             device, "VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-03578",
                             "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR was listed the "
-                            "pCreateInfos[%d].pDynamicState->pDynamicStates[%d] but not allowed in graphic pipelines.",
+                            "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates[%" PRIu32
+                            "] but not allowed in graphic pipelines.",
                             i, state_index);
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT) {
+                        if (has_patch_control_points) {
+                            skip |= LogError(
+                                device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT was listed twice in the "
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                i);
+                        }
+                        has_patch_control_points = true;
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT) {
+                        if (has_rasterizer_discard_enable) {
+                            skip |= LogError(
+                                device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT was listed twice in the "
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                i);
+                        }
+                        has_rasterizer_discard_enable = true;
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE_EXT) {
+                        if (has_depth_bias_enable) {
+                            skip |= LogError(
+                                device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE_EXT was listed twice in the "
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                i);
+                        }
+                        has_depth_bias_enable = true;
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_LOGIC_OP_EXT) {
+                        if (has_logic_op) {
+                            skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                             "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_LOGIC_OP_EXT was listed twice in the "
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                             i);
+                        }
+                        has_logic_op = true;
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE_EXT) {
+                        if (has_primitive_restart_enable) {
+                            skip |= LogError(
+                                device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE_EXT was listed twice in the "
+                                "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                i);
+                        }
+                        has_primitive_restart_enable = true;
+                    }
+                    if (dynamic_state == VK_DYNAMIC_STATE_VERTEX_INPUT_EXT) {
+                        if (has_dynamic_vertex_input) {
+                            skip |= LogError(device, "VUID-VkPipelineDynamicStateCreateInfo-pDynamicStates-01442",
+                                             "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VERTEX_INPUT_EXT was listed twice in the "
+                                             "pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
+                                             i);
+                        }
+                        has_dynamic_vertex_input = true;
                     }
                 }
             }
@@ -1812,14 +1992,15 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
             if (has_dynamic_viewport_with_count && has_dynamic_viewport) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-04132",
                                  "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT and "
-                                 "VK_DYNAMIC_STATE_VIEWPORT both listed in pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                 "VK_DYNAMIC_STATE_VIEWPORT both listed in pCreateInfos[%" PRIu32
+                                 "].pDynamicState->pDynamicStates array",
                                  i);
             }
 
             if (has_dynamic_scissor_with_count && has_dynamic_scissor) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-04133",
                                  "vkCreateGraphicsPipelines: VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT and VK_DYNAMIC_STATE_SCISSOR "
-                                 "both listed in pCreateInfos[%d].pDynamicState->pDynamicStates array",
+                                 "both listed in pCreateInfos[%" PRIu32 "].pDynamicState->pDynamicStates array",
                                  i);
             }
 
@@ -1854,6 +2035,11 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         "vkCreateGraphicsPipelines",
                         ParameterName("pCreateInfos[%i].pStages[%i].pName", ParameterName::IndexVector{i, stage_index}),
                         "VUID-VkGraphicsPipelineCreateInfo-pStages-parameter", pCreateInfos[i].pStages[stage_index].pName);
+
+                    std::stringstream msg;
+                    msg << "pCreateInfos[%" << i << "].pStages[%" << stage_index << "]";
+                    ValidatePipelineShaderStageCreateInfo("vkCreateGraphicsPipelines", msg.str().c_str(),
+                                                           &pCreateInfos[i].pStages[stage_index]);
                 }
             }
 
@@ -1909,10 +2095,11 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                 auto const &vertex_input_state = pCreateInfos[i].pVertexInputState;
 
                 if (pCreateInfos[i].pVertexInputState->flags != 0) {
-                    skip |= LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-flags-zerobitmask",
-                                     "vkCreateGraphicsPipelines: pararameter "
-                                     "pCreateInfos[%d].pVertexInputState->flags (%u) is reserved and must be zero.",
-                                     i, vertex_input_state->flags);
+                    skip |=
+                        LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-flags-zerobitmask",
+                                 "vkCreateGraphicsPipelines: pararameter "
+                                 "pCreateInfos[%" PRIu32 "].pVertexInputState->flags (%" PRIu32 ") is reserved and must be zero.",
+                                 i, vertex_input_state->flags);
                 }
 
                 const VkStructureType allowed_structs_vk_pipeline_vertex_input_state_create_info[] = {
@@ -1959,6 +2146,10 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     for (uint32_t vertex_attribute_description_index = 0;
                          vertex_attribute_description_index < pCreateInfos[i].pVertexInputState->vertexAttributeDescriptionCount;
                          ++vertex_attribute_description_index) {
+                        const VkFormat format =
+                            pCreateInfos[i]
+                                .pVertexInputState->pVertexAttributeDescriptions[vertex_attribute_description_index]
+                                .format;
                         skip |= validate_ranged_enum(
                             "vkCreateGraphicsPipelines",
                             "pCreateInfos[i].pVertexInputState->pVertexAttributeDescriptions[i].format", "VkFormat",
@@ -1967,14 +2158,26 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 .pVertexInputState->pVertexAttributeDescriptions[vertex_attribute_description_index]
                                 .format,
                             "VUID-VkVertexInputAttributeDescription-format-parameter");
+                        if (FormatIsDepthOrStencil(format)) {
+                            // Should never hopefully get here, but there are known driver advertising the wrong feature flags
+                            // see https://gitlab.khronos.org/vulkan/vulkan/-/merge_requests/4849
+                            skip |= LogError(device, kVUID_Core_invalidDepthStencilFormat,
+                                             "vkCreateGraphicsPipelines: "
+                                             "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexAttributeDescriptions[%" PRIu32
+                                             "].format is a "
+                                             "depth/stencil format (%s) but depth/stencil formats do not have a defined sizes for "
+                                             "alignment, replace with a color format.",
+                                             i, vertex_attribute_description_index, string_VkFormat(format));
+                        }
                     }
                 }
 
                 if (vertex_input_state->vertexBindingDescriptionCount > device_limits.maxVertexInputBindings) {
                     skip |= LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-vertexBindingDescriptionCount-00613",
                                      "vkCreateGraphicsPipelines: pararameter "
-                                     "pCreateInfo[%d].pVertexInputState->vertexBindingDescriptionCount (%u) is "
-                                     "greater than VkPhysicalDeviceLimits::maxVertexInputBindings (%u).",
+                                     "pCreateInfo[%" PRIu32 "].pVertexInputState->vertexBindingDescriptionCount (%" PRIu32
+                                     ") is "
+                                     "greater than VkPhysicalDeviceLimits::maxVertexInputBindings (%" PRIu32 ").",
                                      i, vertex_input_state->vertexBindingDescriptionCount, device_limits.maxVertexInputBindings);
                 }
 
@@ -1982,8 +2185,9 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     skip |=
                         LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-vertexAttributeDescriptionCount-00614",
                                  "vkCreateGraphicsPipelines: pararameter "
-                                 "pCreateInfo[%d].pVertexInputState->vertexAttributeDescriptionCount (%u) is "
-                                 "greater than VkPhysicalDeviceLimits::maxVertexInputAttributes (%u).",
+                                 "pCreateInfo[%" PRIu32 "].pVertexInputState->vertexAttributeDescriptionCount (%" PRIu32
+                                 ") is "
+                                 "greater than VkPhysicalDeviceLimits::maxVertexInputAttributes (%" PRIu32 ").",
                                  i, vertex_input_state->vertexAttributeDescriptionCount, device_limits.maxVertexInputAttributes);
                 }
 
@@ -1994,7 +2198,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     if (binding_it != vertex_bindings.cend()) {
                         skip |= LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-pVertexBindingDescriptions-00616",
                                          "vkCreateGraphicsPipelines: parameter "
-                                         "pCreateInfo[%d].pVertexInputState->pVertexBindingDescription[%d].binding "
+                                         "pCreateInfo[%" PRIu32 "].pVertexInputState->pVertexBindingDescription[%" PRIu32
+                                         "].binding "
                                          "(%" PRIu32 ") is not distinct.",
                                          i, d, vertex_bind_desc.binding);
                     }
@@ -2003,18 +2208,21 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     if (vertex_bind_desc.binding >= device_limits.maxVertexInputBindings) {
                         skip |= LogError(device, "VUID-VkVertexInputBindingDescription-binding-00618",
                                          "vkCreateGraphicsPipelines: parameter "
-                                         "pCreateInfos[%u].pVertexInputState->pVertexBindingDescriptions[%u].binding (%u) is "
-                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputBindings (%u).",
+                                         "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexBindingDescriptions[%" PRIu32
+                                         "].binding (%" PRIu32
+                                         ") is "
+                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputBindings (%" PRIu32 ").",
                                          i, d, vertex_bind_desc.binding, device_limits.maxVertexInputBindings);
                     }
 
                     if (vertex_bind_desc.stride > device_limits.maxVertexInputBindingStride) {
-                        skip |=
-                            LogError(device, "VUID-VkVertexInputBindingDescription-stride-00619",
-                                     "vkCreateGraphicsPipelines: parameter "
-                                     "pCreateInfos[%u].pVertexInputState->pVertexBindingDescriptions[%u].stride (%u) is greater "
-                                     "than VkPhysicalDeviceLimits::maxVertexInputBindingStride (%u).",
-                                     i, d, vertex_bind_desc.stride, device_limits.maxVertexInputBindingStride);
+                        skip |= LogError(device, "VUID-VkVertexInputBindingDescription-stride-00619",
+                                         "vkCreateGraphicsPipelines: parameter "
+                                         "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexBindingDescriptions[%" PRIu32
+                                         "].stride (%" PRIu32
+                                         ") is greater "
+                                         "than VkPhysicalDeviceLimits::maxVertexInputBindingStride (%" PRIu32 ").",
+                                         i, d, vertex_bind_desc.stride, device_limits.maxVertexInputBindingStride);
                     }
                 }
 
@@ -2023,45 +2231,52 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     auto const &vertex_attrib_desc = vertex_input_state->pVertexAttributeDescriptions[d];
                     auto const &location_it = attribute_locations.find(vertex_attrib_desc.location);
                     if (location_it != attribute_locations.cend()) {
-                        skip |= LogError(
-                            device, "VUID-VkPipelineVertexInputStateCreateInfo-pVertexAttributeDescriptions-00617",
-                            "vkCreateGraphicsPipelines: parameter "
-                            "pCreateInfo[%d].pVertexInputState->vertexAttributeDescriptions[%d].location (%u) is not distinct.",
-                            i, d, vertex_attrib_desc.location);
+                        skip |= LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-pVertexAttributeDescriptions-00617",
+                                         "vkCreateGraphicsPipelines: parameter "
+                                         "pCreateInfo[%" PRIu32 "].pVertexInputState->vertexAttributeDescriptions[%" PRIu32
+                                         "].location (%" PRIu32 ") is not distinct.",
+                                         i, d, vertex_attrib_desc.location);
                     }
                     attribute_locations.insert(vertex_attrib_desc.location);
 
                     auto const &binding_it = vertex_bindings.find(vertex_attrib_desc.binding);
                     if (binding_it == vertex_bindings.cend()) {
-                        skip |= LogError(
-                            device, "VUID-VkPipelineVertexInputStateCreateInfo-binding-00615",
-                            "vkCreateGraphicsPipelines: parameter "
-                            " pCreateInfo[%d].pVertexInputState->vertexAttributeDescriptions[%d].binding (%u) does not exist "
-                            "in any pCreateInfo[%d].pVertexInputState->pVertexBindingDescription.",
-                            i, d, vertex_attrib_desc.binding, i);
+                        skip |= LogError(device, "VUID-VkPipelineVertexInputStateCreateInfo-binding-00615",
+                                         "vkCreateGraphicsPipelines: parameter "
+                                         " pCreateInfo[%" PRIu32 "].pVertexInputState->vertexAttributeDescriptions[%" PRIu32
+                                         "].binding (%" PRIu32
+                                         ") does not exist "
+                                         "in any pCreateInfo[%" PRIu32 "].pVertexInputState->pVertexBindingDescription.",
+                                         i, d, vertex_attrib_desc.binding, i);
                     }
 
                     if (vertex_attrib_desc.location >= device_limits.maxVertexInputAttributes) {
                         skip |= LogError(device, "VUID-VkVertexInputAttributeDescription-location-00620",
                                          "vkCreateGraphicsPipelines: parameter "
-                                         "pCreateInfos[%u].pVertexInputState->pVertexAttributeDescriptions[%u].location (%u) is "
-                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputAttributes (%u).",
+                                         "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexAttributeDescriptions[%" PRIu32
+                                         "].location (%" PRIu32
+                                         ") is "
+                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputAttributes (%" PRIu32 ").",
                                          i, d, vertex_attrib_desc.location, device_limits.maxVertexInputAttributes);
                     }
 
                     if (vertex_attrib_desc.binding >= device_limits.maxVertexInputBindings) {
                         skip |= LogError(device, "VUID-VkVertexInputAttributeDescription-binding-00621",
                                          "vkCreateGraphicsPipelines: parameter "
-                                         "pCreateInfos[%u].pVertexInputState->pVertexAttributeDescriptions[%u].binding (%u) is "
-                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputBindings (%u).",
+                                         "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexAttributeDescriptions[%" PRIu32
+                                         "].binding (%" PRIu32
+                                         ") is "
+                                         "greater than or equal to VkPhysicalDeviceLimits::maxVertexInputBindings (%" PRIu32 ").",
                                          i, d, vertex_attrib_desc.binding, device_limits.maxVertexInputBindings);
                     }
 
                     if (vertex_attrib_desc.offset > device_limits.maxVertexInputAttributeOffset) {
                         skip |= LogError(device, "VUID-VkVertexInputAttributeDescription-offset-00622",
                                          "vkCreateGraphicsPipelines: parameter "
-                                         "pCreateInfos[%u].pVertexInputState->pVertexAttributeDescriptions[%u].offset (%u) is "
-                                         "greater than VkPhysicalDeviceLimits::maxVertexInputAttributeOffset (%u).",
+                                         "pCreateInfos[%" PRIu32 "].pVertexInputState->pVertexAttributeDescriptions[%" PRIu32
+                                         "].offset (%" PRIu32
+                                         ") is "
+                                         "greater than VkPhysicalDeviceLimits::maxVertexInputAttributeOffset (%" PRIu32 ").",
                                          i, d, vertex_attrib_desc.offset, device_limits.maxVertexInputAttributeOffset);
                     }
                 }
@@ -2071,9 +2286,10 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
             if (has_control && has_eval) {
                 if (pCreateInfos[i].pTessellationState == nullptr) {
                     skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-pStages-00731",
-                                     "vkCreateGraphicsPipelines: if pCreateInfos[%d].pStages includes a tessellation control "
+                                     "vkCreateGraphicsPipelines: if pCreateInfos[%" PRIu32
+                                     "].pStages includes a tessellation control "
                                      "shader stage and a tessellation evaluation shader stage, "
-                                     "pCreateInfos[%d].pTessellationState must not be NULL.",
+                                     "pCreateInfos[%" PRIu32 "].pTessellationState must not be NULL.",
                                      i, i);
                 } else {
                     const VkStructureType allowed_type = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO;
@@ -2093,8 +2309,9 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         pCreateInfos[i].pTessellationState->patchControlPoints > device_limits.maxTessellationPatchSize) {
                         skip |= LogError(device, "VUID-VkPipelineTessellationStateCreateInfo-patchControlPoints-01214",
                                          "vkCreateGraphicsPipelines: invalid parameter "
-                                         "pCreateInfos[%d].pTessellationState->patchControlPoints value %u. patchControlPoints "
-                                         "should be >0 and <=%u.",
+                                         "pCreateInfos[%" PRIu32 "].pTessellationState->patchControlPoints value %" PRIu32
+                                         ". patchControlPoints "
+                                         "should be >0 and <=%" PRIu32 ".",
                                          i, pCreateInfos[i].pTessellationState->patchControlPoints,
                                          device_limits.maxTessellationPatchSize);
                     }
@@ -2234,6 +2451,46 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         }
                     }
 
+                    if (!has_dynamic_scissor && viewport_state.pScissors) {
+                        for (uint32_t scissor_i = 0; scissor_i < viewport_state.scissorCount; ++scissor_i) {
+                            const auto &scissor = viewport_state.pScissors[scissor_i];
+
+                            if (scissor.offset.x < 0) {
+                                skip |= LogError(device, "VUID-VkPipelineViewportStateCreateInfo-x-02821",
+                                                 "vkCreateGraphicsPipelines: offset.x (=%" PRIi32 ") of pCreateInfos[%" PRIu32
+                                                 "].pViewportState->pScissors[%" PRIu32 "] is negative.",
+                                                 scissor.offset.x, i, scissor_i);
+                            }
+
+                            if (scissor.offset.y < 0) {
+                                skip |= LogError(device, "VUID-VkPipelineViewportStateCreateInfo-x-02821",
+                                                 "vkCreateGraphicsPipelines: offset.y (=%" PRIi32 ") of pCreateInfos[%" PRIu32
+                                                 "].pViewportState->pScissors[%" PRIu32 "] is negative.",
+                                                 scissor.offset.y, i, scissor_i);
+                            }
+
+                            const int64_t x_sum =
+                                static_cast<int64_t>(scissor.offset.x) + static_cast<int64_t>(scissor.extent.width);
+                            if (x_sum > std::numeric_limits<int32_t>::max()) {
+                                skip |= LogError(device, "VUID-VkPipelineViewportStateCreateInfo-offset-02822",
+                                                 "vkCreateGraphicsPipelines: offset.x + extent.width (=%" PRIi32 " + %" PRIu32
+                                                 " = %" PRIi64 ") of pCreateInfos[%" PRIu32 "].pViewportState->pScissors[%" PRIu32
+                                                 "] will overflow int32_t.",
+                                                 scissor.offset.x, scissor.extent.width, x_sum, i, scissor_i);
+                            }
+
+                            const int64_t y_sum =
+                                static_cast<int64_t>(scissor.offset.y) + static_cast<int64_t>(scissor.extent.height);
+                            if (y_sum > std::numeric_limits<int32_t>::max()) {
+                                skip |= LogError(device, "VUID-VkPipelineViewportStateCreateInfo-offset-02823",
+                                                 "vkCreateGraphicsPipelines: offset.y + extent.height (=%" PRIi32 " + %" PRIu32
+                                                 " = %" PRIi64 ") of pCreateInfos[%" PRIu32 "].pViewportState->pScissors[%" PRIu32
+                                                 "] will overflow int32_t.",
+                                                 scissor.offset.y, scissor.extent.height, y_sum, i, scissor_i);
+                            }
+                        }
+                    }
+
                     if (exclusive_scissor_struct && exclusive_scissor_struct->exclusiveScissorCount > device_limits.maxViewports) {
                         skip |=
                             LogError(device, "VUID-VkPipelineViewportExclusiveScissorStateCreateInfoNV-exclusiveScissorCount-02028",
@@ -2342,7 +2599,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         }
                     }
 
-                    if (has_dynamic_viewport_w_scaling_nv && !device_extensions.vk_nv_clip_space_w_scaling) {
+                    if (has_dynamic_viewport_w_scaling_nv && !IsExtEnabled(device_extensions.vk_nv_clip_space_w_scaling)) {
                         skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                                          "vkCreateGraphicsPipelines: pCreateInfos[%" PRIu32
                                          "].pDynamicState->pDynamicStates contains VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV, but "
@@ -2350,7 +2607,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                          i);
                     }
 
-                    if (has_dynamic_discard_rectangle_ext && !device_extensions.vk_ext_discard_rectangles) {
+                    if (has_dynamic_discard_rectangle_ext && !IsExtEnabled(device_extensions.vk_ext_discard_rectangles)) {
                         skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                                          "vkCreateGraphicsPipelines: pCreateInfos[%" PRIu32
                                          "].pDynamicState->pDynamicStates contains VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT, but "
@@ -2358,7 +2615,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                          i);
                     }
 
-                    if (has_dynamic_sample_locations_ext && !device_extensions.vk_ext_sample_locations) {
+                    if (has_dynamic_sample_locations_ext && !IsExtEnabled(device_extensions.vk_ext_sample_locations)) {
                         skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                                          "vkCreateGraphicsPipelines: pCreateInfos[%" PRIu32
                                          "].pDynamicState->pDynamicStates contains VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT, but "
@@ -2366,7 +2623,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                          i);
                     }
 
-                    if (has_dynamic_exclusive_scissor_nv && !device_extensions.vk_nv_scissor_exclusive) {
+                    if (has_dynamic_exclusive_scissor_nv && !IsExtEnabled(device_extensions.vk_nv_scissor_exclusive)) {
                         skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                                          "vkCreateGraphicsPipelines: pCreateInfos[%" PRIu32
                                          "].pDynamicState->pDynamicStates contains VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV, but "
@@ -2414,8 +2671,9 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
 
                 if (pCreateInfos[i].pMultisampleState == nullptr) {
                     skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-rasterizerDiscardEnable-00751",
-                                     "vkCreateGraphicsPipelines: if pCreateInfos[%d].pRasterizationState->rasterizerDiscardEnable "
-                                     "is VK_FALSE, pCreateInfos[%d].pMultisampleState must not be NULL.",
+                                     "vkCreateGraphicsPipelines: if pCreateInfos[%" PRIu32
+                                     "].pRasterizationState->rasterizerDiscardEnable "
+                                     "is VK_FALSE, pCreateInfos[%" PRIu32 "].pMultisampleState must not be NULL.",
                                      i, i);
                 } else {
                     const VkStructureType valid_next_stypes[] = {LvlTypeMap<VkPipelineCoverageModulationStateCreateInfoNV>::kSType,
@@ -2467,7 +2725,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
 
                     if (pCreateInfos[i].pMultisampleState->sType != VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO) {
                         skip |= LogError(device, "VUID-VkPipelineMultisampleStateCreateInfo-sType-sType",
-                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%d].pMultisampleState->sType must be "
+                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%" PRIu32
+                                         "].pMultisampleState->sType must be "
                                          "VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO",
                                          i);
                     }
@@ -2475,17 +2734,18 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         if (!physical_device_features.sampleRateShading) {
                             skip |= LogError(device, "VUID-VkPipelineMultisampleStateCreateInfo-sampleShadingEnable-00784",
                                              "vkCreateGraphicsPipelines(): parameter "
-                                             "pCreateInfos[%d].pMultisampleState->sampleShadingEnable.",
+                                             "pCreateInfos[%" PRIu32 "].pMultisampleState->sampleShadingEnable.",
                                              i);
                         }
                         // TODO Add documentation issue about when minSampleShading must be in range and when it is ignored
                         // For now a "least noise" test *only* when sampleShadingEnable is VK_TRUE.
                         if (!in_inclusive_range(pCreateInfos[i].pMultisampleState->minSampleShading, 0.F, 1.0F)) {
-                            skip |= LogError(
-                                device,
+                            skip |= LogError(device,
 
-                                "VUID-VkPipelineMultisampleStateCreateInfo-minSampleShading-00786",
-                                "vkCreateGraphicsPipelines(): parameter pCreateInfos[%d].pMultisampleState->minSampleShading.", i);
+                                             "VUID-VkPipelineMultisampleStateCreateInfo-minSampleShading-00786",
+                                             "vkCreateGraphicsPipelines(): parameter pCreateInfos[%" PRIu32
+                                             "].pMultisampleState->minSampleShading.",
+                                             i);
                         }
                     }
 
@@ -2499,21 +2759,21 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 skip |=
                                     LogError(device, "VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766",
                                              "vkCreateGraphicsPipelines(): Bresenham/Smooth line rasterization not supported with "
-                                             "pCreateInfos[%d].pMultisampleState->alphaToCoverageEnable == VK_TRUE.",
+                                             "pCreateInfos[%" PRIu32 "].pMultisampleState->alphaToCoverageEnable == VK_TRUE.",
                                              i);
                             }
                             if (pCreateInfos[i].pMultisampleState->alphaToOneEnable) {
                                 skip |=
                                     LogError(device, "VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766",
                                              "vkCreateGraphicsPipelines(): Bresenham/Smooth line rasterization not supported with "
-                                             "pCreateInfos[%d].pMultisampleState->alphaToOneEnable == VK_TRUE.",
+                                             "pCreateInfos[%" PRIu32 "].pMultisampleState->alphaToOneEnable == VK_TRUE.",
                                              i);
                             }
                             if (pCreateInfos[i].pMultisampleState->sampleShadingEnable) {
                                 skip |=
                                     LogError(device, "VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766",
                                              "vkCreateGraphicsPipelines(): Bresenham/Smooth line rasterization not supported with "
-                                             "pCreateInfos[%d].pMultisampleState->sampleShadingEnable == VK_TRUE.",
+                                             "pCreateInfos[%" PRIu32 "].pMultisampleState->sampleShadingEnable == VK_TRUE.",
                                              i);
                             }
                         }
@@ -2521,7 +2781,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             if (line_state->lineStippleFactor < 1 || line_state->lineStippleFactor > 256) {
                                 skip |=
                                     LogError(device, "VUID-VkGraphicsPipelineCreateInfo-stippledLineEnable-02767",
-                                             "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineStippleFactor = %d must be in the "
+                                             "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32 "] lineStippleFactor = %" PRIu32
+                                             " must be in the "
                                              "range [1,256].",
                                              i, line_state->lineStippleFactor);
                             }
@@ -2532,7 +2793,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             (!line_features || !line_features->rectangularLines)) {
                             skip |=
                                 LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-lineRasterizationMode-02768",
-                                         "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                         "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                         "] lineRasterizationMode = "
                                          "VK_LINE_RASTERIZATION_MODE_RECTANGULAR_EXT requires the rectangularLines feature.",
                                          i);
                         }
@@ -2540,7 +2802,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             (!line_features || !line_features->bresenhamLines)) {
                             skip |=
                                 LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-lineRasterizationMode-02769",
-                                         "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                         "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                         "] lineRasterizationMode = "
                                          "VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT requires the bresenhamLines feature.",
                                          i);
                         }
@@ -2548,7 +2811,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                             (!line_features || !line_features->smoothLines)) {
                             skip |=
                                 LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-lineRasterizationMode-02770",
-                                         "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                         "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                         "] lineRasterizationMode = "
                                          "VK_LINE_RASTERIZATION_MODE_RECTANGULAR_SMOOTH_EXT requires the smoothLines feature.",
                                          i);
                         }
@@ -2557,7 +2821,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 (!line_features || !line_features->stippledRectangularLines)) {
                                 skip |=
                                     LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-stippledLineEnable-02771",
-                                             "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                             "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                             "] lineRasterizationMode = "
                                              "VK_LINE_RASTERIZATION_MODE_RECTANGULAR_EXT with stipple requires the "
                                              "stippledRectangularLines feature.",
                                              i);
@@ -2566,7 +2831,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 (!line_features || !line_features->stippledBresenhamLines)) {
                                 skip |=
                                     LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-stippledLineEnable-02772",
-                                             "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                             "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                             "] lineRasterizationMode = "
                                              "VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT with stipple requires the "
                                              "stippledBresenhamLines feature.",
                                              i);
@@ -2575,7 +2841,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 (!line_features || !line_features->stippledSmoothLines)) {
                                 skip |=
                                     LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-stippledLineEnable-02773",
-                                             "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                             "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                             "] lineRasterizationMode = "
                                              "VK_LINE_RASTERIZATION_MODE_RECTANGULAR_SMOOTH_EXT with stipple requires the "
                                              "stippledSmoothLines feature.",
                                              i);
@@ -2584,7 +2851,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                 (!line_features || !line_features->stippledSmoothLines || !device_limits.strictLines)) {
                                 skip |=
                                     LogError(device, "VUID-VkPipelineRasterizationLineStateCreateInfoEXT-stippledLineEnable-02774",
-                                             "vkCreateGraphicsPipelines(): pCreateInfos[%d] lineRasterizationMode = "
+                                             "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                             "] lineRasterizationMode = "
                                              "VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT with stipple requires the "
                                              "stippledRectangularLines and strictLines features.",
                                              i);
@@ -2698,14 +2966,16 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
 
                     if (pCreateInfos[i].pDepthStencilState->sType != VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO) {
                         skip |= LogError(device, "VUID-VkPipelineDepthStencilStateCreateInfo-sType-sType",
-                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%d].pDepthStencilState->sType must be "
+                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%" PRIu32
+                                         "].pDepthStencilState->sType must be "
                                          "VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO",
                                          i);
                     }
                 }
 
                 const VkStructureType allowed_structs_vk_pipeline_color_blend_state_create_info[] = {
-                    VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_ADVANCED_STATE_CREATE_INFO_EXT};
+                    VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_ADVANCED_STATE_CREATE_INFO_EXT,
+                    VK_STRUCTURE_TYPE_PIPELINE_COLOR_WRITE_CREATE_INFO_EXT};
 
                 if (pCreateInfos[i].pColorBlendState != nullptr && uses_color_attachment) {
                     skip |= validate_struct_type("vkCreateGraphicsPipelines",
@@ -2718,7 +2988,7 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     skip |= validate_struct_pnext(
                         "vkCreateGraphicsPipelines",
                         ParameterName("pCreateInfos[%i].pColorBlendState->pNext", ParameterName::IndexVector{i}),
-                        "VkPipelineColorBlendAdvancedStateCreateInfoEXT", pCreateInfos[i].pColorBlendState->pNext,
+                        "VkPipelineColorBlendAdvancedStateCreateInfoEXT, VkPipelineColorWriteCreateInfoEXT", pCreateInfos[i].pColorBlendState->pNext,
                         ARRAY_SIZE(allowed_structs_vk_pipeline_color_blend_state_create_info),
                         allowed_structs_vk_pipeline_color_blend_state_create_info, GeneratedVulkanHeaderVersion,
                         "VUID-VkPipelineColorBlendStateCreateInfo-pNext-pNext",
@@ -2804,12 +3074,66 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                                "VkColorComponentFlagBits", AllVkColorComponentFlagBits,
                                                pCreateInfos[i].pColorBlendState->pAttachments[attachment_index].colorWriteMask,
                                                kOptionalFlags, "VUID-VkPipelineColorBlendAttachmentState-colorWriteMask-parameter");
+
+                            if (phys_dev_ext_props.blend_operation_advanced_props.advancedBlendAllOperations == VK_FALSE) {
+                                bool invalid = false;
+                                switch (pCreateInfos[i].pColorBlendState->pAttachments[attachment_index].colorBlendOp) {
+                                    case VK_BLEND_OP_ZERO_EXT:
+                                    case VK_BLEND_OP_SRC_EXT:
+                                    case VK_BLEND_OP_DST_EXT:
+                                    case VK_BLEND_OP_SRC_OVER_EXT:
+                                    case VK_BLEND_OP_DST_OVER_EXT:
+                                    case VK_BLEND_OP_SRC_IN_EXT:
+                                    case VK_BLEND_OP_DST_IN_EXT:
+                                    case VK_BLEND_OP_SRC_OUT_EXT:
+                                    case VK_BLEND_OP_DST_OUT_EXT:
+                                    case VK_BLEND_OP_SRC_ATOP_EXT:
+                                    case VK_BLEND_OP_DST_ATOP_EXT:
+                                    case VK_BLEND_OP_XOR_EXT:
+                                    case VK_BLEND_OP_INVERT_EXT:
+                                    case VK_BLEND_OP_INVERT_RGB_EXT:
+                                    case VK_BLEND_OP_LINEARDODGE_EXT:
+                                    case VK_BLEND_OP_LINEARBURN_EXT:
+                                    case VK_BLEND_OP_VIVIDLIGHT_EXT:
+                                    case VK_BLEND_OP_LINEARLIGHT_EXT:
+                                    case VK_BLEND_OP_PINLIGHT_EXT:
+                                    case VK_BLEND_OP_HARDMIX_EXT:
+                                    case VK_BLEND_OP_PLUS_EXT:
+                                    case VK_BLEND_OP_PLUS_CLAMPED_EXT:
+                                    case VK_BLEND_OP_PLUS_CLAMPED_ALPHA_EXT:
+                                    case VK_BLEND_OP_PLUS_DARKER_EXT:
+                                    case VK_BLEND_OP_MINUS_EXT:
+                                    case VK_BLEND_OP_MINUS_CLAMPED_EXT:
+                                    case VK_BLEND_OP_CONTRAST_EXT:
+                                    case VK_BLEND_OP_INVERT_OVG_EXT:
+                                    case VK_BLEND_OP_RED_EXT:
+                                    case VK_BLEND_OP_GREEN_EXT:
+                                    case VK_BLEND_OP_BLUE_EXT:
+                                        invalid = true;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                if (invalid) {
+                                    skip |= LogError(
+                                        device, "VUID-VkPipelineColorBlendAttachmentState-advancedBlendAllOperations-01409",
+                                        "vkCreateGraphicsPipelines: pCreateInfos[%" PRIu32
+                                        "].pColorBlendState->pAttachments[%" PRIu32
+                                        "].colorBlendOp (%s) is not valid when "
+                                        "VkPhysicalDeviceBlendOperationAdvancedPropertiesEXT::advancedBlendAllOperations is "
+                                        "VK_FALSE",
+                                        i, attachment_index,
+                                        string_VkBlendOp(
+                                            pCreateInfos[i].pColorBlendState->pAttachments[attachment_index].colorBlendOp));
+                                }
+                            }
                         }
                     }
 
                     if (pCreateInfos[i].pColorBlendState->sType != VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO) {
                         skip |= LogError(device, "VUID-VkPipelineColorBlendStateCreateInfo-sType-sType",
-                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%d].pColorBlendState->sType must be "
+                                         "vkCreateGraphicsPipelines: parameter pCreateInfos[%" PRIu32
+                                         "].pColorBlendState->sType must be "
                                          "VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO",
                                          i);
                     }
@@ -2831,7 +3155,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     if (pCreateInfos[i].basePipelineHandle != VK_NULL_HANDLE) {
                         skip |=
                             LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-00724",
-                                     "vkCreateGraphicsPipelines parameter, pCreateInfos[%u]->basePipelineHandle, must be "
+                                     "vkCreateGraphicsPipelines parameter, pCreateInfos[%" PRIu32
+                                     "]->basePipelineHandle, must be "
                                      "VK_NULL_HANDLE if pCreateInfos->flags contains the VK_PIPELINE_CREATE_DERIVATIVE_BIT flag "
                                      "and pCreateInfos->basePipelineIndex is not -1.",
                                      i);
@@ -2841,7 +3166,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                 if (pCreateInfos[i].basePipelineHandle != VK_NULL_HANDLE) {
                     if (pCreateInfos[i].basePipelineIndex != -1) {
                         skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-00725",
-                                         "vkCreateGraphicsPipelines parameter, pCreateInfos[%u]->basePipelineIndex, must be -1 if "
+                                         "vkCreateGraphicsPipelines parameter, pCreateInfos[%" PRIu32
+                                         "]->basePipelineIndex, must be -1 if "
                                          "pCreateInfos->flags contains the VK_PIPELINE_CREATE_DERIVATIVE_BIT flag and "
                                          "pCreateInfos->basePipelineHandle is not VK_NULL_HANDLE.",
                                          i);
@@ -2850,15 +3176,16 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                     if (static_cast<uint32_t>(pCreateInfos[i].basePipelineIndex) >= createInfoCount) {
                         skip |=
                             LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-00723",
-                                     "vkCreateGraphicsPipelines parameter pCreateInfos[%u]->basePipelineIndex (%d) must be a valid"
-                                     "index into the pCreateInfos array, of size %d.",
+                                     "vkCreateGraphicsPipelines parameter pCreateInfos[%" PRIu32 "]->basePipelineIndex (%" PRId32
+                                     ") must be a valid"
+                                     "index into the pCreateInfos array, of size %" PRIu32 ".",
                                      i, pCreateInfos[i].basePipelineIndex, createInfoCount);
                     }
                 }
             }
 
             if (pCreateInfos[i].pRasterizationState) {
-                if (!device_extensions.vk_nv_fill_rectangle) {
+                if (!IsExtEnabled(device_extensions.vk_nv_fill_rectangle)) {
                     if (pCreateInfos[i].pRasterizationState->polygonMode == VK_POLYGON_MODE_FILL_RECTANGLE_NV) {
                         skip |=
                             LogError(device, "VUID-VkPipelineRasterizationStateCreateInfo-polygonMode-01414",
@@ -2869,7 +3196,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                                (physical_device_features.fillModeNonSolid == false)) {
                         skip |= LogError(device, "VUID-VkPipelineRasterizationStateCreateInfo-polygonMode-01413",
                                          "vkCreateGraphicsPipelines parameter, VkPolygonMode "
-                                         "pCreateInfos[%u]->pRasterizationState->polygonMode cannot be VK_POLYGON_MODE_POINT or "
+                                         "pCreateInfos[%" PRIu32
+                                         "]->pRasterizationState->polygonMode cannot be VK_POLYGON_MODE_POINT or "
                                          "VK_POLYGON_MODE_LINE if VkPhysicalDeviceFeatures->fillModeNonSolid is false.",
                                          i);
                     }
@@ -2880,7 +3208,8 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
                         skip |=
                             LogError(device, "VUID-VkPipelineRasterizationStateCreateInfo-polygonMode-01507",
                                      "vkCreateGraphicsPipelines parameter, VkPolygonMode "
-                                     "pCreateInfos[%u]->pRasterizationState->polygonMode must be VK_POLYGON_MODE_FILL or "
+                                     "pCreateInfos[%" PRIu32
+                                     "]->pRasterizationState->polygonMode must be VK_POLYGON_MODE_FILL or "
                                      "VK_POLYGON_MODE_FILL_RECTANGLE_NV if VkPhysicalDeviceFeatures->fillModeNonSolid is false.",
                                      i);
                     }
@@ -2899,56 +3228,74 @@ bool StatelessValidation::manual_PreCallValidateCreateGraphicsPipelines(VkDevice
 
             // Validate no flags not allowed are used
             if ((flags & VK_PIPELINE_CREATE_DISPATCH_BASE) != 0) {
-                skip |= LogError(
-                    device, "VUID-VkGraphicsPipelineCreateInfo-flags-00764",
-                    "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include VK_PIPELINE_CREATE_DISPATCH_BASE", i);
+                skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-00764",
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_DISPATCH_BASE.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_LIBRARY_BIT_KHR) != 0) {
-                skip |= LogError(
-                    device, "VUID-VkGraphicsPipelineCreateInfo-flags-03371",
-                    "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include VK_PIPELINE_CREATE_LIBRARY_BIT_KHR", i);
+                skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03371",
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_LIBRARY_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03372",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03373",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03374",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03375",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03376",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03377",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR.",
+                                 i, flags);
             }
             if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR) != 0) {
                 skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-03577",
-                                 "vkCreateGraphicsPipelines(): pCreateInfos[%u]->flags must not include "
-                                 "VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR",
-                                 i);
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR.",
+                                 i, flags);
+            }
+            if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV) != 0) {
+                skip |= LogError(device, "VUID-VkGraphicsPipelineCreateInfo-flags-04947",
+                                 "vkCreateGraphicsPipelines(): pCreateInfos[%" PRIu32
+                                 "]->flags (0x%x) must not include "
+                                 "VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV.",
+                                 i, flags);
             }
         }
     }
@@ -2978,15 +3325,115 @@ bool StatelessValidation::manual_PreCallValidateCreateComputePipelines(VkDevice 
         // Make sure compute stage is selected
         if (pCreateInfos[i].stage.stage != VK_SHADER_STAGE_COMPUTE_BIT) {
             skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-stage-00701",
-                             "vkCreateComputePipelines(): the pCreateInfo[%u].stage.stage (%s) is not VK_SHADER_STAGE_COMPUTE_BIT",
+                             "vkCreateComputePipelines(): the pCreateInfo[%" PRIu32
+                             "].stage.stage (%s) is not VK_SHADER_STAGE_COMPUTE_BIT",
                              i, string_VkShaderStageFlagBits(pCreateInfos[i].stage.stage));
         }
 
-        if (pCreateInfos[i].flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR) {
-            skip |=
-                LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03370",
-                         "vkCreateComputePipelines(): flags must not include VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR");
+        const VkPipelineCreateFlags flags = pCreateInfos[i].flags;
+        // Validate no flags not allowed are used
+        if ((flags & VK_PIPELINE_CREATE_LIBRARY_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03364",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include VK_PIPELINE_CREATE_LIBRARY_BIT_KHR.",
+                             i, flags);
         }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03365",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03366",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03367",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03368",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03369",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03370",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-03576",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-04945",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV.",
+                             i, flags);
+        }
+        if ((flags & VK_PIPELINE_CREATE_INDIRECT_BINDABLE_BIT_NV) != 0) {
+            skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-02874",
+                             "vkCreateComputePipelines(): pCreateInfos[%" PRIu32
+                             "]->flags (0x%x) must not include "
+                             "VK_PIPELINE_CREATE_INDIRECT_BINDABLE_BIT_NV.",
+                             i, flags);
+        }
+        if (flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) {
+            if (pCreateInfos[i].basePipelineIndex != -1) {
+                if (pCreateInfos[i].basePipelineHandle != VK_NULL_HANDLE) {
+                    skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-00699",
+                                     "vkCreateComputePipelines parameter, pCreateInfos[%" PRIu32
+                                     "]->basePipelineHandle, must be VK_NULL_HANDLE if pCreateInfos->flags contains the "
+                                     "VK_PIPELINE_CREATE_DERIVATIVE_BIT flag and pCreateInfos->basePipelineIndex is not -1.",
+                                     i);
+                }
+            }
+
+            if (pCreateInfos[i].basePipelineHandle != VK_NULL_HANDLE) {
+                if (pCreateInfos[i].basePipelineIndex != -1) {
+                    skip |= LogError(
+                        device, "VUID-VkComputePipelineCreateInfo-flags-00700",
+                        "vkCreateComputePipelines parameter, pCreateInfos[%" PRIu32
+                        "]->basePipelineIndex, must be -1 if pCreateInfos->flags contains the VK_PIPELINE_CREATE_DERIVATIVE_BIT "
+                        "flag and pCreateInfos->basePipelineHandle is not VK_NULL_HANDLE.",
+                        i);
+                }
+            } else {
+                if (static_cast<uint32_t>(pCreateInfos[i].basePipelineIndex) >= createInfoCount) {
+                    skip |= LogError(device, "VUID-VkComputePipelineCreateInfo-flags-00698",
+                                     "vkCreateComputePipelines parameter pCreateInfos[%" PRIu32 "]->basePipelineIndex (%" PRIi32
+                                     ") must be a valid index into the pCreateInfos array, of size %" PRIu32 ".",
+                                     i, pCreateInfos[i].basePipelineIndex, createInfoCount);
+                }
+            }
+        }
+
+        std::stringstream msg;
+        msg << "pCreateInfos[%" << i << "].stage";
+        ValidatePipelineShaderStageCreateInfo("vkCreateComputePipelines", msg.str().c_str(), &pCreateInfos[i].stage);
     }
     return skip;
 }
@@ -3080,20 +3527,8 @@ bool StatelessValidation::manual_PreCallValidateCreateSampler(VkDevice device, c
                                          pCreateInfo->borderColor, "VUID-VkSamplerCreateInfo-addressModeU-01078");
         }
 
-        // If any of addressModeU, addressModeV or addressModeW are VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE, the
-        // VK_KHR_sampler_mirror_clamp_to_edge extension must be enabled
-        if (!device_extensions.vk_khr_sampler_mirror_clamp_to_edge &&
-            ((pCreateInfo->addressModeU == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE) ||
-             (pCreateInfo->addressModeV == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE) ||
-             (pCreateInfo->addressModeW == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE))) {
-            skip |=
-                LogError(device, "VUID-VkSamplerCreateInfo-addressModeU-01079",
-                         "vkCreateSampler(): A VkSamplerAddressMode value is set to VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE "
-                         "but the VK_KHR_sampler_mirror_clamp_to_edge extension has not been enabled.");
-        }
-
         // Checks for the IMG cubic filtering extension
-        if (device_extensions.vk_img_filter_cubic) {
+        if (IsExtEnabled(device_extensions.vk_img_filter_cubic)) {
             if ((pCreateInfo->anisotropyEnable == VK_TRUE) &&
                 ((pCreateInfo->minFilter == VK_FILTER_CUBIC_IMG) || (pCreateInfo->magFilter == VK_FILTER_CUBIC_IMG))) {
                 skip |= LogError(device, "VUID-VkSamplerCreateInfo-magFilter-01081",
@@ -3183,7 +3618,7 @@ bool StatelessValidation::manual_PreCallValidateCreateSampler(VkDevice device, c
 
     if (pCreateInfo->borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
         pCreateInfo->borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT) {
-        if (!device_extensions.vk_ext_custom_border_color) {
+        if (!IsExtEnabled(device_extensions.vk_ext_custom_border_color)) {
             skip |= LogError(device, kVUID_PVError_ExtensionNotEnabled,
                              "VkSamplerCreateInfo->borderColor is %s but %s is not enabled.\n",
                              string_VkBorderColor(pCreateInfo->borderColor), VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
@@ -3212,11 +3647,96 @@ bool StatelessValidation::manual_PreCallValidateCreateSampler(VkDevice device, c
     return skip;
 }
 
+bool StatelessValidation::ValidateMutableDescriptorTypeCreateInfo(const VkDescriptorSetLayoutCreateInfo &create_info,
+                                                                  const VkMutableDescriptorTypeCreateInfoVALVE &mutable_create_info,
+                                                                  const char *func_name) const {
+    bool skip = false;
+
+    for (uint32_t i = 0; i < create_info.bindingCount; ++i) {
+        uint32_t mutable_type_count = 0;
+        if (mutable_create_info.mutableDescriptorTypeListCount > i) {
+            mutable_type_count = mutable_create_info.pMutableDescriptorTypeLists[i].descriptorTypeCount;
+        }
+        if (create_info.pBindings[i].descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) {
+            if (mutable_type_count == 0) {
+                skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-descriptorTypeCount-04597",
+                                 "%s: VkDescriptorSetLayoutCreateInfo::pBindings[%" PRIu32
+                                 "].descriptorType is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE, but "
+                                 "VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                 "].descriptorTypeCount is 0.",
+                                 func_name, i, i);
+            }
+        } else {
+            if (mutable_type_count > 0) {
+                skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-descriptorTypeCount-04599",
+                                 "%s: VkDescriptorSetLayoutCreateInfo::pBindings[%" PRIu32
+                                 "].descriptorType is %s, but "
+                                 "VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                 "].descriptorTypeCount is not 0.",
+                                 func_name, i, string_VkDescriptorType(create_info.pBindings[i].descriptorType), i);
+            }
+        }
+    }
+
+    for (uint32_t j = 0; j < mutable_create_info.mutableDescriptorTypeListCount; ++j) {
+        for (uint32_t k = 0; k < mutable_create_info.pMutableDescriptorTypeLists[j].descriptorTypeCount; ++k) {
+            switch (mutable_create_info.pMutableDescriptorTypeLists[j].pDescriptorTypes[k]) {
+                case VK_DESCRIPTOR_TYPE_MUTABLE_VALVE:
+                    skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-pDescriptorTypes-04600",
+                                     "%s: VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                     "].pDescriptorTypes[%" PRIu32 "] is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE.",
+                                     func_name, j, k);
+                    break;
+                case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+                    skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-pDescriptorTypes-04601",
+                                     "%s: VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                     "].pDescriptorTypes[%" PRIu32 "] is VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC.",
+                                     func_name, j, k);
+                    break;
+                case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+                    skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-pDescriptorTypes-04602",
+                                     "%s: VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                     "].pDescriptorTypes[%" PRIu32 "] is VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC.",
+                                     func_name, j, k);
+                    break;
+                case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT:
+                    skip |= LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-pDescriptorTypes-04603",
+                                     "%s: VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                     "].pDescriptorTypes[%" PRIu32 "] is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT.",
+                                     func_name, j, k);
+                    break;
+                default:
+                    break;
+            }
+            for (uint32_t l = k + 1; l < mutable_create_info.pMutableDescriptorTypeLists[j].descriptorTypeCount; ++l) {
+                if (mutable_create_info.pMutableDescriptorTypeLists[j].pDescriptorTypes[k] ==
+                    mutable_create_info.pMutableDescriptorTypeLists[j].pDescriptorTypes[l]) {
+                    skip |=
+                        LogError(device, "VUID-VkMutableDescriptorTypeListVALVE-pDescriptorTypes-04598",
+                                 "%s: VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                 "].pDescriptorTypes[%" PRIu32
+                                 "] and VkMutableDescriptorTypeCreateInfoVALVE::pMutableDescriptorTypeLists[%" PRIu32
+                                 "].pDescriptorTypes[%" PRIu32 "] are both %s.",
+                                 func_name, j, k, j, l,
+                                 string_VkDescriptorType(mutable_create_info.pMutableDescriptorTypeLists[j].pDescriptorTypes[k]));
+                }
+            }
+        }
+    }
+
+    return skip;
+}
+
 bool StatelessValidation::manual_PreCallValidateCreateDescriptorSetLayout(VkDevice device,
                                                                           const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
                                                                           const VkAllocationCallbacks *pAllocator,
                                                                           VkDescriptorSetLayout *pSetLayout) const {
     bool skip = false;
+
+    const auto *mutable_descriptor_type = LvlFindInChain<VkMutableDescriptorTypeCreateInfoVALVE>(pCreateInfo->pNext);
+    const auto *mutable_descriptor_type_features = LvlFindInChain<VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE>(device_createinfo_pnext);
+    bool mutable_descriptor_type_features_enabled =
+        mutable_descriptor_type_features && mutable_descriptor_type_features->mutableDescriptorType == VK_TRUE;
 
     // Validation for parameters excluded from the generated validation code due to a 'noautovalidity' tag in vk.xml
     if ((pCreateInfo != nullptr) && (pCreateInfo->pBindings != nullptr)) {
@@ -3230,7 +3750,8 @@ bool StatelessValidation::manual_PreCallValidateCreateDescriptorSetLayout(VkDevi
                         if (pCreateInfo->pBindings[i].pImmutableSamplers[descriptor_index] == VK_NULL_HANDLE) {
                             skip |= LogError(device, "VUID-VkDescriptorSetLayoutBinding-descriptorType-00282",
                                              "vkCreateDescriptorSetLayout: required parameter "
-                                             "pCreateInfo->pBindings[%d].pImmutableSamplers[%d] specified as VK_NULL_HANDLE",
+                                             "pCreateInfo->pBindings[%" PRIu32 "].pImmutableSamplers[%" PRIu32
+                                             "] specified as VK_NULL_HANDLE",
                                              i, descriptor_index);
                         }
                     }
@@ -3240,8 +3761,10 @@ bool StatelessValidation::manual_PreCallValidateCreateDescriptorSetLayout(VkDevi
                 if ((pCreateInfo->pBindings[i].stageFlags != 0) &&
                     ((pCreateInfo->pBindings[i].stageFlags & (~AllVkShaderStageFlagBits)) != 0)) {
                     skip |= LogError(device, "VUID-VkDescriptorSetLayoutBinding-descriptorCount-00283",
-                                     "vkCreateDescriptorSetLayout(): if pCreateInfo->pBindings[%d].descriptorCount is not 0, "
-                                     "pCreateInfo->pBindings[%d].stageFlags must be a valid combination of VkShaderStageFlagBits "
+                                     "vkCreateDescriptorSetLayout(): if pCreateInfo->pBindings[%" PRIu32
+                                     "].descriptorCount is not 0, "
+                                     "pCreateInfo->pBindings[%" PRIu32
+                                     "].stageFlags must be a valid combination of VkShaderStageFlagBits "
                                      "values.",
                                      i, i);
                 }
@@ -3249,16 +3772,79 @@ bool StatelessValidation::manual_PreCallValidateCreateDescriptorSetLayout(VkDevi
                 if ((pCreateInfo->pBindings[i].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) &&
                     (pCreateInfo->pBindings[i].stageFlags != 0) &&
                     (pCreateInfo->pBindings[i].stageFlags != VK_SHADER_STAGE_FRAGMENT_BIT)) {
-                    skip |=
-                        LogError(device, "VUID-VkDescriptorSetLayoutBinding-descriptorType-01510",
-                                 "vkCreateDescriptorSetLayout(): if pCreateInfo->pBindings[%d].descriptorCount is not 0 and "
-                                 "descriptorType is VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT then pCreateInfo->pBindings[%d].stageFlags "
-                                 "must be 0 or VK_SHADER_STAGE_FRAGMENT_BIT but is currently %s",
-                                 i, i, string_VkShaderStageFlags(pCreateInfo->pBindings[i].stageFlags).c_str());
+                    skip |= LogError(device, "VUID-VkDescriptorSetLayoutBinding-descriptorType-01510",
+                                     "vkCreateDescriptorSetLayout(): if pCreateInfo->pBindings[%" PRIu32
+                                     "].descriptorCount is not 0 and "
+                                     "descriptorType is VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT then pCreateInfo->pBindings[%" PRIu32
+                                     "].stageFlags "
+                                     "must be 0 or VK_SHADER_STAGE_FRAGMENT_BIT but is currently %s",
+                                     i, i, string_VkShaderStageFlags(pCreateInfo->pBindings[i].stageFlags).c_str());
+                }
+
+                if (pCreateInfo->pBindings[i].descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) {
+                    if (!mutable_descriptor_type) {
+                        skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-descriptorType-04593",
+                                         "vkCreateDescriptorSetLayout(): pCreateInfo->pBindings[%" PRIu32
+                                         "].descriptorType is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE but "
+                                         "VkMutableDescriptorTypeCreateInfoVALVE is not included in the pNext chain.",
+                                         i);
+                    }
+                    if (pCreateInfo->pBindings[i].pImmutableSamplers) {
+                        skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-descriptorType-04594",
+                                         "vkCreateDescriptorSetLayout(): pCreateInfo->pBindings[%" PRIu32
+                                         "].descriptorType is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE but "
+                                         "pImmutableSamplers is not NULL.",
+                                         i);
+                    }
+                    if (!mutable_descriptor_type_features_enabled) {
+                        skip |= LogError(
+                            device, "VUID-VkDescriptorSetLayoutCreateInfo-mutableDescriptorType-04595",
+                            "vkCreateDescriptorSetLayout(): pCreateInfo->pBindings[%" PRIu32
+                            "].descriptorType is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE but "
+                            "VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE::mutableDescriptorType feature is not enabled.",
+                            i);
+                    }
+                }
+
+                if (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR &&
+                    pCreateInfo->pBindings[i].descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) {
+                    skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-flags-04591",
+                                     "vkCreateDescriptorSetLayout(): pCreateInfo->flags contains "
+                                     "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, but pCreateInfo->pBindings[%" PRIu32
+                                     "].descriptorType is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE.", i);
                 }
             }
         }
+
+        if (mutable_descriptor_type) {
+            ValidateMutableDescriptorTypeCreateInfo(*pCreateInfo, *mutable_descriptor_type,
+                                                    "vkDescriptorSetLayoutCreateInfo");
+        }
     }
+    if (pCreateInfo) {
+        if ((pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR) &&
+            (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE)) {
+            skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-flags-04590",
+                             "vkCreateDescriptorSetLayout(): pCreateInfo->flags contains both "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR and "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE.");
+        }
+        if ((pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) &&
+            (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE)) {
+            skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-flags-04592",
+                             "vkCreateDescriptorSetLayout(): pCreateInfo->flags contains both "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT and "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE.");
+        }
+        if (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE &&
+            !mutable_descriptor_type_features_enabled) {
+            skip |= LogError(device, "VUID-VkDescriptorSetLayoutCreateInfo-flags-04596",
+                             "vkCreateDescriptorSetLayout(): pCreateInfo->flags contains "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_VALVE, but "
+                             "VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE::mutableDescriptorType feature is not enabled.");
+        }
+    }
+
     return skip;
 }
 
@@ -3281,9 +3867,9 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
         for (uint32_t i = 0; i < descriptorWriteCount; ++i) {
             // descriptorCount must be greater than 0
             if (pDescriptorWrites[i].descriptorCount == 0) {
-                skip |=
-                    LogError(device, "VUID-VkWriteDescriptorSet-descriptorCount-arraylength",
-                             "%s(): parameter pDescriptorWrites[%d].descriptorCount must be greater than 0.", vkCallingFunction, i);
+                skip |= LogError(device, "VUID-VkWriteDescriptorSet-descriptorCount-arraylength",
+                                 "%s(): parameter pDescriptorWrites[%" PRIu32 "].descriptorCount must be greater than 0.",
+                                 vkCallingFunction, i);
             }
 
             // If called from vkCmdPushDescriptorSetKHR, the dstSet member is ignored.
@@ -3304,12 +3890,14 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                 // pImageInfo must be a pointer to an array of descriptorCount valid VkDescriptorImageInfo structures.
                 // Valid imageView handles are checked in ObjectLifetimes::ValidateDescriptorWrite.
                 if (pDescriptorWrites[i].pImageInfo == nullptr) {
-                    skip |= LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-00322",
-                                     "%s(): if pDescriptorWrites[%d].descriptorType is "
-                                     "VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, "
-                                     "VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE or "
-                                     "VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, pDescriptorWrites[%d].pImageInfo must not be NULL.",
-                                     vkCallingFunction, i, i);
+                    skip |=
+                        LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-00322",
+                                 "%s(): if pDescriptorWrites[%" PRIu32
+                                 "].descriptorType is "
+                                 "VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, "
+                                 "VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE or "
+                                 "VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, pDescriptorWrites[%" PRIu32 "].pImageInfo must not be NULL.",
+                                 vkCallingFunction, i, i);
                 } else if (pDescriptorWrites[i].descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) {
                     // If descriptorType is VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                     // VK_DESCRIPTOR_TYPE_STORAGE_IMAGE or VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, the imageLayout
@@ -3333,10 +3921,11 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                 // Valid buffer handles are checked in ObjectLifetimes::ValidateDescriptorWrite.
                 if (pDescriptorWrites[i].pBufferInfo == nullptr) {
                     skip |= LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-00324",
-                                     "%s(): if pDescriptorWrites[%d].descriptorType is "
+                                     "%s(): if pDescriptorWrites[%" PRIu32
+                                     "].descriptorType is "
                                      "VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, "
                                      "VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC or VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, "
-                                     "pDescriptorWrites[%d].pBufferInfo must not be NULL.",
+                                     "pDescriptorWrites[%" PRIu32 "].pBufferInfo must not be NULL.",
                                      vkCallingFunction, i, i);
                 } else {
                     const auto *robustness2_features =
@@ -3348,7 +3937,8 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                                 (pDescriptorWrites[i].pBufferInfo[descriptor_index].offset != 0 ||
                                  pDescriptorWrites[i].pBufferInfo[descriptor_index].range != VK_WHOLE_SIZE)) {
                                 skip |= LogError(device, "VUID-VkDescriptorBufferInfo-buffer-02999",
-                                                 "%s(): if pDescriptorWrites[%d].buffer is VK_NULL_HANDLE, "
+                                                 "%s(): if pDescriptorWrites[%" PRIu32
+                                                 "].buffer is VK_NULL_HANDLE, "
                                                  "offset (%" PRIu64 ") must be zero and range (%" PRIu64 ") must be VK_WHOLE_SIZE.",
                                                  vkCallingFunction, i, pDescriptorWrites[i].pBufferInfo[descriptor_index].offset,
                                                  pDescriptorWrites[i].pBufferInfo[descriptor_index].range);
@@ -3369,7 +3959,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                         if (SafeModulo(pDescriptorWrites[i].pBufferInfo[j].offset, uniform_alignment) != 0) {
                             skip |=
                                 LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-00327",
-                                         "%s(): pDescriptorWrites[%d].pBufferInfo[%d].offset (0x%" PRIxLEAST64
+                                         "%s(): pDescriptorWrites[%" PRIu32 "].pBufferInfo[%" PRIu32 "].offset (0x%" PRIxLEAST64
                                          ") must be a multiple of device limit minUniformBufferOffsetAlignment 0x%" PRIxLEAST64 ".",
                                          vkCallingFunction, i, j, pDescriptorWrites[i].pBufferInfo[j].offset, uniform_alignment);
                         }
@@ -3383,7 +3973,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                         if (SafeModulo(pDescriptorWrites[i].pBufferInfo[j].offset, storage_alignment) != 0) {
                             skip |=
                                 LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-00328",
-                                         "%s(): pDescriptorWrites[%d].pBufferInfo[%d].offset (0x%" PRIxLEAST64
+                                         "%s(): pDescriptorWrites[%" PRIu32 "].pBufferInfo[%" PRIu32 "].offset (0x%" PRIxLEAST64
                                          ") must be a multiple of device limit minStorageBufferOffsetAlignment 0x%" PRIxLEAST64 ".",
                                          vkCallingFunction, i, j, pDescriptorWrites[i].pBufferInfo[j].offset, storage_alignment);
                         }
@@ -3398,7 +3988,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                     skip |= LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-02382",
                                      "%s(): If descriptorType is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, the pNext"
                                      "chain must include a VkWriteDescriptorSetAccelerationStructureKHR structure whose "
-                                     "accelerationStructureCount %d member equals descriptorCount %d.",
+                                     "accelerationStructureCount %" PRIu32 " member equals descriptorCount %" PRIu32 ".",
                                      vkCallingFunction, pnext_struct ? pnext_struct->accelerationStructureCount : -1,
                                      pDescriptorWrites[i].descriptorCount);
                 }
@@ -3407,14 +3997,15 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                     if (pnext_struct->accelerationStructureCount != pDescriptorWrites[i].descriptorCount) {
                         skip |= LogError(
                             device, "VUID-VkWriteDescriptorSetAccelerationStructureKHR-accelerationStructureCount-02236",
-                            "%s(): accelerationStructureCount %d must be equal to descriptorCount %d in the extended structure "
+                            "%s(): accelerationStructureCount %" PRIu32 " must be equal to descriptorCount %" PRIu32
+                            " in the extended structure "
                             ".",
                             vkCallingFunction, pnext_struct->accelerationStructureCount, pDescriptorWrites[i].descriptorCount);
                     }
                     if (pnext_struct->accelerationStructureCount == 0) {
                         skip |= LogError(device,
                                          "VUID-VkWriteDescriptorSetAccelerationStructureKHR-accelerationStructureCount-arraylength",
-                                         "%s(): accelerationStructureCount must be greater than 0 .");
+                                         "%s(): accelerationStructureCount must be greater than 0 .", vkCallingFunction);
                     }
                     const auto *robustness2_features =
                         LvlFindInChain<VkPhysicalDeviceRobustness2FeaturesEXT>(device_createinfo_pnext);
@@ -3424,7 +4015,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                                 skip |= LogError(device,
                                                  "VUID-VkWriteDescriptorSetAccelerationStructureKHR-pAccelerationStructures-03580",
                                                  "%s(): If the nullDescriptor feature is not enabled, each member of "
-                                                 "pAccelerationStructures must not be VK_NULL_HANDLE.");
+                                                 "pAccelerationStructures must not be VK_NULL_HANDLE.", vkCallingFunction);
                             }
                         }
                     }
@@ -3435,7 +4026,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                     skip |= LogError(device, "VUID-VkWriteDescriptorSet-descriptorType-03817",
                                      "%s(): If descriptorType is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV, the pNext"
                                      "chain must include a VkWriteDescriptorSetAccelerationStructureNV structure whose "
-                                     "accelerationStructureCount %d member equals descriptorCount %d.",
+                                     "accelerationStructureCount %" PRIu32 " member equals descriptorCount %" PRIu32 ".",
                                      vkCallingFunction, pnext_struct ? pnext_struct->accelerationStructureCount : -1,
                                      pDescriptorWrites[i].descriptorCount);
                 }
@@ -3444,14 +4035,15 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                     if (pnext_struct->accelerationStructureCount != pDescriptorWrites[i].descriptorCount) {
                         skip |= LogError(
                             device, "VUID-VkWriteDescriptorSetAccelerationStructureNV-accelerationStructureCount-03747",
-                            "%s(): accelerationStructureCount %d must be equal to descriptorCount %d in the extended structure "
+                            "%s(): accelerationStructureCount %" PRIu32 " must be equal to descriptorCount %" PRIu32
+                            " in the extended structure "
                             ".",
                             vkCallingFunction, pnext_struct->accelerationStructureCount, pDescriptorWrites[i].descriptorCount);
                     }
                     if (pnext_struct->accelerationStructureCount == 0) {
                         skip |= LogError(device,
                                          "VUID-VkWriteDescriptorSetAccelerationStructureNV-accelerationStructureCount-arraylength",
-                                         "%s(): accelerationStructureCount must be greater than 0 .");
+                                         "%s(): accelerationStructureCount must be greater than 0 .", vkCallingFunction);
                     }
                     const auto *robustness2_features =
                         LvlFindInChain<VkPhysicalDeviceRobustness2FeaturesEXT>(device_createinfo_pnext);
@@ -3461,7 +4053,7 @@ bool StatelessValidation::validate_WriteDescriptorSet(const char *vkCallingFunct
                                 skip |= LogError(device,
                                                  "VUID-VkWriteDescriptorSetAccelerationStructureNV-pAccelerationStructures-03749",
                                                  "%s(): If the nullDescriptor feature is not enabled, each member of "
-                                                 "pAccelerationStructures must not be VK_NULL_HANDLE.");
+                                                 "pAccelerationStructures must not be VK_NULL_HANDLE.", vkCallingFunction);
                             }
                         }
                     }
@@ -3518,7 +4110,7 @@ bool StatelessValidation::manual_PreCallValidateBeginCommandBuffer(VkCommandBuff
     const char *cmd_name = "vkBeginCommandBuffer";
     bool cb_is_secondary;
     {
-        auto lock = cb_read_lock();
+        auto lock = CBReadLock();
         cb_is_secondary = (secondary_cb_map.find(commandBuffer) != secondary_cb_map.end());
     }
 
@@ -3534,7 +4126,10 @@ bool StatelessValidation::manual_PreCallValidateBeginCommandBuffer(VkCommandBuff
 
         if (info) {
             const VkStructureType allowed_structs_vk_command_buffer_inheritance_info[] = {
-                VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_CONDITIONAL_RENDERING_INFO_EXT};
+                VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_CONDITIONAL_RENDERING_INFO_EXT,
+                VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO_KHR,
+                VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
+                VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_VIEWPORT_SCISSOR_INFO_NV};
             skip |= validate_struct_pnext(
                 cmd_name, "pBeginInfo->pInheritanceInfo->pNext", "VkCommandBufferInheritanceConditionalRenderingInfoEXT",
                 info->pNext, ARRAY_SIZE(allowed_structs_vk_command_buffer_inheritance_info),
@@ -3582,6 +4177,16 @@ bool StatelessValidation::manual_PreCallValidateBeginCommandBuffer(VkCommandBuff
                         "vkBeginCommandBuffer: Inherited conditional rendering is disabled, but "
                         "pBeginInfo->pInheritanceInfo->pNext<VkCommandBufferInheritanceConditionalRenderingInfoEXT> is VK_TRUE.");
                 }
+            }
+
+            auto p_inherited_viewport_scissor_info = LvlFindInChain<VkCommandBufferInheritanceViewportScissorInfoNV>(info->pNext);
+            if (p_inherited_viewport_scissor_info != nullptr && !physical_device_features.multiViewport &&
+                p_inherited_viewport_scissor_info->viewportScissor2D == VK_TRUE &&
+                p_inherited_viewport_scissor_info->viewportDepthCount != 1) {
+                skip |= LogError(commandBuffer, "VUID-VkCommandBufferInheritanceViewportScissorInfoNV-viewportScissor2D-04783",
+                                 "vkBeginCommandBuffer: multiViewport feature is disabled, but "
+                                 "VkCommandBufferInheritanceViewportScissorInfoNV::viewportScissor2D in "
+                                 "pBeginInfo->pInheritanceInfo->pNext is VK_TRUE and viewportDepthCount is not 1.");
             }
         }
     }
@@ -3704,12 +4309,14 @@ bool StatelessValidation::manual_PreCallValidateCmdDrawIndirect(VkCommandBuffer 
 
     if (!physical_device_features.multiDrawIndirect && ((drawCount > 1))) {
         skip |= LogError(device, "VUID-vkCmdDrawIndirect-drawCount-02718",
-                         "CmdDrawIndirect(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %d", drawCount);
+                         "CmdDrawIndirect(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %" PRIu32 "",
+                         drawCount);
     }
     if (drawCount > device_limits.maxDrawIndirectCount) {
-        skip |= LogError(commandBuffer, "VUID-vkCmdDrawIndirect-drawCount-02719",
-                         "CmdDrawIndirect(): drawCount (%u) is not less than or equal to the maximum allowed (%u).", drawCount,
-                         device_limits.maxDrawIndirectCount);
+        skip |=
+            LogError(commandBuffer, "VUID-vkCmdDrawIndirect-drawCount-02719",
+                     "CmdDrawIndirect(): drawCount (%" PRIu32 ") is not less than or equal to the maximum allowed (%" PRIu32 ").",
+                     drawCount, device_limits.maxDrawIndirectCount);
     }
     return skip;
 }
@@ -3719,13 +4326,15 @@ bool StatelessValidation::manual_PreCallValidateCmdDrawIndexedIndirect(VkCommand
                                                                        uint32_t stride) const {
     bool skip = false;
     if (!physical_device_features.multiDrawIndirect && ((drawCount > 1))) {
-        skip |= LogError(device, "VUID-vkCmdDrawIndexedIndirect-drawCount-02718",
-                         "CmdDrawIndexedIndirect(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %d",
-                         drawCount);
+        skip |=
+            LogError(device, "VUID-vkCmdDrawIndexedIndirect-drawCount-02718",
+                     "CmdDrawIndexedIndirect(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %" PRIu32 "",
+                     drawCount);
     }
     if (drawCount > device_limits.maxDrawIndirectCount) {
         skip |= LogError(commandBuffer, "VUID-vkCmdDrawIndexedIndirect-drawCount-02719",
-                         "CmdDrawIndexedIndirect(): drawCount (%u) is not less than or equal to the maximum allowed (%u).",
+                         "CmdDrawIndexedIndirect(): drawCount (%" PRIu32
+                         ") is not less than or equal to the maximum allowed (%" PRIu32 ").",
                          drawCount, device_limits.maxDrawIndirectCount);
     }
     return skip;
@@ -3793,6 +4402,39 @@ bool StatelessValidation::manual_PreCallValidateCmdDrawIndexedIndirectCountKHR(V
     return ValidateCmdDrawIndexedIndirectCount(commandBuffer, offset, countBufferOffset, true);
 }
 
+bool StatelessValidation::manual_PreCallValidateCmdDrawMultiEXT(VkCommandBuffer commandBuffer, uint32_t drawCount,
+                                                                const VkMultiDrawInfoEXT *pVertexInfo, uint32_t instanceCount,
+                                                                uint32_t firstInstance, uint32_t stride) const {
+    bool skip = false;
+    if (stride & 3) {
+        skip |= LogError(commandBuffer, "VUID-vkCmdDrawMultiEXT-stride-04936",
+                         "CmdDrawMultiEXT: parameter, uint32_t stride (%" PRIu32 ") is not a multiple of 4.", stride);
+    }
+    if (drawCount && nullptr == pVertexInfo) {
+        skip |= LogError(commandBuffer, "VUID-vkCmdDrawMultiEXT-drawCount-04935",
+                         "CmdDrawMultiEXT: parameter, VkMultiDrawInfoEXT *pVertexInfo must be a valid pointer to memory containing "
+                         "one or more valid instances of VkMultiDrawInfoEXT structures");
+    }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdDrawMultiIndexedEXT(VkCommandBuffer commandBuffer, uint32_t drawCount,
+                                                                       const VkMultiDrawIndexedInfoEXT *pIndexInfo,
+                                                                       uint32_t instanceCount, uint32_t firstInstance,
+                                                                       uint32_t stride, const int32_t *pVertexOffset) const {
+    bool skip = false;
+    if (stride & 3) {
+        skip |= LogError(commandBuffer, "VUID-vkCmdDrawMultiIndexedEXT-stride-04941",
+                         "CmdDrawMultiIndexedEXT: parameter, uint32_t stride (%" PRIu32 ") is not a multiple of 4.", stride);
+    }
+    if (drawCount && nullptr == pIndexInfo) {
+        skip |= LogError(commandBuffer, "VUID-vkCmdDrawMultiIndexedEXT-drawCount-04940",
+                         "CmdDrawMultiIndexedEXT: parameter, VkMultiDrawIndexedInfoEXT *pIndexInfo must be a valid pointer to "
+                         "memory containing one or more valid instances of VkMultiDrawIndexedInfoEXT structures");
+    }
+    return skip;
+}
+
 bool StatelessValidation::manual_PreCallValidateCmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount,
                                                                     const VkClearAttachment *pAttachments, uint32_t rectCount,
                                                                     const VkClearRect *pRects) const {
@@ -3800,15 +4442,15 @@ bool StatelessValidation::manual_PreCallValidateCmdClearAttachments(VkCommandBuf
     for (uint32_t rect = 0; rect < rectCount; rect++) {
         if (pRects[rect].layerCount == 0) {
             skip |= LogError(commandBuffer, "VUID-vkCmdClearAttachments-layerCount-01934",
-                             "CmdClearAttachments(): pRects[%d].layerCount is zero.", rect);
+                             "CmdClearAttachments(): pRects[%" PRIu32 "].layerCount is zero.", rect);
         }
         if (pRects[rect].rect.extent.width == 0) {
             skip |= LogError(commandBuffer, "VUID-vkCmdClearAttachments-rect-02682",
-                             "CmdClearAttachments(): pRects[%d].rect.extent.width is zero.", rect);
+                             "CmdClearAttachments(): pRects[%" PRIu32 "].rect.extent.width is zero.", rect);
         }
         if (pRects[rect].rect.extent.height == 0) {
             skip |= LogError(commandBuffer, "VUID-vkCmdClearAttachments-rect-02683",
-                             "CmdClearAttachments(): pRects[%d].rect.extent.height is zero.", rect);
+                             "CmdClearAttachments(): pRects[%" PRIu32 "].rect.extent.height is zero.", rect);
         }
     }
     return skip;
@@ -3834,6 +4476,42 @@ bool StatelessValidation::ValidateGetPhysicalDeviceImageFormatProperties2(VkPhys
                                      "VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT or VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT",
                                      apiName);
                 }
+            }
+        }
+        const auto image_drm_format = LvlFindInChain<VkPhysicalDeviceImageDrmFormatModifierInfoEXT>(pImageFormatInfo->pNext);
+        if (image_drm_format) {
+            if (pImageFormatInfo->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+                skip |= LogError(
+                    physicalDevice, "VUID-VkPhysicalDeviceImageFormatInfo2-tiling-02249",
+                    "%s(): pNext chain of VkPhysicalDeviceImageFormatInfo2 includes VkPhysicalDeviceImageDrmFormatModifierInfoEXT, "
+                    "but tiling (%s) is not VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT.",
+                    apiName, string_VkImageTiling(pImageFormatInfo->tiling));
+            }
+            if (image_drm_format->sharingMode == VK_SHARING_MODE_CONCURRENT && image_drm_format->queueFamilyIndexCount <= 1) {
+                skip |= LogError(
+                    physicalDevice, "VUID-VkPhysicalDeviceImageDrmFormatModifierInfoEXT-sharingMode-02315",
+                    "%s: pNext chain of VkPhysicalDeviceImageFormatInfo2 includes VkPhysicalDeviceImageDrmFormatModifierInfoEXT, "
+                    "with sharing mode VK_SHARING_MODE_CONCURRENT, but queueFamilyIndexCount is %" PRIu32 ".",
+                    apiName, image_drm_format->queueFamilyIndexCount);
+            }
+        } else {
+            if (pImageFormatInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+                skip |= LogError(
+                    physicalDevice, "VUID-VkPhysicalDeviceImageFormatInfo2-tiling-02249",
+                    "%s(): pNext chain of VkPhysicalDeviceImageFormatInfo2 does not include "
+                    "VkPhysicalDeviceImageDrmFormatModifierInfoEXT, but tiling is VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT.",
+                    apiName);
+            }
+        }
+        if (pImageFormatInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
+            (pImageFormatInfo->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
+            const auto format_list = LvlFindInChain<VkImageFormatListCreateInfo>(pImageFormatInfo->pNext);
+            if (!format_list || format_list->viewFormatCount == 0) {
+                skip |= LogError(
+                    physicalDevice, "VUID-VkPhysicalDeviceImageFormatInfo2-tiling-02313",
+                    "%s(): tiling is VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT and flags contain VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT "
+                    "bit, but the pNext chain does not include VkImageFormatListCreateInfo with non-zero viewFormatCount.",
+                    apiName);
             }
         }
     }
@@ -3868,6 +4546,22 @@ bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProp
     return skip;
 }
 
+bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceVideoFormatPropertiesKHR(
+    VkPhysicalDevice physicalDevice, const VkPhysicalDeviceVideoFormatInfoKHR *pVideoFormatInfo,
+    uint32_t *pVideoFormatPropertyCount, VkVideoFormatPropertiesKHR *pVideoFormatProperties) const {
+    bool skip = false;
+
+    if ((pVideoFormatInfo->imageUsage & (VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR |
+                                         VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR | VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR)) == 0) {
+        skip |= LogError(physicalDevice, "VUID-vkGetPhysicalDeviceVideoFormatPropertiesKHR-imageUsage-04844",
+                         "vkGetPhysicalDeviceVideoFormatPropertiesKHR(): pVideoFormatInfo->imageUsage does not contain any of "
+                         "VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR, VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR, "
+                         "VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR, or VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR.");
+    }
+
+    return skip;
+}
+
 bool StatelessValidation::manual_PreCallValidateCmdCopyBuffer(VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkBuffer dstBuffer,
                                                               uint32_t regionCount, const VkBufferCopy *pRegions) const {
     bool skip = false;
@@ -3876,7 +4570,7 @@ bool StatelessValidation::manual_PreCallValidateCmdCopyBuffer(VkCommandBuffer co
         for (uint32_t i = 0; i < regionCount; i++) {
             if (pRegions[i].size == 0) {
                 skip |= LogError(device, "VUID-VkBufferCopy-size-01988",
-                                 "vkCmdCopyBuffer() pRegions[%u].size must be greater than zero", i);
+                                 "vkCmdCopyBuffer() pRegions[%" PRIu32 "].size must be greater than zero", i);
             }
         }
     }
@@ -3891,7 +4585,7 @@ bool StatelessValidation::manual_PreCallValidateCmdCopyBuffer2KHR(VkCommandBuffe
         for (uint32_t i = 0; i < pCopyBufferInfo->regionCount; i++) {
             if (pCopyBufferInfo->pRegions[i].size == 0) {
                 skip |= LogError(device, "VUID-VkBufferCopy2KHR-size-01988",
-                                 "vkCmdCopyBuffer2KHR() pCopyBufferInfo->pRegions[%u].size must be greater than zero", i);
+                                 "vkCmdCopyBuffer2KHR() pCopyBufferInfo->pRegions[%" PRIu32 "].size must be greater than zero", i);
             }
         }
     }
@@ -3980,7 +4674,8 @@ bool StatelessValidation::ValidateSwapchainCreateInfo(const char *func_name, VkS
             if (((pCreateInfo->flags & VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) == 0) && (viewFormatCount > 1)) {
                 skip |= LogError(device, "VUID-VkSwapchainCreateInfoKHR-flags-04100",
                                  "%s: If the VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR is not set, then "
-                                 "VkImageFormatListCreateInfo::viewFormatCount (%u) must be 0 or 1 if it is in the pNext chain.",
+                                 "VkImageFormatListCreateInfo::viewFormatCount (%" PRIu32
+                                 ") must be 0 or 1 if it is in the pNext chain.",
                                  func_name, viewFormatCount);
             }
 
@@ -3990,7 +4685,8 @@ bool StatelessValidation::ValidateSwapchainCreateInfo(const char *func_name, VkS
                     FormatCompatibilityClass(format_list_info->pViewFormats[i])) {
                     skip |= LogError(device, "VUID-VkSwapchainCreateInfoKHR-pNext-04099",
                                      "%s: VkImageFormatListCreateInfo::pViewFormats[0] (%s) and "
-                                     "VkImageFormatListCreateInfo::pViewFormats[%u] (%s) are not compatible in the pNext chain.",
+                                     "VkImageFormatListCreateInfo::pViewFormats[%" PRIu32
+                                     "] (%s) are not compatible in the pNext chain.",
                                      func_name, string_VkFormat(format_list_info->pViewFormats[0]), i,
                                      string_VkFormat(format_list_info->pViewFormats[i]));
                 }
@@ -4134,6 +4830,69 @@ bool StatelessValidation::manual_PreCallValidateCreateWin32SurfaceKHR(VkInstance
 }
 #endif  // VK_USE_PLATFORM_WIN32_KHR
 
+static bool MutableDescriptorTypePartialOverlap(const VkDescriptorPoolCreateInfo *pCreateInfo, uint32_t i, uint32_t j) {
+    bool partial_overlap = false;
+
+    static const std::vector<VkDescriptorType> all_descriptor_types = {
+        VK_DESCRIPTOR_TYPE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER,
+        VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
+        VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+        VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT,
+        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV,
+    };
+
+    const auto *mutable_descriptor_type = LvlFindInChain<VkMutableDescriptorTypeCreateInfoVALVE>(pCreateInfo->pNext);
+    if (mutable_descriptor_type) {
+        std::vector<VkDescriptorType> first_types, second_types;
+        if (mutable_descriptor_type->mutableDescriptorTypeListCount > i) {
+            for (uint32_t k = 0; k < mutable_descriptor_type->pMutableDescriptorTypeLists[i].descriptorTypeCount; ++k) {
+                first_types.push_back(mutable_descriptor_type->pMutableDescriptorTypeLists[i].pDescriptorTypes[k]);
+            }
+        } else {
+            first_types = all_descriptor_types;
+        }
+        if (mutable_descriptor_type->mutableDescriptorTypeListCount > j) {
+            for (uint32_t k = 0; k < mutable_descriptor_type->pMutableDescriptorTypeLists[j].descriptorTypeCount; ++k) {
+                second_types.push_back(mutable_descriptor_type->pMutableDescriptorTypeLists[j].pDescriptorTypes[k]);
+            }
+        } else {
+            second_types = all_descriptor_types;
+        }
+
+        bool complete_overlap = first_types.size() == second_types.size();
+        bool disjoint = true;
+        for (const auto first_type : first_types) {
+            bool found = false;
+            for (const auto second_type : second_types) {
+                if (first_type == second_type) {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) {
+                disjoint = false;
+            } else {
+                complete_overlap = false;
+            }
+            if (!disjoint && !complete_overlap) {
+                partial_overlap = true;
+                break;
+            }
+        }
+    }
+
+    return partial_overlap;
+}
+
 bool StatelessValidation::manual_PreCallValidateCreateDescriptorPool(VkDevice device, const VkDescriptorPoolCreateInfo *pCreateInfo,
                                                                      const VkAllocationCallbacks *pAllocator,
                                                                      VkDescriptorPool *pDescriptorPool) const {
@@ -4144,6 +4903,11 @@ bool StatelessValidation::manual_PreCallValidateCreateDescriptorPool(VkDevice de
             skip |= LogError(device, "VUID-VkDescriptorPoolCreateInfo-maxSets-00301",
                              "vkCreateDescriptorPool(): pCreateInfo->maxSets is not greater than 0.");
         }
+
+        const auto *mutable_descriptor_type_features =
+            LvlFindInChain<VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE>(device_createinfo_pnext);
+        bool mutable_descriptor_type_enabled =
+            mutable_descriptor_type_features && mutable_descriptor_type_features->mutableDescriptorType == VK_TRUE;
 
         if (pCreateInfo->pPoolSizes) {
             for (uint32_t i = 0; i < pCreateInfo->poolSizeCount; ++i) {
@@ -4160,7 +4924,42 @@ bool StatelessValidation::manual_PreCallValidateCreateDescriptorPool(VkDevice de
                                      " and pCreateInfo->pPoolSizes[%" PRIu32 "].descriptorCount is not a multiple of 4.",
                                      i, i);
                 }
+                if (pCreateInfo->pPoolSizes[i].type == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE && !mutable_descriptor_type_enabled) {
+                    skip |=
+                        LogError(device, "VUID-VkDescriptorPoolCreateInfo-mutableDescriptorType-04608",
+                                 "vkCreateDescriptorPool(): pCreateInfo->pPoolSizes[%" PRIu32
+                                 "].type is VK_DESCRIPTOR_TYPE_MUTABLE_VALVE "
+                                 ", but VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE::mutableDescriptorType is not enabled.",
+                                 i);
+                }
+                if (pCreateInfo->pPoolSizes[i].type == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) {
+                    for (uint32_t j = i + 1; j < pCreateInfo->poolSizeCount; ++j) {
+                        if (pCreateInfo->pPoolSizes[j].type == VK_DESCRIPTOR_TYPE_MUTABLE_VALVE) {
+                            if (MutableDescriptorTypePartialOverlap(pCreateInfo, i, j)) {
+                                skip |= LogError(device, "VUID-VkDescriptorPoolCreateInfo-pPoolSizes-04787",
+                                                 "vkCreateDescriptorPool(): pCreateInfo->pPoolSizes[%" PRIu32
+                                                 "].type and pCreateInfo->pPoolSizes[%" PRIu32
+                                                 "].type are both VK_DESCRIPTOR_TYPE_MUTABLE_VALVE "
+                                                 " and have sets which partially overlap.",
+                                                 i, j);
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        if (pCreateInfo->flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_VALVE && (!mutable_descriptor_type_enabled)) {
+            skip |=
+                LogError(device, "VUID-VkDescriptorPoolCreateInfo-flags-04609",
+                         "vkCreateDescriptorPool(): pCreateInfo->flags contains VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_VALVE, "
+                         "but VkPhysicalDeviceMutableDescriptorTypeFeaturesVALVE::mutableDescriptorType is not enabled.");
+        }
+        if ((pCreateInfo->flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_VALVE) &&
+            (pCreateInfo->flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
+            skip |= LogError(device, "VUID-VkDescriptorPoolCreateInfo-flags-04607",
+                             "vkCreateDescriptorPool(): pCreateInfo->flags must not contain both "
+                             "VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_VALVE and VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT");
         }
     }
 
@@ -4430,11 +5229,13 @@ bool StatelessValidation::manual_PreCallValidateCmdDrawMeshTasksIndirectNV(VkCom
     if (!physical_device_features.multiDrawIndirect && ((drawCount > 1))) {
         skip |= LogError(
             commandBuffer, "VUID-vkCmdDrawMeshTasksIndirectNV-drawCount-02718",
-            "vkCmdDrawMeshTasksIndirectNV(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %d", drawCount);
+            "vkCmdDrawMeshTasksIndirectNV(): Device feature multiDrawIndirect disabled: count must be 0 or 1 but is %" PRIu32 "",
+            drawCount);
     }
     if (drawCount > device_limits.maxDrawIndirectCount) {
         skip |= LogError(commandBuffer, "VUID-vkCmdDrawMeshTasksIndirectNV-drawCount-02719",
-                         "vkCmdDrawMeshTasksIndirectNV: drawCount (%u) is not less than or equal to the maximum allowed (%u).",
+                         "vkCmdDrawMeshTasksIndirectNV: drawCount (%" PRIu32
+                         ") is not less than or equal to the maximum allowed (%" PRIu32 ").",
                          drawCount, device_limits.maxDrawIndirectCount);
     }
     return skip;
@@ -4519,7 +5320,7 @@ void StatelessValidation::PostCallRecordDestroyRenderPass(VkDevice device, VkRen
 void StatelessValidation::PostCallRecordAllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *pAllocateInfo,
                                                                VkCommandBuffer *pCommandBuffers, VkResult result) {
     if ((result == VK_SUCCESS) && pAllocateInfo && (pAllocateInfo->level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)) {
-        auto lock = cb_write_lock();
+        auto lock = CBWriteLock();
         for (uint32_t cb_index = 0; cb_index < pAllocateInfo->commandBufferCount; cb_index++) {
             secondary_cb_map.emplace(pCommandBuffers[cb_index], pAllocateInfo->commandPool);
         }
@@ -4528,7 +5329,7 @@ void StatelessValidation::PostCallRecordAllocateCommandBuffers(VkDevice device, 
 
 void StatelessValidation::PostCallRecordFreeCommandBuffers(VkDevice device, VkCommandPool commandPool, uint32_t commandBufferCount,
                                                            const VkCommandBuffer *pCommandBuffers) {
-    auto lock = cb_write_lock();
+    auto lock = CBWriteLock();
     for (uint32_t cb_index = 0; cb_index < commandBufferCount; cb_index++) {
         secondary_cb_map.erase(pCommandBuffers[cb_index]);
     }
@@ -4536,7 +5337,7 @@ void StatelessValidation::PostCallRecordFreeCommandBuffers(VkDevice device, VkCo
 
 void StatelessValidation::PostCallRecordDestroyCommandPool(VkDevice device, VkCommandPool commandPool,
                                                            const VkAllocationCallbacks *pAllocator) {
-    auto lock = cb_write_lock();
+    auto lock = CBWriteLock();
     for (auto item = secondary_cb_map.begin(); item != secondary_cb_map.end();) {
         if (item->second == commandPool) {
             item = secondary_cb_map.erase(item);
@@ -4598,6 +5399,24 @@ bool StatelessValidation::manual_PreCallValidateAllocateMemory(VkDevice device, 
                 skip |= LogError(device, "VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333",
                                  "If the parameters define an import operation, opaqueCaptureAddress must be zero.");
             }
+        }
+
+        auto export_memory = LvlFindInChain<VkExportMemoryAllocateInfo>(pAllocateInfo->pNext);
+        if (export_memory) {
+            auto export_memory_nv = LvlFindInChain<VkExportMemoryAllocateInfoNV>(pAllocateInfo->pNext);
+            if (export_memory_nv) {
+                skip |= LogError(device, "VUID-VkMemoryAllocateInfo-pNext-00640",
+                                 "pNext chain of VkMemoryAllocateInfo includes both VkExportMemoryAllocateInfo and "
+                                 "VkExportMemoryAllocateInfoNV");
+            }
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+            auto export_memory_win32_nv = LvlFindInChain<VkExportMemoryWin32HandleInfoNV>(pAllocateInfo->pNext);
+            if (export_memory_win32_nv) {
+                skip |= LogError(device, "VUID-VkMemoryAllocateInfo-pNext-00640",
+                                 "pNext chain of VkMemoryAllocateInfo includes both VkExportMemoryAllocateInfo and "
+                                 "VkExportMemoryWin32HandleInfoNV");
+            }
+#endif
         }
 
         if (flags) {
@@ -4718,6 +5537,10 @@ bool StatelessValidation::ValidateAccelerationStructureInfoNV(const VkAccelerati
                          "VkAccelerationStructureInfoNV: If type is VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_NV then "
                          "instanceCount must be 0.");
     }
+    if (info.type == VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR) {
+        skip |= LogError(object_handle, "VUID-VkAccelerationStructureInfoNV-type-04623",
+                         "VkAccelerationStructureInfoNV: type is invalid VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR.");
+    }
     if (info.flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_NV &&
         info.flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_NV) {
         skip |= LogError(object_handle, "VUID-VkAccelerationStructureInfoNV-flags-02592",
@@ -4760,7 +5583,8 @@ bool StatelessValidation::ValidateAccelerationStructureInfoNV(const VkAccelerati
             const VkGeometryNV &geometry = info.pGeometries[i];
             if (geometry.geometryType != first_geometry_type) {
                 skip |= LogError(device, "VUID-VkAccelerationStructureInfoNV-type-02786",
-                                 "VkAccelerationStructureInfoNV: info.pGeometries[%d].geometryType does not match "
+                                 "VkAccelerationStructureInfoNV: info.pGeometries[%" PRIu32
+                                 "].geometryType does not match "
                                  "info.pGeometries[0].geometryType.",
                                  i);
             }
@@ -4842,9 +5666,18 @@ bool StatelessValidation::manual_PreCallValidateCreateAccelerationStructureKHR(
                              "vkCreateAccelerationStructureKHR(): If deviceAddress is not zero, createFlags must include "
                              "VK_ACCELERATION_STRUCTURE_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT_KHR");
         }
+        if (pCreateInfo->deviceAddress && (!acceleration_structure_features ||
+                                           (acceleration_structure_features &&
+                                            acceleration_structure_features->accelerationStructureCaptureReplay == VK_FALSE))) {
+            skip |= LogError(
+                device, "VUID-vkCreateAccelerationStructureKHR-deviceAddress-03488",
+                "VkAccelerationStructureCreateInfoKHR(): VkAccelerationStructureCreateInfoKHR::deviceAddress is not zero, but "
+                "VkPhysicalDeviceAccelerationStructureFeaturesKHR::accelerationStructureCaptureReplay is not enabled.");
+        }
         if (SafeModulo(pCreateInfo->offset, 256) != 0) {
             skip |= LogError(device, "VUID-VkAccelerationStructureCreateInfoKHR-offset-03734",
-                             "vkCreateAccelerationStructureKHR(): offset must be a multiple of 256 bytes", pCreateInfo->offset);
+                             "vkCreateAccelerationStructureKHR(): offset %" PRIu64 " must be a multiple of 256 bytes",
+                             pCreateInfo->offset);
         }
     }
     return skip;
@@ -4866,7 +5699,7 @@ bool StatelessValidation::manual_PreCallValidateCmdWriteAccelerationStructuresPr
     VkQueryType queryType, VkQueryPool queryPool, uint32_t firstQuery) const {
     bool skip = false;
     if (queryType != VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_NV) {
-        skip |= LogError(device, "VUID-vkCmdWriteAccelerationStructuresPropertiesNV-queryType-03432",
+        skip |= LogError(device, "VUID-vkCmdWriteAccelerationStructuresPropertiesNV-queryType-06216",
                          "vkCmdWriteAccelerationStructuresPropertiesNV: queryType must be "
                          "VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_NV.");
     }
@@ -4881,6 +5714,11 @@ bool StatelessValidation::manual_PreCallValidateCreateRayTracingPipelinesNV(VkDe
     bool skip = false;
 
     for (uint32_t i = 0; i < createInfoCount; i++) {
+        for (uint32_t stage_index = 0; stage_index < pCreateInfos[i].stageCount; ++stage_index) {
+            std::stringstream msg;
+            msg << "pCreateInfos[%" << i << "].pStages[%" << stage_index << "]";
+            ValidatePipelineShaderStageCreateInfo("vkCreateRayTracingPipelinesNV", msg.str().c_str(), &pCreateInfos[i].pStages[i]);
+        }
         auto feedback_struct = LvlFindInChain<VkPipelineCreationFeedbackCreateInfoEXT>(pCreateInfos[i].pNext);
         if ((feedback_struct != nullptr) && (feedback_struct->pipelineStageCreationFeedbackCount != pCreateInfos[i].stageCount)) {
             skip |= LogError(device, "VUID-VkPipelineCreationFeedbackCreateInfoEXT-pipelineStageCreationFeedbackCount-02969",
@@ -4990,6 +5828,11 @@ bool StatelessValidation::manual_PreCallValidateCreateRayTracingPipelinesNV(VkDe
             skip |= LogError(device, "VUID-vkCreateRayTracingPipelinesNV-flags-03816",
                              "vkCreateRayTracingPipelinesNV: flags must not contain the VK_PIPELINE_CREATE_DISPATCH_BASE flag.");
         }
+        if (pCreateInfos[i].flags & VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV) {
+            skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoNV-flags-04948",
+                             "vkCreateRayTracingPipelinesNV: flags must not contain the "
+                             "VK_PIPELINE_CREATE_RAY_TRACING_ALLOW_MOTION_BIT_NV flag.");
+        }
     }
 
     return skip;
@@ -5005,6 +5848,12 @@ bool StatelessValidation::manual_PreCallValidateCreateRayTracingPipelinesKHR(
                          "vkCreateRayTracingPipelinesKHR: The rayTracingPipeline feature must be enabled.");
     }
     for (uint32_t i = 0; i < createInfoCount; i++) {
+        for (uint32_t stage_index = 0; stage_index < pCreateInfos[i].stageCount; ++stage_index) {
+            std::stringstream msg;
+            msg << "pCreateInfos[%" << i << "].pStages[%" << stage_index << "]";
+            ValidatePipelineShaderStageCreateInfo("vkCreateRayTracingPipelinesKHR", msg.str().c_str(),
+                                                   &pCreateInfos[i].pStages[i]);
+        }
         if (!raytracing_features || (raytracing_features && raytracing_features->rayTraversalPrimitiveCulling == VK_FALSE)) {
             if (pCreateInfos[i].flags & VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR) {
                 skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-rayTraversalPrimitiveCulling-03596",
@@ -5109,8 +5958,9 @@ bool StatelessValidation::manual_PreCallValidateCreateRayTracingPipelinesKHR(
                 if (static_cast<uint32_t>(pCreateInfos[i].basePipelineIndex) >= createInfoCount) {
                     skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-flags-03422",
                                      "vkCreateRayTracingPipelinesKHR: if flags contains the VK_PIPELINE_CREATE_DERIVATIVE_BIT and"
-                                     "basePipelineHandle is VK_NULL_HANDLE, basePipelineIndex (%d) must be a valid into the calling"
-                                     "commands pCreateInfos parameter %d.",
+                                     "basePipelineHandle is VK_NULL_HANDLE, basePipelineIndex (%" PRId32
+                                     ") must be a valid into the calling"
+                                     "commands pCreateInfos parameter %" PRIu32 ".",
                                      pCreateInfos[i].basePipelineIndex, createInfoCount);
                 }
             } else {
@@ -5170,6 +6020,16 @@ bool StatelessValidation::manual_PreCallValidateCreateRayTracingPipelinesKHR(
                                  "elements of pCreateInfos must not include VK_PIPELINE_CREATE_EARLY_RETURN_ON_FAILURE_BIT_EXT.");
             }
         }
+        if (pCreateInfos[i].pDynamicState) {
+            for (uint32_t j = 0; j < pCreateInfos[i].pDynamicState->dynamicStateCount; ++j) {
+                if (pCreateInfos[i].pDynamicState->pDynamicStates[j] != VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR) {
+                    skip |= LogError(device, "VUID-VkRayTracingPipelineCreateInfoKHR-pDynamicStates-03602",
+                                     "vkCreateRayTracingPipelinesKHR(): pCreateInfos[%" PRIu32
+                                     "].pDynamicState->pDynamicStates[%" PRIu32 "] is %s.",
+                                     i, j, string_VkDynamicState(pCreateInfos[i].pDynamicState->pDynamicStates[j]));
+                }
+            }
+        }
     }
 
     return skip;
@@ -5180,16 +6040,16 @@ bool StatelessValidation::PreCallValidateGetDeviceGroupSurfacePresentModes2EXT(V
                                                                                const VkPhysicalDeviceSurfaceInfo2KHR *pSurfaceInfo,
                                                                                VkDeviceGroupPresentModeFlagsKHR *pModes) const {
     bool skip = false;
-    if (!device_extensions.vk_khr_swapchain)
+    if (!IsExtEnabled(device_extensions.vk_khr_swapchain))
         skip |= OutputExtensionError("vkGetDeviceGroupSurfacePresentModes2EXT", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-    if (!device_extensions.vk_khr_get_surface_capabilities_2)
+    if (!IsExtEnabled(device_extensions.vk_khr_get_surface_capabilities2))
         skip |= OutputExtensionError("vkGetDeviceGroupSurfacePresentModes2EXT", VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
-    if (!device_extensions.vk_khr_surface)
+    if (!IsExtEnabled(device_extensions.vk_khr_surface))
         skip |= OutputExtensionError("vkGetDeviceGroupSurfacePresentModes2EXT", VK_KHR_SURFACE_EXTENSION_NAME);
-    if (!device_extensions.vk_khr_get_physical_device_properties_2)
+    if (!IsExtEnabled(device_extensions.vk_khr_get_physical_device_properties2))
         skip |=
             OutputExtensionError("vkGetDeviceGroupSurfacePresentModes2EXT", VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-    if (!device_extensions.vk_ext_full_screen_exclusive)
+    if (!IsExtEnabled(device_extensions.vk_ext_full_screen_exclusive))
         skip |= OutputExtensionError("vkGetDeviceGroupSurfacePresentModes2EXT", VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
     skip |= validate_struct_type(
         "vkGetDeviceGroupSurfacePresentModes2EXT", "pSurfaceInfo", "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR",
@@ -5231,7 +6091,7 @@ bool StatelessValidation::manual_PreCallValidateCmdSetLineStippleEXT(VkCommandBu
 
     if (lineStippleFactor < 1 || lineStippleFactor > 256) {
         skip |= LogError(commandBuffer, "VUID-vkCmdSetLineStippleEXT-lineStippleFactor-02776",
-                         "vkCmdSetLineStippleEXT::lineStippleFactor=%d is not in [1,256].", lineStippleFactor);
+                         "vkCmdSetLineStippleEXT::lineStippleFactor=%" PRIu32 " is not in [1,256].", lineStippleFactor);
     }
 
     return skip;
@@ -5260,13 +6120,15 @@ bool StatelessValidation::manual_PreCallValidateCmdBindVertexBuffers(VkCommandBu
                                                                      const VkDeviceSize *pOffsets) const {
     bool skip = false;
     if (firstBinding > device_limits.maxVertexInputBindings) {
-        skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-firstBinding-00624",
-                         "vkCmdBindVertexBuffers() firstBinding (%u) must be less than maxVertexInputBindings (%u)", firstBinding,
-                         device_limits.maxVertexInputBindings);
+        skip |=
+            LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-firstBinding-00624",
+                     "vkCmdBindVertexBuffers() firstBinding (%" PRIu32 ") must be less than maxVertexInputBindings (%" PRIu32 ")",
+                     firstBinding, device_limits.maxVertexInputBindings);
     } else if ((firstBinding + bindingCount) > device_limits.maxVertexInputBindings) {
         skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-firstBinding-00625",
-                         "vkCmdBindVertexBuffers() sum of firstBinding (%u) and bindingCount (%u) must be less than "
-                         "maxVertexInputBindings (%u)",
+                         "vkCmdBindVertexBuffers() sum of firstBinding (%" PRIu32 ") and bindingCount (%" PRIu32
+                         ") must be less than "
+                         "maxVertexInputBindings (%" PRIu32 ")",
                          firstBinding, bindingCount, device_limits.maxVertexInputBindings);
     }
 
@@ -5274,12 +6136,15 @@ bool StatelessValidation::manual_PreCallValidateCmdBindVertexBuffers(VkCommandBu
         if (pBuffers[i] == VK_NULL_HANDLE) {
             const auto *robustness2_features = LvlFindInChain<VkPhysicalDeviceRobustness2FeaturesEXT>(device_createinfo_pnext);
             if (!(robustness2_features && robustness2_features->nullDescriptor)) {
-                skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-pBuffers-04001",
-                                 "vkCmdBindVertexBuffers() required parameter pBuffers[%d] specified as VK_NULL_HANDLE", i);
+                skip |=
+                    LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-pBuffers-04001",
+                             "vkCmdBindVertexBuffers() required parameter pBuffers[%" PRIu32 "] specified as VK_NULL_HANDLE", i);
             } else {
                 if (pOffsets[i] != 0) {
                     skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers-pBuffers-04002",
-                                     "vkCmdBindVertexBuffers() pBuffers[%d] is VK_NULL_HANDLE, but pOffsets[%d] is not 0", i, i);
+                                     "vkCmdBindVertexBuffers() pBuffers[%" PRIu32 "] is VK_NULL_HANDLE, but pOffsets[%" PRIu32
+                                     "] is not 0",
+                                     i, i);
                 }
             }
         }
@@ -5443,15 +6308,15 @@ bool StatelessValidation::manual_PreCallValidateCmdDrawIndirectByteCountEXT(VkCo
     bool skip = false;
 
     if ((vertexStride <= 0) || (vertexStride > phys_dev_ext_props.transform_feedback_props.maxTransformFeedbackBufferDataStride)) {
-        skip |= LogError(
-            counterBuffer, "VUID-vkCmdDrawIndirectByteCountEXT-vertexStride-02289",
-            "vkCmdDrawIndirectByteCountEXT: vertexStride (%d) must be between 0 and maxTransformFeedbackBufferDataStride (%d).",
-            vertexStride, phys_dev_ext_props.transform_feedback_props.maxTransformFeedbackBufferDataStride);
+        skip |= LogError(counterBuffer, "VUID-vkCmdDrawIndirectByteCountEXT-vertexStride-02289",
+                         "vkCmdDrawIndirectByteCountEXT: vertexStride (%" PRIu32
+                         ") must be between 0 and maxTransformFeedbackBufferDataStride (%" PRIu32 ").",
+                         vertexStride, phys_dev_ext_props.transform_feedback_props.maxTransformFeedbackBufferDataStride);
     }
 
     if ((counterOffset % 4) != 0) {
         skip |= LogError(commandBuffer, "VUID-vkCmdDrawIndirectByteCountEXT-counterBufferOffset-04568",
-                         "vkCmdDrawIndirectByteCountEXT(): offset (%" PRIu64 ") must be a multiple of 4.", counterOffset);
+                         "vkCmdDrawIndirectByteCountEXT(): offset (%" PRIu32 ") must be a multiple of 4.", counterOffset);
     }
 
     return skip;
@@ -5550,22 +6415,22 @@ bool StatelessValidation::ValidateCreateSamplerYcbcrConversion(VkDevice device,
                     string_VkComponentSwizzle(components.b));
             }
 
-            // "must not correspond to a channel which contains zero or one as a consequence of conversion to RGBA"
-            // 4 channel format = no issue
+            // "must not correspond to a component which contains zero or one as a consequence of conversion to RGBA"
+            // 4 component format = no issue
             // 3 = no [a]
             // 2 = no [b,a]
             // 1 = no [g,b,a]
             // depth/stencil = no [g,b,a] (shouldn't ever occur, but no VU preventing it)
-            const uint32_t channels = (FormatIsDepthOrStencil(format) == true) ? 1 : FormatChannelCount(format);
+            const uint32_t component_count = (FormatIsDepthOrStencil(format) == true) ? 1 : FormatComponentCount(format);
 
-            if ((channels < 4) && ((components.r == VK_COMPONENT_SWIZZLE_A) || (components.g == VK_COMPONENT_SWIZZLE_A) ||
-                                   (components.b == VK_COMPONENT_SWIZZLE_A))) {
+            if ((component_count < 4) && ((components.r == VK_COMPONENT_SWIZZLE_A) || (components.g == VK_COMPONENT_SWIZZLE_A) ||
+                                          (components.b == VK_COMPONENT_SWIZZLE_A))) {
                 skip |= LogError(device, vuid,
                                  "%s: The ycbcrModel is not VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY so components.r (%s), "
                                  "components.g (%s), or components.b (%s) can't be VK_COMPONENT_SWIZZLE_A.",
                                  apiName, string_VkComponentSwizzle(components.r), string_VkComponentSwizzle(components.g),
                                  string_VkComponentSwizzle(components.b));
-            } else if ((channels < 3) &&
+            } else if ((component_count < 3) &&
                        ((components.r == VK_COMPONENT_SWIZZLE_B) || (components.g == VK_COMPONENT_SWIZZLE_B) ||
                         (components.b == VK_COMPONENT_SWIZZLE_B) || (components.b == VK_COMPONENT_SWIZZLE_IDENTITY))) {
                 skip |= LogError(device, vuid,
@@ -5574,7 +6439,7 @@ bool StatelessValidation::ValidateCreateSamplerYcbcrConversion(VkDevice device,
                                  "(components.b also can't be VK_COMPONENT_SWIZZLE_IDENTITY).",
                                  apiName, string_VkComponentSwizzle(components.r), string_VkComponentSwizzle(components.g),
                                  string_VkComponentSwizzle(components.b));
-            } else if ((channels < 2) &&
+            } else if ((component_count < 2) &&
                        ((components.r == VK_COMPONENT_SWIZZLE_G) || (components.g == VK_COMPONENT_SWIZZLE_G) ||
                         (components.g == VK_COMPONENT_SWIZZLE_IDENTITY) || (components.b == VK_COMPONENT_SWIZZLE_G))) {
                 skip |= LogError(device, vuid,
@@ -5654,7 +6519,7 @@ bool StatelessValidation::manual_PreCallValidateCmdCopyAccelerationStructureToMe
     }
     if (SafeModulo(pInfo->dst.deviceAddress, 256) != 0) {
         skip |= LogError(device, "VUID-vkCmdCopyAccelerationStructureToMemoryKHR-pInfo-03740",
-                         "vkCmdCopyAccelerationStructureToMemoryKHR(): pInfo->dst.deviceAddress must be aligned to 256 bytes.",
+                         "vkCmdCopyAccelerationStructureToMemoryKHR(): pInfo->dst.deviceAddress (0x%" PRIx64 ") must be aligned to 256 bytes.",
                          pInfo->dst.deviceAddress);
     }
     return skip;
@@ -5726,7 +6591,7 @@ bool StatelessValidation::manual_PreCallValidateCmdCopyMemoryToAccelerationStruc
     skip |= ValidateCopyMemoryToAccelerationStructureInfoKHR(pInfo, "vkCmdCopyMemoryToAccelerationStructureKHR()", false);
     if (SafeModulo(pInfo->src.deviceAddress, 256) != 0) {
         skip |= LogError(device, "VUID-vkCmdCopyMemoryToAccelerationStructureKHR-pInfo-03743",
-                         "vkCmdCopyMemoryToAccelerationStructureKHR(): pInfo->src.deviceAddress must be aligned to 256 bytes.",
+                         "vkCmdCopyMemoryToAccelerationStructureKHR(): pInfo->src.deviceAddress (0x%" PRIx64 ") must be aligned to 256 bytes.",
                          pInfo->src.deviceAddress);
     }
     return skip;
@@ -5758,7 +6623,7 @@ bool StatelessValidation::manual_PreCallValidateWriteAccelerationStructuresPrope
     if (dataSize < accelerationStructureCount * stride) {
         skip |= LogError(device, "VUID-vkWriteAccelerationStructuresPropertiesKHR-dataSize-03452",
                          "vkWriteAccelerationStructuresPropertiesKHR: dataSize (%zu) must be greater than or equal to "
-                         "accelerationStructureCount (%d) *stride(%zu).",
+                         "accelerationStructureCount (%" PRIu32 ") *stride(%zu).",
                          dataSize, accelerationStructureCount, stride);
     }
     if (!(queryType == VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR ||
@@ -6175,12 +7040,14 @@ bool StatelessValidation::manual_PreCallValidateCmdBindVertexBuffers2EXT(VkComma
     bool skip = false;
     if (firstBinding >= device_limits.maxVertexInputBindings) {
         skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-firstBinding-03355",
-                         "vkCmdBindVertexBuffers2EXT() firstBinding (%u) must be less than maxVertexInputBindings (%u)",
+                         "vkCmdBindVertexBuffers2EXT() firstBinding (%" PRIu32
+                         ") must be less than maxVertexInputBindings (%" PRIu32 ")",
                          firstBinding, device_limits.maxVertexInputBindings);
     } else if ((firstBinding + bindingCount) > device_limits.maxVertexInputBindings) {
         skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-firstBinding-03356",
-                         "vkCmdBindVertexBuffers2EXT() sum of firstBinding (%u) and bindingCount (%u) must be less than "
-                         "maxVertexInputBindings (%u)",
+                         "vkCmdBindVertexBuffers2EXT() sum of firstBinding (%" PRIu32 ") and bindingCount (%" PRIu32
+                         ") must be less than "
+                         "maxVertexInputBindings (%" PRIu32 ")",
                          firstBinding, bindingCount, device_limits.maxVertexInputBindings);
     }
 
@@ -6188,22 +7055,24 @@ bool StatelessValidation::manual_PreCallValidateCmdBindVertexBuffers2EXT(VkComma
         if (pBuffers[i] == VK_NULL_HANDLE) {
             const auto *robustness2_features = LvlFindInChain<VkPhysicalDeviceRobustness2FeaturesEXT>(device_createinfo_pnext);
             if (!(robustness2_features && robustness2_features->nullDescriptor)) {
-                skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pBuffers-04111",
-                                 "vkCmdBindVertexBuffers2EXT() required parameter pBuffers[%d] specified as VK_NULL_HANDLE", i);
+                skip |= LogError(
+                    commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pBuffers-04111",
+                    "vkCmdBindVertexBuffers2EXT() required parameter pBuffers[%" PRIu32 "] specified as VK_NULL_HANDLE", i);
             } else {
                 if (pOffsets[i] != 0) {
-                    skip |=
-                        LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pBuffers-04112",
-                                 "vkCmdBindVertexBuffers2EXT() pBuffers[%d] is VK_NULL_HANDLE, but pOffsets[%d] is not 0", i, i);
+                    skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pBuffers-04112",
+                                     "vkCmdBindVertexBuffers2EXT() pBuffers[%" PRIu32 "] is VK_NULL_HANDLE, but pOffsets[%" PRIu32
+                                     "] is not 0",
+                                     i, i);
                 }
             }
         }
         if (pStrides) {
             if (pStrides[i] > device_limits.maxVertexInputBindingStride) {
-                skip |=
-                    LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pStrides-03362",
-                             "vkCmdBindVertexBuffers2EXT() pStrides[%d] (%u) must be less than maxVertexInputBindingStride (%u)", i,
-                             pStrides[i], device_limits.maxVertexInputBindingStride);
+                skip |= LogError(commandBuffer, "VUID-vkCmdBindVertexBuffers2EXT-pStrides-03362",
+                                 "vkCmdBindVertexBuffers2EXT() pStrides[%" PRIu32 "] (%" PRIu64
+                                 ") must be less than maxVertexInputBindingStride (%" PRIu32 ")",
+                                 i, pStrides[i], device_limits.maxVertexInputBindingStride);
             }
         }
     }
@@ -6497,21 +7366,25 @@ bool StatelessValidation::manual_PreCallValidateCmdBuildAccelerationStructuresKH
             if (i == k) continue;
             bool found = false;
             if (pInfos[i].dstAccelerationStructure == pInfos[k].dstAccelerationStructure) {
-                skip |= LogError(
-                    device, "VUID-vkCmdBuildAccelerationStructuresKHR-dstAccelerationStructure-03698",
-                    "vkCmdBuildAccelerationStructuresKHR:The dstAccelerationStructure member of any element (%d) of pInfos must "
-                    "not be "
-                    "the same acceleration structure as the dstAccelerationStructure member of any other element (%d) of pInfos.",
-                    i, k);
+                skip |=
+                    LogError(device, "VUID-vkCmdBuildAccelerationStructuresKHR-dstAccelerationStructure-03698",
+                             "vkCmdBuildAccelerationStructuresKHR:The dstAccelerationStructure member of any element (%" PRIu32
+                             ") of pInfos must "
+                             "not be "
+                             "the same acceleration structure as the dstAccelerationStructure member of any other element (%" PRIu32
+                             ") of pInfos.",
+                             i, k);
                 found = true;
             }
             if (pInfos[i].srcAccelerationStructure == pInfos[k].dstAccelerationStructure) {
-                skip |= LogError(
-                    device, "VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-03403",
-                    "vkCmdBuildAccelerationStructuresKHR:The srcAccelerationStructure member of any element (%d) of pInfos must "
-                    "not be "
-                    "the same acceleration structure as the dstAccelerationStructure member of any other element (%d) of pInfos.",
-                    i, k);
+                skip |=
+                    LogError(device, "VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-03403",
+                             "vkCmdBuildAccelerationStructuresKHR:The srcAccelerationStructure member of any element (%" PRIu32
+                             ") of pInfos must "
+                             "not be "
+                             "the same acceleration structure as the dstAccelerationStructure member of any other element (%" PRIu32
+                             ") of pInfos.",
+                             i, k);
                 found = true;
             }
             if (found) break;
@@ -6605,14 +7478,6 @@ bool StatelessValidation::manual_PreCallValidateCmdBuildAccelerationStructuresIn
             "VkPhysicalDeviceAccelerationStructureFeaturesKHR::accelerationStructureIndirectBuild feature must be enabled.");
     }
     for (uint32_t i = 0; i < infoCount; ++i) {
-        if (pInfos[i].mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR) {
-            if (pInfos[i].srcAccelerationStructure == VK_NULL_HANDLE) {
-                skip |= LogError(device, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-pInfos-03666",
-                                 "vkCmdBuildAccelerationStructuresIndirectKHR:For each element of pInfos, if its mode member is "
-                                 "VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR, its srcAccelerationStructure member must not be "
-                                 "VK_NULL_HANDLE.");
-            }
-        }
         if (SafeModulo(pInfos[i].scratchData.deviceAddress,
                        phys_dev_ext_props.acc_structure_props.minAccelerationStructureScratchOffsetAlignment) != 0) {
             skip |= LogError(device, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-pInfos-03710",
@@ -6623,12 +7488,13 @@ bool StatelessValidation::manual_PreCallValidateCmdBuildAccelerationStructuresIn
         for (uint32_t k = 0; k < infoCount; ++k) {
             if (i == k) continue;
             if (pInfos[i].srcAccelerationStructure == pInfos[k].dstAccelerationStructure) {
-                skip |=
-                    LogError(device, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-pInfos-03403",
-                             "vkCmdBuildAccelerationStructuresIndirectKHR:The srcAccelerationStructure member of any element (%d) "
-                             "of pInfos must not be the same acceleration structure as the dstAccelerationStructure member of "
-                             "any other element [%d) of pInfos.",
-                             i, k);
+                skip |= LogError(
+                    device, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-pInfos-03403",
+                    "vkCmdBuildAccelerationStructuresIndirectKHR:The srcAccelerationStructure member of any element (%" PRIu32
+                    ") "
+                    "of pInfos must not be the same acceleration structure as the dstAccelerationStructure member of "
+                    "any other element [%" PRIu32 ") of pInfos.",
+                    i, k);
                 break;
             }
         }
@@ -6731,21 +7597,25 @@ bool StatelessValidation::manual_PreCallValidateBuildAccelerationStructuresKHR(
             if (i == j) continue;
             bool found = false;
             if (pInfos[i].dstAccelerationStructure == pInfos[j].dstAccelerationStructure) {
-                skip |= LogError(
-                    device, "VUID-vkBuildAccelerationStructuresKHR-dstAccelerationStructure-03698",
-                    "vkBuildAccelerationStructuresKHR(): The dstAccelerationStructure member of any element (%d) of pInfos must "
-                    "not be "
-                    "the same acceleration structure as the dstAccelerationStructure member of any other element (%d) of pInfos.",
-                    i, j);
+                skip |=
+                    LogError(device, "VUID-vkBuildAccelerationStructuresKHR-dstAccelerationStructure-03698",
+                             "vkBuildAccelerationStructuresKHR(): The dstAccelerationStructure member of any element (%" PRIu32
+                             ") of pInfos must "
+                             "not be "
+                             "the same acceleration structure as the dstAccelerationStructure member of any other element (%" PRIu32
+                             ") of pInfos.",
+                             i, j);
                 found = true;
             }
             if (pInfos[i].srcAccelerationStructure == pInfos[j].dstAccelerationStructure) {
-                skip |= LogError(
-                    device, "VUID-vkBuildAccelerationStructuresKHR-pInfos-03403",
-                    "vkBuildAccelerationStructuresKHR(): The srcAccelerationStructure member of any element (%d) of pInfos must "
-                    "not be "
-                    "the same acceleration structure as the dstAccelerationStructure member of any other element (%d) of pInfos.",
-                    i, j);
+                skip |=
+                    LogError(device, "VUID-vkBuildAccelerationStructuresKHR-pInfos-03403",
+                             "vkBuildAccelerationStructuresKHR(): The srcAccelerationStructure member of any element (%" PRIu32
+                             ") of pInfos must "
+                             "not be "
+                             "the same acceleration structure as the dstAccelerationStructure member of any other element (%" PRIu32
+                             ") of pInfos.",
+                             i, j);
                 found = true;
             }
             if (found) break;
@@ -6781,5 +7651,328 @@ bool StatelessValidation::manual_PreCallValidateCreatePrivateDataSlotEXT(VkDevic
         skip |= LogError(device, "VUID-vkCreatePrivateDataSlotEXT-privateData-04564",
                          "vkCreatePrivateDataSlotEXT(): The privateData feature must be enabled.");
     }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdSetVertexInputEXT(
+    VkCommandBuffer commandBuffer, uint32_t vertexBindingDescriptionCount,
+    const VkVertexInputBindingDescription2EXT *pVertexBindingDescriptions, uint32_t vertexAttributeDescriptionCount,
+    const VkVertexInputAttributeDescription2EXT *pVertexAttributeDescriptions) const {
+    bool skip = false;
+    const auto *vertex_input_dynamic_state_features =
+        LvlFindInChain<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT>(device_createinfo_pnext);
+    const auto *vertex_attribute_divisor_features =
+        LvlFindInChain<VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT>(device_createinfo_pnext);
+
+    // VUID-vkCmdSetVertexInputEXT-None-04790
+    if (!vertex_input_dynamic_state_features || vertex_input_dynamic_state_features->vertexInputDynamicState == VK_FALSE) {
+        skip |= LogError(device, "VUID-vkCmdSetVertexInputEXT-None-04790",
+                         "vkCmdSetVertexInputEXT(): The vertexInputDynamicState feature must be enabled.");
+    }
+
+    // VUID-vkCmdSetVertexInputEXT-vertexBindingDescriptionCount-04791
+    if (vertexBindingDescriptionCount > device_limits.maxVertexInputBindings) {
+        skip |=
+            LogError(device, "VUID-vkCmdSetVertexInputEXT-vertexBindingDescriptionCount-04791",
+                     "vkCmdSetVertexInputEXT(): vertexBindingDescriptionCount is greater than the maxVertexInputBindings limit");
+    }
+
+    // VUID-vkCmdSetVertexInputEXT-vertexAttributeDescriptionCount-04792
+    if (vertexAttributeDescriptionCount > device_limits.maxVertexInputAttributes) {
+        skip |= LogError(
+            device, "VUID-vkCmdSetVertexInputEXT-vertexAttributeDescriptionCount-04792",
+            "vkCmdSetVertexInputEXT(): vertexAttributeDescriptionCount is greater than the maxVertexInputAttributes limit");
+    }
+
+    // VUID-vkCmdSetVertexInputEXT-binding-04793
+    for (uint32_t attribute = 0; attribute < vertexAttributeDescriptionCount; ++attribute) {
+        bool binding_found = false;
+        for (uint32_t binding = 0; binding < vertexBindingDescriptionCount; ++binding) {
+            if (pVertexAttributeDescriptions[attribute].binding == pVertexBindingDescriptions[binding].binding) {
+                binding_found = true;
+                break;
+            }
+        }
+        if (!binding_found) {
+            skip |= LogError(
+                device, "VUID-vkCmdSetVertexInputEXT-binding-04793",
+                "vkCmdSetVertexInputEXT(): pVertexAttributeDescriptions[%" PRIu32 "] references an unspecified binding", attribute);
+        }
+    }
+
+    // VUID-vkCmdSetVertexInputEXT-pVertexBindingDescriptions-04794
+    if (vertexBindingDescriptionCount > 1) {
+        for (uint32_t binding = 0; binding < vertexBindingDescriptionCount - 1; ++binding) {
+            uint32_t binding_value = pVertexBindingDescriptions[binding].binding;
+            for (uint32_t next_binding = binding + 1; next_binding < vertexBindingDescriptionCount; ++next_binding) {
+                if (binding_value == pVertexBindingDescriptions[next_binding].binding) {
+                    skip |= LogError(device, "VUID-vkCmdSetVertexInputEXT-pVertexBindingDescriptions-04794",
+                                     "vkCmdSetVertexInputEXT(): binding description for binding %" PRIu32 " already specified",
+                                     binding_value);
+                }
+            }
+        }
+    }
+
+    // VUID-vkCmdSetVertexInputEXT-pVertexAttributeDescriptions-04795
+    if (vertexAttributeDescriptionCount > 1) {
+        for (uint32_t attribute = 0; attribute < vertexAttributeDescriptionCount - 1; ++attribute) {
+            uint32_t location = pVertexAttributeDescriptions[attribute].location;
+            for (uint32_t next_attribute = attribute + 1; next_attribute < vertexAttributeDescriptionCount; ++next_attribute) {
+                if (location == pVertexAttributeDescriptions[next_attribute].location) {
+                    skip |= LogError(device, "VUID-vkCmdSetVertexInputEXT-pVertexAttributeDescriptions-04795",
+                                     "vkCmdSetVertexInputEXT(): attribute description for location %" PRIu32 " already specified",
+                                     location);
+                }
+            }
+        }
+    }
+
+    for (uint32_t binding = 0; binding < vertexBindingDescriptionCount; ++binding) {
+        // VUID-VkVertexInputBindingDescription2EXT-binding-04796
+        if (pVertexBindingDescriptions[binding].binding > device_limits.maxVertexInputBindings) {
+            skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-binding-04796",
+                             "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                             "].binding is greater than maxVertexInputBindings",
+                             binding);
+        }
+
+        // VUID-VkVertexInputBindingDescription2EXT-stride-04797
+        if (pVertexBindingDescriptions[binding].stride > device_limits.maxVertexInputBindingStride) {
+            skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-stride-04797",
+                             "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                             "].stride is greater than maxVertexInputBindingStride",
+                             binding);
+        }
+
+        // VUID-VkVertexInputBindingDescription2EXT-divisor-04798
+        if (pVertexBindingDescriptions[binding].divisor == 0 &&
+            (!vertex_attribute_divisor_features || !vertex_attribute_divisor_features->vertexAttributeInstanceRateZeroDivisor)) {
+            skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-divisor-04798",
+                             "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                             "].divisor is zero but "
+                             "vertexAttributeInstanceRateZeroDivisor is not enabled",
+                             binding);
+        }
+
+        if (pVertexBindingDescriptions[binding].divisor > 1) {
+            // VUID-VkVertexInputBindingDescription2EXT-divisor-04799
+            if (!vertex_attribute_divisor_features || !vertex_attribute_divisor_features->vertexAttributeInstanceRateDivisor) {
+                skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-divisor-04799",
+                                 "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                                 "].divisor is greater than one but "
+                                 "vertexAttributeInstanceRateDivisor is not enabled",
+                                 binding);
+            } else {
+                // VUID-VkVertexInputBindingDescription2EXT-divisor-06226
+                if (pVertexBindingDescriptions[binding].divisor >
+                    phys_dev_ext_props.vertex_attribute_divisor_props.maxVertexAttribDivisor) {
+                    skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-divisor-06226",
+                                     "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                                     "].divisor is greater than maxVertexAttribDivisor",
+                                     binding);
+                }
+
+                // VUID-VkVertexInputBindingDescription2EXT-divisor-06227
+                if (pVertexBindingDescriptions[binding].inputRate != VK_VERTEX_INPUT_RATE_INSTANCE) {
+                    skip |= LogError(device, "VUID-VkVertexInputBindingDescription2EXT-divisor-06227",
+                                     "vkCmdSetVertexInputEXT(): pVertexBindingDescriptions[%" PRIu32
+                                     "].divisor is greater than 1 but inputRate "
+                                     "is not VK_VERTEX_INPUT_RATE_INSTANCE",
+                                     binding);
+                }
+            }
+        }
+    }
+
+    for (uint32_t attribute = 0; attribute < vertexAttributeDescriptionCount; ++attribute) {
+        // VUID-VkVertexInputAttributeDescription2EXT-location-06228
+        if (pVertexAttributeDescriptions[attribute].location > device_limits.maxVertexInputAttributes) {
+            skip |= LogError(device, "VUID-VkVertexInputAttributeDescription2EXT-location-06228",
+                             "vkCmdSetVertexInputEXT(): pVertexAttributeDescriptions[%" PRIu32
+                             "].location is greater than maxVertexInputAttributes",
+                             attribute);
+        }
+
+        // VUID-VkVertexInputAttributeDescription2EXT-binding-06229
+        if (pVertexAttributeDescriptions[attribute].binding > device_limits.maxVertexInputBindings) {
+            skip |= LogError(device, "VUID-VkVertexInputAttributeDescription2EXT-binding-06229",
+                             "vkCmdSetVertexInputEXT(): pVertexAttributeDescriptions[%" PRIu32
+                             "].binding is greater than maxVertexInputBindings",
+                             attribute);
+        }
+
+        // VUID-VkVertexInputAttributeDescription2EXT-offset-06230
+        if (pVertexAttributeDescriptions[attribute].offset > device_limits.maxVertexInputAttributeOffset) {
+            skip |= LogError(device, "VUID-VkVertexInputAttributeDescription2EXT-offset-06230",
+                             "vkCmdSetVertexInputEXT(): pVertexAttributeDescriptions[%" PRIu32
+                             "].offset is greater than maxVertexInputAttributeOffset",
+                             attribute);
+        }
+
+        // VUID-VkVertexInputAttributeDescription2EXT-format-04805
+        VkFormatProperties properties;
+        DispatchGetPhysicalDeviceFormatProperties(physical_device, pVertexAttributeDescriptions[attribute].format, &properties);
+        if ((properties.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) == 0) {
+            skip |= LogError(device, "VUID-VkVertexInputAttributeDescription2EXT-format-04805",
+                             "vkCmdSetVertexInputEXT(): pVertexAttributeDescriptions[%" PRIu32
+                             "].format is not a "
+                             "VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT supported format",
+                             attribute);
+        }
+    }
+
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdPushConstants(VkCommandBuffer commandBuffer, VkPipelineLayout layout,
+                                                                 VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size,
+                                                                 const void *pValues) const {
+    bool skip = false;
+    const uint32_t max_push_constants_size = device_limits.maxPushConstantsSize;
+    // Check that offset + size don't exceed the max.
+    // Prevent arithetic overflow here by avoiding addition and testing in this order.
+    if (offset >= max_push_constants_size) {
+        skip |=
+            LogError(device, "VUID-vkCmdPushConstants-offset-00370",
+                     "vkCmdPushConstants(): offset (%" PRIu32 ") that exceeds this device's maxPushConstantSize of %" PRIu32 ".",
+                     offset, max_push_constants_size);
+    }
+    if (size > max_push_constants_size - offset) {
+        skip |= LogError(device, "VUID-vkCmdPushConstants-size-00371",
+                         "vkCmdPushConstants(): offset (%" PRIu32 ") and size (%" PRIu32
+                         ") that exceeds this device's maxPushConstantSize of %" PRIu32 ".",
+                         offset, size, max_push_constants_size);
+    }
+
+    // size needs to be non-zero and a multiple of 4.
+    if (size & 0x3) {
+        skip |= LogError(device, "VUID-vkCmdPushConstants-size-00369",
+                         "vkCmdPushConstants(): size (%" PRIu32 ") must be a multiple of 4.", size);
+    }
+
+    // offset needs to be a multiple of 4.
+    if ((offset & 0x3) != 0) {
+        skip |= LogError(device, "VUID-vkCmdPushConstants-offset-00368",
+                         "vkCmdPushConstants(): offset (%" PRIu32 ") must be a multiple of 4.", offset);
+    }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateMergePipelineCaches(VkDevice device, VkPipelineCache dstCache,
+                                                                    uint32_t srcCacheCount,
+                                                                    const VkPipelineCache *pSrcCaches) const {
+    bool skip = false;
+    if (pSrcCaches) {
+        for (uint32_t index0 = 0; index0 < srcCacheCount; ++index0) {
+            if (pSrcCaches[index0] == dstCache) {
+                skip |= LogError(instance, "VUID-vkMergePipelineCaches-dstCache-00770",
+                                 "vkMergePipelineCaches(): dstCache %s is in pSrcCaches list.",
+                                 report_data->FormatHandle(dstCache).c_str());
+                break;
+            }
+        }
+    }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image,
+                                                                   VkImageLayout imageLayout, const VkClearColorValue *pColor,
+                                                                   uint32_t rangeCount,
+                                                                   const VkImageSubresourceRange *pRanges) const {
+    bool skip = false;
+    if (!pColor) {
+        skip |=
+            LogError(commandBuffer, "VUID-vkCmdClearColorImage-pColor-04961", "vkCmdClearColorImage(): pColor must not be null");
+    }
+    return skip;
+}
+
+bool StatelessValidation::ValidateCmdBeginRenderPass(const char *const func_name,
+                                                     const VkRenderPassBeginInfo *const rp_begin) const {
+    bool skip = false;
+    if ((rp_begin->clearValueCount != 0) && !rp_begin->pClearValues) {
+        skip |= LogError(rp_begin->renderPass, "VUID-VkRenderPassBeginInfo-clearValueCount-04962",
+                         "%s: VkRenderPassBeginInfo::clearValueCount != 0 (%" PRIu32
+                         "), but VkRenderPassBeginInfo::pClearValues is null.",
+                         func_name, rp_begin->clearValueCount);
+    }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdBeginRenderPass(VkCommandBuffer, const VkRenderPassBeginInfo *pRenderPassBegin,
+                                                                   VkSubpassContents) const {
+    bool skip = ValidateCmdBeginRenderPass("vkCmdBeginRenderPass", pRenderPassBegin);
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdBeginRenderPass2KHR(VkCommandBuffer,
+                                                                       const VkRenderPassBeginInfo *pRenderPassBegin,
+                                                                       const VkSubpassBeginInfo *) const {
+    bool skip = ValidateCmdBeginRenderPass("vkCmdBeginRenderPass2KHR", pRenderPassBegin);
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdBeginRenderPass2(VkCommandBuffer, const VkRenderPassBeginInfo *pRenderPassBegin,
+                                                                    const VkSubpassBeginInfo *) const {
+    bool skip = ValidateCmdBeginRenderPass("vkCmdBeginRenderPass2", pRenderPassBegin);
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdSetDiscardRectangleEXT(VkCommandBuffer commandBuffer,
+                                                                          uint32_t firstDiscardRectangle,
+                                                                          uint32_t discardRectangleCount,
+                                                                          const VkRect2D *pDiscardRectangles) const {
+    bool skip = false;
+
+    if (pDiscardRectangles) {
+        for (uint32_t i = 0; i < discardRectangleCount; ++i) {
+            const int64_t x_sum =
+                static_cast<int64_t>(pDiscardRectangles[i].offset.x) + static_cast<int64_t>(pDiscardRectangles[i].extent.width);
+            if (x_sum > std::numeric_limits<int32_t>::max()) {
+                skip |= LogError(device, "VUID-vkCmdSetDiscardRectangleEXT-offset-00588",
+                                 "vkCmdSetDiscardRectangleEXT(): offset.x + extent.width (=%" PRIi32 " + %" PRIu32 " = %" PRIi64
+                                 ") of pDiscardRectangles[%" PRIu32 "] will overflow int32_t.",
+                                 pDiscardRectangles[i].offset.x, pDiscardRectangles[i].extent.width, x_sum, i);
+            }
+
+            const int64_t y_sum =
+                static_cast<int64_t>(pDiscardRectangles[i].offset.y) + static_cast<int64_t>(pDiscardRectangles[i].extent.height);
+            if (y_sum > std::numeric_limits<int32_t>::max()) {
+                skip |= LogError(device, "VUID-vkCmdSetDiscardRectangleEXT-offset-00589",
+                                 "vkCmdSetDiscardRectangleEXT(): offset.y + extent.height (=%" PRIi32 " + %" PRIu32 " = %" PRIi64
+                                 ") of pDiscardRectangles[%" PRIu32 "] will overflow int32_t.",
+                                 pDiscardRectangles[i].offset.y, pDiscardRectangles[i].extent.height, y_sum, i);
+            }
+        }
+    }
+
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateGetQueryPoolResults(VkDevice device, VkQueryPool queryPool, uint32_t firstQuery,
+                                                                    uint32_t queryCount, size_t dataSize, void *pData,
+                                                                    VkDeviceSize stride, VkQueryResultFlags flags) const {
+    bool skip = false;
+
+    if ((flags & VK_QUERY_RESULT_WITH_STATUS_BIT_KHR) && (flags & VK_QUERY_RESULT_WITH_AVAILABILITY_BIT)) {
+        skip |= LogError(device, "VUID-vkGetQueryPoolResults-flags-04811",
+                         "vkGetQueryPoolResults(): flags include both VK_QUERY_RESULT_WITH_STATUS_BIT_KHR bit and VK_QUERY_RESULT_WITH_AVAILABILITY_BIT bit.");
+    }
+
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateCmdBeginConditionalRenderingEXT(
+    VkCommandBuffer commandBuffer, const VkConditionalRenderingBeginInfoEXT* pConditionalRenderingBegin) const {
+    bool skip = false;
+
+    if ((pConditionalRenderingBegin->offset & 3) != 0) {
+        skip |= LogError(commandBuffer, "VUID-VkConditionalRenderingBeginInfoEXT-offset-01984",
+                         "vkCmdBeginConditionalRenderingEXT(): pConditionalRenderingBegin->offset (%" PRIu64
+                         ") is not a multiple of 4.",
+                         pConditionalRenderingBegin->offset);
+    }
+
     return skip;
 }

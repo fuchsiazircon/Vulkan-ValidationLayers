@@ -52,6 +52,9 @@ using unordered_set = robin_hood::unordered_set<Key, Hash, KeyEqual>;
 template <typename Key, typename T, typename Hash = robin_hood::hash<Key>, typename KeyEqual = std::equal_to<Key>>
 using unordered_map = robin_hood::unordered_map<Key, T, Hash, KeyEqual>;
 
+template <typename Key, typename T>
+using map_entry = robin_hood::pair<Key, T>;
+
 // robin_hood-compatible insert_iterator (std:: uses the wrong insert method)
 template <typename T>
 class insert_iterator : public std::iterator<std::output_iterator_tag, void, void, void, void> {
@@ -94,9 +97,19 @@ using unordered_set = std::unordered_set<Key, Hash, KeyEqual>;
 template <typename Key, typename T, typename Hash = std::hash<Key>, typename KeyEqual = std::equal_to<Key>>
 using unordered_map = std::unordered_map<Key, T, Hash, KeyEqual>;
 
+template <typename Key, typename T>
+using map_entry = std::pair<Key, T>;
+
 template <typename T>
 using insert_iterator = std::insert_iterator<T>;
 #endif
+
+// Can't alias variadic functions even on C++14, and wrapping the 14 implementation wouldn't gain us anything...
+// leave it in unconditionally and for backwards compatibility
+template<typename T, typename... Args>
+constexpr std::unique_ptr<T> make_unique(Args&&... args) {
+    return std::unique_ptr<T>(new T(std::forward<Args>(args)...));
+}
 
 }  // namespace layer_data
 
@@ -254,7 +267,15 @@ class small_vector {
         return GetWorkingStore()[pos];
     }
 
-    // Like std::vector::back, calling back on an empty container causes undefined behavior
+    // Like std::vector:: calling front or back on an empty container causes undefined behavior
+    reference front() {
+        assert(size_ > 0);
+        return GetWorkingStore()[0];
+    }
+    const_reference front() const {
+        assert(size_ > 0);
+        return GetWorkingStore()[0];
+    }
     reference back() {
         assert(size_ > 0);
         return GetWorkingStore()[size_ - 1];
@@ -698,22 +719,32 @@ void FreeLayerDataPtr(void *data_key, std::unordered_map<void *, DATA_T *> &laye
     layer_data_map.erase(got);
 }
 
+namespace layer_data {
+
+struct in_place_t {};
+static constexpr in_place_t in_place{};
+
 // A C++11 approximation of std::optional
 template <typename T>
-struct Optional {
+class optional {
   protected:
     union Store {
         Store(){};   // Do nothing.  That's the point.
-        ~Store(){};  // Not safe to destroy this object outside of it's stateful contain to clean up T if any.
+        ~Store(){};  // Not safe to destroy this object outside of its stateful container to clean up T if any.
         typename std::aligned_storage<sizeof(T), alignof(T)>::type backing;
         T obj;
     };
 
   public:
-    Optional() : init_(false) {}
-    ~Optional() {
-        if (init_) store_.obj.~T();
-    }
+    optional() : init_(false) {}
+
+    template <typename... Args>
+    explicit optional(in_place_t, const Args &...args) { emplace(args...); }
+    optional(const optional &other) : init_(false) { *this = other; }
+    optional(optional &&other) : init_(false) { *this = std::move(other); }
+
+    ~optional() { DeInit(); }
+
     template <typename... Args>
     T &emplace(const Args &...args) {
         init_ = true;
@@ -737,9 +768,59 @@ struct Optional {
         return nullptr;
     }
     operator bool() const { return init_; }
+    bool has_value() const { return init_; }
 
+    optional &operator=(const optional &other) {
+        if (other.has_value()) {
+            if (has_value()) {
+                store_.obj = other.store_.obj;
+            } else {
+                emplace(other.store_.obj);
+            }
+        } else {
+            DeInit();
+        }
+        return *this;
+    }
+
+    optional &operator=(optional &&other) {
+        if (other.has_value()) {
+            if (has_value()) {
+                store_.obj = std::move(other.store_.obj);
+            } else {
+                emplace(std::move(other.store_.obj));
+            }
+        } else {
+            DeInit();
+        }
+        return *this;
+    }
+
+    T& operator*() & {
+        assert(init_);
+        return store_.obj;
+    }
+    const T& operator*() const& {
+        assert(init_);
+        return store_.obj;
+    }
+    T&& operator*() && {
+        assert(init_);
+        return std::move(store_.obj);
+    }
+    const T&& operator*() const&& {
+        assert(init_);
+        return std::move(store_.obj);
+    }
   protected:
+    inline void DeInit() {
+        if (init_) {
+            store_.obj.~T();
+            init_ = false;
+        }
+    }
     Store store_;
     bool init_;
 };
+}  // namespace layer_data
 #endif  // LAYER_DATA_H

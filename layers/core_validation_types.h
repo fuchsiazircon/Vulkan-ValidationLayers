@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
 /* Copyright (c) 2015-2021 The Khronos Group Inc.
  * Copyright (c) 2015-2021 Valve Corporation
  * Copyright (c) 2015-2021 LunarG, Inc.
@@ -1527,3 +1528,5 @@ const ImageSubresourceLayoutMap *GetImageSubresourceLayoutMap(const CMD_BUFFER_S
 void AddInitialLayoutintoImageLayoutMap(const IMAGE_STATE &image_state, GlobalImageLayoutMap &image_layout_map);
 
 #endif  // CORE_VALIDATION_TYPES_H_
+=======
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)

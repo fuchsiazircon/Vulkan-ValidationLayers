@@ -76,6 +76,9 @@ config("vulkan_layer_config") {
 
 core_validation_sources = [
   "layers/android_ndk_types.h",
+  "layers/base_node.h",
+  "layers/buffer_state.cpp",
+  "layers/buffer_state.h",
   "layers/buffer_validation.cpp",
   "layers/buffer_validation.h",
   "layers/convert_to_renderpass2.cpp",
@@ -85,15 +88,50 @@ core_validation_sources = [
   "layers/core_validation.cpp",
   "layers/core_validation.h",
   "layers/core_validation_error_enums.h",
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
   "layers/core_validation_types.h",
+=======
+  "layers/cmd_buffer_state.h",
+  "layers/cmd_buffer_state.cpp",
+  "layers/device_memory_state.h",
+  "layers/device_memory_state.cpp",
+  "layers/device_state.h",
+  "layers/image_state.h",
+  "layers/image_state.cpp",
+  "layers/pipeline_state.h",
+  "layers/pipeline_state.cpp",
+  "layers/qfo_transfer.h",
+  "layers/query_state.h",
+  "layers/queue_state.cpp",
+  "layers/queue_state.h",
+  "layers/ray_tracing_state.h",
+  "layers/render_pass_state.h",
+  "layers/render_pass_state.cpp",
+  "layers/sampler_state.h",
+  "layers/core_error_location.cpp",
+  "layers/core_error_location.h",
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
   "layers/descriptor_sets.cpp",
   "layers/descriptor_sets.h",
   "layers/drawdispatch.cpp",
   "layers/generated/corechecks_optick_instrumentation.cpp",
   "layers/generated/corechecks_optick_instrumentation.h",
   "layers/generated/spirv_validation_helper.cpp",
+  "layers/generated/spirv_grammar_helper.cpp",
+  "layers/generated/spirv_grammar_helper.h",
+  "layers/generated/command_validation.cpp",
+  "layers/generated/command_validation.h",
+  "layers/generated/gpu_pre_draw_shader.h",
   "layers/generated/synchronization_validation_types.cpp",
   "layers/generated/synchronization_validation_types.h",
+<<<<<<< HEAD   (12bece [build] Fix BUILD.gn error)
+=======
+  "layers/sync_utils.cpp",
+  "layers/sync_utils.h",
+  "layers/sync_vuid_maps.cpp",
+  "layers/sync_vuid_maps.h",
+  "layers/gpu_pre_draw_constants.h",
+>>>>>>> BRANCH (34bc24 tests: Test updating mutable descriptor set)
   "layers/gpu_utils.cpp",
   "layers/gpu_utils.h",
   "layers/gpu_validation.cpp",
@@ -102,6 +140,8 @@ core_validation_sources = [
   "layers/image_layout_map.cpp",
   "layers/image_layout_map.h",
   "layers/range_vector.h",
+  "layers/shader_module.cpp",
+  "layers/shader_module.h",
   "layers/shader_validation.cpp",
   "layers/shader_validation.h",
   "layers/state_tracker.cpp",
@@ -151,12 +191,6 @@ debug_printf_sources = [
   "layers/debug_printf.h",
 ]
 
-command_counter_sources = [
-  "layers/command_counter.h",
-  "layers/generated/command_counter_helper.cpp",
-  "layers/generated/command_counter_helper.h",
-]
-
 chassis_sources = [
   "$vulkan_headers_dir/include/vulkan/vk_layer.h",
   "$vulkan_headers_dir/include/vulkan/vulkan.h",
@@ -178,7 +212,7 @@ layers = [ [
       core_validation_sources + object_lifetimes_sources +
           stateless_validation_sources + thread_safety_sources +
           unique_objects_sources + best_practices_sources +
-          debug_printf_sources + command_counter_sources + chassis_sources,
+          debug_printf_sources + chassis_sources,
       [ ":vulkan_core_validation_glslang" ],
       [],
     ] ]
