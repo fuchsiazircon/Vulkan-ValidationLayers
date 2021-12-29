@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2020 The Khronos Group Inc.
- * Copyright (c) 2020 Valve Corporation
- * Copyright (c) 2020 LunarG, Inc.
+ * Copyright (c) 2020-2021 The Khronos Group Inc.
+ * Copyright (c) 2020-2021 Valve Corporation
+ * Copyright (c) 2020-2021 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -155,6 +155,11 @@ TEST_F(VkPortabilitySubsetTest, CreateImageView) {
     }
     m_device_extension_names.push_back(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
 
+    const bool test_bits_per_comp = DeviceExtensionSupported(gpu(), nullptr, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME);
+    if (test_bits_per_comp) {
+        m_device_extension_names.push_back(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME);
+    }
+
     auto portability_feature = LvlInitStruct<VkPhysicalDevicePortabilitySubsetFeaturesKHR>();
     auto features2 = LvlInitStruct<VkPhysicalDeviceFeatures2KHR>(&portability_feature);
     vk::GetPhysicalDeviceFeatures2(gpu(), &features2);
@@ -204,6 +209,13 @@ TEST_F(VkPortabilitySubsetTest, CreateImageView) {
     ci.subresourceRange.layerCount = 1;
     CreateImageViewTest(*this, &ci, "VUID-VkImageViewCreateInfo-imageViewFormatSwizzle-04465");
 
+    // Verify using VK_COMPONENT_SWIZZLE_R/G/B/A works when imageViewFormatSwizzle == VK_FALSE
+    ci.components.r = VK_COMPONENT_SWIZZLE_R;
+    ci.components.g = VK_COMPONENT_SWIZZLE_G;
+    ci.components.b = VK_COMPONENT_SWIZZLE_B;
+    ci.components.a = VK_COMPONENT_SWIZZLE_A;
+    CreateImageViewTest(*this, &ci);
+
     ci.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
     ci.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
     ci.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
@@ -211,8 +223,10 @@ TEST_F(VkPortabilitySubsetTest, CreateImageView) {
     ci.format = VK_FORMAT_R5G6B5_UNORM_PACK16;  // Wrong number of components
     CreateImageViewTest(*this, &ci, "VUID-VkImageViewCreateInfo-imageViewFormatReinterpretation-04466");
 
-    ci.format = VK_FORMAT_R12X4G12X4_UNORM_2PACK16;  // Wrong number of bits per component
-    CreateImageViewTest(*this, &ci, "VUID-VkImageViewCreateInfo-imageViewFormatReinterpretation-04466");
+    if (test_bits_per_comp) {
+        ci.format = VK_FORMAT_R12X4G12X4_UNORM_2PACK16_KHR;  // Wrong number of bits per component
+        CreateImageViewTest(*this, &ci, "VUID-VkImageViewCreateInfo-imageViewFormatReinterpretation-04466");
+    }
 }
 
 TEST_F(VkPortabilitySubsetTest, CreateSampler) {
@@ -463,12 +477,20 @@ TEST_F(VkPortabilitySubsetTest, CreateGraphicsPipelinesDepthStencilState) {
     pipe.InitInfo();
     pipe.gp_ci_.pDepthStencilState = &depth_stencil_ci;
     pipe.rs_state_ci_.cullMode = VK_CULL_MODE_NONE;
-    pipe.rs_state_ci_.rasterizerDiscardEnable = VK_TRUE;
     pipe.InitState();
 
     m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-VkPipelineDepthStencilStateCreateInfo-separateStencilMaskRef-04453");
     pipe.CreateGraphicsPipeline();
     m_errorMonitor->VerifyFound();
+
+    // Ensure using without depth-stencil works
+    m_errorMonitor->ExpectSuccess();
+    pipe.rs_state_ci_.rasterizerDiscardEnable = VK_TRUE;
+    // pDepthStencilState should be ignored if rasterization is disabled or if the referenced subpass does not use a depth/stencil
+    // attachment
+    pipe.gp_ci_.pDepthStencilState = nullptr;
+    pipe.CreateGraphicsPipeline();
+    m_errorMonitor->VerifyNotFound();
 }
 
 TEST_F(VkPortabilitySubsetTest, CreateGraphicsPipelinesColorBlendAttachmentState) {
@@ -621,7 +643,8 @@ TEST_F(VkPortabilitySubsetTest, ShaderValidation) {
 
     // Attempt to use isolines in the TES shader when not available
     {
-        static const char *tes_source = R"glsl(#version 450
+        static const char *tes_source = R"glsl(
+            #version 450
             layout(isolines, equal_spacing, cw) in;
             void main() {
                 gl_Position = vec4(1);
@@ -629,14 +652,15 @@ TEST_F(VkPortabilitySubsetTest, ShaderValidation) {
         )glsl";
         VkShaderObj tes_obj(DeviceObj(), tes_source, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, this);
         pipe.shader_stages_.emplace_back(tes_obj.GetStageCreateInfo());
-        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, kVUID_Portability_Tessellation_Isolines);
+        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-RuntimeSpirv-tessellationShader-06326");
         pipe.CreateGraphicsPipeline();
         m_errorMonitor->VerifyFound();
     }
 
     // Attempt to use point_mode in the TES shader when not available
     {
-        static const char *tes_source = R"glsl(#version 450
+        static const char *tes_source = R"glsl(
+            #version 450
             layout(triangles, point_mode) in;
             void main() {
                 gl_Position = vec4(1);
@@ -649,21 +673,23 @@ TEST_F(VkPortabilitySubsetTest, ShaderValidation) {
         VkShaderObj tes_obj(DeviceObj(), tes_source, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, this);
         pipe.shader_stages_.emplace_back(tes_obj.GetStageCreateInfo());
 
-        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, kVUID_Portability_Tessellation_PointMode);
+        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-RuntimeSpirv-tessellationShader-06327");
         pipe.CreateGraphicsPipeline();
         m_errorMonitor->VerifyFound();
     }
 
     // Attempt to use interpolation functions when not supported
     {
-        static const char *vs_source = R"glsl(#version 450
+        static const char *vs_source = R"glsl(
+            #version 450
             layout(location = 0) out vec4 c;
             void main() {
                 c = vec4(1);
                 gl_Position = vec4(1);
             }
         )glsl";
-        static const char *fs_source = R"glsl(#version 450
+        static const char *fs_source = R"glsl(
+            #version 450
             layout(location = 0) in vec4 c;
             layout(location = 0) out vec4 frag_out;
             void main() {
@@ -681,7 +707,7 @@ TEST_F(VkPortabilitySubsetTest, ShaderValidation) {
         iasci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         pipe.ia_ci_ = iasci;
 
-        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, kVUID_Portability_InterpolationFunction);
+        m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-RuntimeSpirv-shaderSampleRateInterpolationFunctions-06325");
         pipe.CreateGraphicsPipeline();
         m_errorMonitor->VerifyFound();
     }
