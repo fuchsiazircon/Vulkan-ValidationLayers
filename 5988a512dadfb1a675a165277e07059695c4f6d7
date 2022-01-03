@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "bae78c01_8aa4b12d",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 2
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2022-01-03T06:52:01Z",
+      "side": 1,
+      "message": "Upstream PR: https://github.com/KhronosGroup/Vulkan-ValidationLayers/pull/3644",
+      "revId": "5988a512dadfb1a675a165277e07059695c4f6d7",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
