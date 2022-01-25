@@ -331,7 +331,7 @@ foreach(layer_info, layers) {
     defines = []
     ldflags = []
     if (is_fuchsia) {
-      configs -= [ "//build/config/fuchsia:thread_safety_annotations" ]
+      configs -= [ "//build/config:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
     } else if (build_with_chromium) {
       configs -= [ "//build/config/compiler:chromium_code" ]
