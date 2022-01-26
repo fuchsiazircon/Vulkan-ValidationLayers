@@ -24,6 +24,30 @@
       "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
     },
     {
+      "unresolved": false,
+      "key": {
+        "uuid": "a65e62da_d49d46e2",
+        "filename": "BUILD.gn",
+        "patchSetId": 3
+      },
+      "lineNbr": 335,
+      "author": {
+        "id": 24521
+      },
+      "writtenOn": "2022-01-26T04:40:48Z",
+      "side": 1,
+      "message": "THANK YOU.\nMan, third party repos without CQ are a _menace_.",
+      "parentUuid": "dd82bd5a_b615a9b9",
+      "range": {
+        "startLine": 335,
+        "startChar": 31,
+        "endLine": 335,
+        "endChar": 45
+      },
+      "revId": "1fda21df171a0b069cd681526161848337e68eac",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
       "unresolved": true,
       "key": {
         "uuid": "77a673e3_f555564d",
@@ -37,6 +61,30 @@
       "writtenOn": "2022-01-26T04:37:46Z",
       "side": 1,
       "message": "these 2 are the same, is it intentional?",
+      "range": {
+        "startLine": 335,
+        "startChar": 0,
+        "endLine": 336,
+        "endChar": 73
+      },
+      "revId": "1fda21df171a0b069cd681526161848337e68eac",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "9e55e987_7b0d5fe2",
+        "filename": "BUILD.gn",
+        "patchSetId": 3
+      },
+      "lineNbr": 336,
+      "author": {
+        "id": 24521
+      },
+      "writtenOn": "2022-01-26T04:40:48Z",
+      "side": 1,
+      "message": "Done",
+      "parentUuid": "77a673e3_f555564d",
       "range": {
         "startLine": 335,
         "startChar": 0,
