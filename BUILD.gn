@@ -331,7 +331,17 @@ foreach(layer_info, layers) {
     defines = []
     ldflags = []
     if (is_fuchsia) {
-      configs -= [ "//build/config:thread_safety_annotations" ]
+      # TODO(fxrev.dev/637401): remove the below after transition complete.
+      _old_config = [ "//build/config:fuchsia:thread_safety_annotations" ]
+      _new_config = [ "//build/config:fuchsia:thread_safety_annotations" ]
+      if (configs + _old_config - _old_config != configs) {
+        configs -= _old_config
+      }
+      if (configs + _new_config - _new_config != configs) {
+        configs -= _new_config
+      }
+      # TODO(fxrev.dev/637401): uncomment the below after transition complete.
+      #configs -= [ "//build/config:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
     } else if (build_with_chromium) {
       configs -= [ "//build/config/compiler:chromium_code" ]
