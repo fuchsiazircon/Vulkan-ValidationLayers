@@ -1097,27 +1097,6 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateGetBufferCollectionPropertiesFUCHSIA,
     InterceptIdPreCallRecordGetBufferCollectionPropertiesFUCHSIA,
     InterceptIdPostCallRecordGetBufferCollectionPropertiesFUCHSIA,
-    InterceptIdPreCallValidateCreateBufferCollectionFUCHSIAX,
-    InterceptIdPreCallRecordCreateBufferCollectionFUCHSIAX,
-    InterceptIdPostCallRecordCreateBufferCollectionFUCHSIAX,
-    InterceptIdPreCallValidateSetBufferCollectionConstraintsFUCHSIAX,
-    InterceptIdPreCallRecordSetBufferCollectionConstraintsFUCHSIAX,
-    InterceptIdPostCallRecordSetBufferCollectionConstraintsFUCHSIAX,
-    InterceptIdPreCallValidateSetBufferCollectionImageConstraintsFUCHSIAX,
-    InterceptIdPreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX,
-    InterceptIdPostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX,
-    InterceptIdPreCallValidateSetBufferCollectionBufferConstraintsFUCHSIAX,
-    InterceptIdPreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX,
-    InterceptIdPostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX,
-    InterceptIdPreCallValidateDestroyBufferCollectionFUCHSIAX,
-    InterceptIdPreCallRecordDestroyBufferCollectionFUCHSIAX,
-    InterceptIdPostCallRecordDestroyBufferCollectionFUCHSIAX,
-    InterceptIdPreCallValidateGetBufferCollectionPropertiesFUCHSIAX,
-    InterceptIdPreCallRecordGetBufferCollectionPropertiesFUCHSIAX,
-    InterceptIdPostCallRecordGetBufferCollectionPropertiesFUCHSIAX,
-    InterceptIdPreCallValidateGetBufferCollectionProperties2FUCHSIAX,
-    InterceptIdPreCallRecordGetBufferCollectionProperties2FUCHSIAX,
-    InterceptIdPostCallRecordGetBufferCollectionProperties2FUCHSIAX,
     InterceptIdPreCallValidateGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI,
     InterceptIdPreCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI,
     InterceptIdPostCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI,
@@ -2469,41 +2448,6 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionPropertiesFUCHSIA);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionPropertiesFUCHSIA);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionPropertiesFUCHSIA);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateCreateBufferCollectionFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordCreateBufferCollectionFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordCreateBufferCollectionFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionConstraintsFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionImageConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateSetBufferCollectionBufferConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyBufferCollectionFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyBufferCollectionFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyBufferCollectionFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionPropertiesFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionPropertiesFUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionPropertiesFUCHSIAX);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateGetBufferCollectionProperties2FUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PreCallRecordGetBufferCollectionProperties2FUCHSIAX);
-    BUILD_DISPATCH_VECTOR(PostCallRecordGetBufferCollectionProperties2FUCHSIAX);
 #endif
     BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI);
