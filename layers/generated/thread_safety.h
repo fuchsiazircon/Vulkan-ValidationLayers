@@ -320,9 +320,6 @@ public:
 #ifdef VK_USE_PLATFORM_FUCHSIA
     counter<VkBufferCollectionFUCHSIA> c_VkBufferCollectionFUCHSIA;
 #endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    counter<VkBufferCollectionFUCHSIAX> c_VkBufferCollectionFUCHSIAX;
-#endif
     counter<VkBufferView> c_VkBufferView;
     counter<VkCommandPool> c_VkCommandPool;
     counter<VkCuFunctionNVX> c_VkCuFunctionNVX;
@@ -390,9 +387,6 @@ public:
           c_VkBuffer("VkBuffer", kVulkanObjectTypeBuffer, this),
 #ifdef VK_USE_PLATFORM_FUCHSIA
           c_VkBufferCollectionFUCHSIA("VkBufferCollectionFUCHSIA", kVulkanObjectTypeBufferCollectionFUCHSIA, this),
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-          c_VkBufferCollectionFUCHSIAX("VkBufferCollectionFUCHSIAX", kVulkanObjectTypeBufferCollectionFUCHSIAX, this),
 #endif
           c_VkBufferView("VkBufferView", kVulkanObjectTypeBufferView, this),
           c_VkCommandPool("VkCommandPool", kVulkanObjectTypeCommandPool, this),
@@ -495,9 +489,6 @@ WRAPPER(VkAccelerationStructureNV)
 WRAPPER(VkBuffer)
 #ifdef VK_USE_PLATFORM_FUCHSIA
 WRAPPER(VkBufferCollectionFUCHSIA)
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-WRAPPER(VkBufferCollectionFUCHSIAX)
 #endif
 WRAPPER(VkBufferView)
 WRAPPER(VkCommandPool)
@@ -5433,87 +5424,6 @@ void PostCallRecordGetBufferCollectionPropertiesFUCHSIA(
     VkDevice                                    device,
     VkBufferCollectionFUCHSIA                   collection,
     VkBufferCollectionPropertiesFUCHSIA*        pProperties,
-    VkResult                                    result) override;
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-void PreCallRecordCreateBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkBufferCollectionFUCHSIAX*                 pCollection) override;
-
-void PostCallRecordCreateBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkBufferCollectionFUCHSIAX*                 pCollection,
-    VkResult                                    result) override;
-
-void PreCallRecordSetBufferCollectionConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageCreateInfo*                    pImageInfo) override;
-
-void PostCallRecordSetBufferCollectionConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageCreateInfo*                    pImageInfo,
-    VkResult                                    result) override;
-
-void PreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageConstraintsInfoFUCHSIAX*       pImageConstraintsInfo) override;
-
-void PostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageConstraintsInfoFUCHSIAX*       pImageConstraintsInfo,
-    VkResult                                    result) override;
-
-void PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkBufferConstraintsInfoFUCHSIAX*      pBufferConstraintsInfo) override;
-
-void PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkBufferConstraintsInfoFUCHSIAX*      pBufferConstraintsInfo,
-    VkResult                                    result) override;
-
-void PreCallRecordDestroyBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkAllocationCallbacks*                pAllocator) override;
-
-void PostCallRecordDestroyBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkAllocationCallbacks*                pAllocator) override;
-
-void PreCallRecordGetBufferCollectionPropertiesFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionPropertiesFUCHSIAX*       pProperties) override;
-
-void PostCallRecordGetBufferCollectionPropertiesFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionPropertiesFUCHSIAX*       pProperties,
-    VkResult                                    result) override;
-
-void PreCallRecordGetBufferCollectionProperties2FUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionProperties2FUCHSIAX*      pProperties) override;
-
-void PostCallRecordGetBufferCollectionProperties2FUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionProperties2FUCHSIAX*      pProperties,
     VkResult                                    result) override;
 #endif // VK_USE_PLATFORM_FUCHSIA
 

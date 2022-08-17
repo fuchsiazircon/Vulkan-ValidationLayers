@@ -2986,45 +2986,6 @@ VKAPI_ATTR VkResult VKAPI_CALL GetBufferCollectionPropertiesFUCHSIA(
     VkBufferCollectionPropertiesFUCHSIA*        pProperties);
 #endif // VK_USE_PLATFORM_FUCHSIA
 
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-VKAPI_ATTR VkResult VKAPI_CALL CreateBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkBufferCollectionFUCHSIAX*                 pCollection);
-
-VKAPI_ATTR VkResult VKAPI_CALL SetBufferCollectionConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageCreateInfo*                    pImageInfo);
-
-VKAPI_ATTR VkResult VKAPI_CALL SetBufferCollectionImageConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkImageConstraintsInfoFUCHSIAX*       pImageConstraintsInfo);
-
-VKAPI_ATTR VkResult VKAPI_CALL SetBufferCollectionBufferConstraintsFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkBufferConstraintsInfoFUCHSIAX*      pBufferConstraintsInfo);
-
-VKAPI_ATTR void VKAPI_CALL DestroyBufferCollectionFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    const VkAllocationCallbacks*                pAllocator);
-
-VKAPI_ATTR VkResult VKAPI_CALL GetBufferCollectionPropertiesFUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionPropertiesFUCHSIAX*       pProperties);
-
-VKAPI_ATTR VkResult VKAPI_CALL GetBufferCollectionProperties2FUCHSIAX(
-    VkDevice                                    device,
-    VkBufferCollectionFUCHSIAX                  collection,
-    VkBufferCollectionProperties2FUCHSIAX*      pProperties);
-#endif // VK_USE_PLATFORM_FUCHSIA
-
 
 VKAPI_ATTR VkResult VKAPI_CALL GetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI(
     VkDevice                                    device,
@@ -5146,41 +5107,6 @@ class ValidationObject {
         virtual bool PreCallValidateGetBufferCollectionPropertiesFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection, VkBufferCollectionPropertiesFUCHSIA* pProperties) const { return false; };
         virtual void PreCallRecordGetBufferCollectionPropertiesFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection, VkBufferCollectionPropertiesFUCHSIA* pProperties) {};
         virtual void PostCallRecordGetBufferCollectionPropertiesFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection, VkBufferCollectionPropertiesFUCHSIA* pProperties, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateCreateBufferCollectionFUCHSIAX(VkDevice device, const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo, const VkAllocationCallbacks* pAllocator, VkBufferCollectionFUCHSIAX* pCollection) const { return false; };
-        virtual void PreCallRecordCreateBufferCollectionFUCHSIAX(VkDevice device, const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo, const VkAllocationCallbacks* pAllocator, VkBufferCollectionFUCHSIAX* pCollection) {};
-        virtual void PostCallRecordCreateBufferCollectionFUCHSIAX(VkDevice device, const VkBufferCollectionCreateInfoFUCHSIAX* pImportInfo, const VkAllocationCallbacks* pAllocator, VkBufferCollectionFUCHSIAX* pCollection, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateSetBufferCollectionConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageCreateInfo* pImageInfo) const { return false; };
-        virtual void PreCallRecordSetBufferCollectionConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageCreateInfo* pImageInfo) {};
-        virtual void PostCallRecordSetBufferCollectionConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageCreateInfo* pImageInfo, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateSetBufferCollectionImageConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageConstraintsInfoFUCHSIAX* pImageConstraintsInfo) const { return false; };
-        virtual void PreCallRecordSetBufferCollectionImageConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageConstraintsInfoFUCHSIAX* pImageConstraintsInfo) {};
-        virtual void PostCallRecordSetBufferCollectionImageConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkImageConstraintsInfoFUCHSIAX* pImageConstraintsInfo, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateSetBufferCollectionBufferConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkBufferConstraintsInfoFUCHSIAX* pBufferConstraintsInfo) const { return false; };
-        virtual void PreCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkBufferConstraintsInfoFUCHSIAX* pBufferConstraintsInfo) {};
-        virtual void PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkBufferConstraintsInfoFUCHSIAX* pBufferConstraintsInfo, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateDestroyBufferCollectionFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkAllocationCallbacks* pAllocator) const { return false; };
-        virtual void PreCallRecordDestroyBufferCollectionFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkAllocationCallbacks* pAllocator) {};
-        virtual void PostCallRecordDestroyBufferCollectionFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, const VkAllocationCallbacks* pAllocator) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateGetBufferCollectionPropertiesFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionPropertiesFUCHSIAX* pProperties) const { return false; };
-        virtual void PreCallRecordGetBufferCollectionPropertiesFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionPropertiesFUCHSIAX* pProperties) {};
-        virtual void PostCallRecordGetBufferCollectionPropertiesFUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionPropertiesFUCHSIAX* pProperties, VkResult result) {};
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-        virtual bool PreCallValidateGetBufferCollectionProperties2FUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionProperties2FUCHSIAX* pProperties) const { return false; };
-        virtual void PreCallRecordGetBufferCollectionProperties2FUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionProperties2FUCHSIAX* pProperties) {};
-        virtual void PostCallRecordGetBufferCollectionProperties2FUCHSIAX(VkDevice device, VkBufferCollectionFUCHSIAX collection, VkBufferCollectionProperties2FUCHSIAX* pProperties, VkResult result) {};
 #endif
         virtual bool PreCallValidateGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI(VkDevice device, VkRenderPass renderpass, VkExtent2D* pMaxWorkgroupSize) const { return false; };
         virtual void PreCallRecordGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI(VkDevice device, VkRenderPass renderpass, VkExtent2D* pMaxWorkgroupSize) {};
