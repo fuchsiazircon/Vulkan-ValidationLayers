@@ -443,7 +443,6 @@ struct DeviceExtensions : public InstanceExtensions {
     ExtEnabled vk_ext_ycbcr_2plane_444_formats{kNotEnabled};
     ExtEnabled vk_ext_ycbcr_image_arrays{kNotEnabled};
     ExtEnabled vk_fuchsia_buffer_collection{kNotEnabled};
-    ExtEnabled vk_fuchsia_buffer_collection_x{kNotEnabled};
     ExtEnabled vk_fuchsia_compact_image{kNotEnabled};
     ExtEnabled vk_fuchsia_external_memory{kNotEnabled};
     ExtEnabled vk_fuchsia_external_semaphore{kNotEnabled};
@@ -781,11 +780,6 @@ struct DeviceExtensions : public InstanceExtensions {
                            {&DeviceExtensions::vk_khr_sampler_ycbcr_conversion, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME}}})},
 #ifdef VK_USE_PLATFORM_FUCHSIA
             {VK_FUCHSIA_BUFFER_COLLECTION_EXTENSION_NAME, DeviceInfo(&DeviceExtensions::vk_fuchsia_buffer_collection, {{
-                           {&DeviceExtensions::vk_fuchsia_external_memory, VK_FUCHSIA_EXTERNAL_MEMORY_EXTENSION_NAME},
-                           {&DeviceExtensions::vk_khr_sampler_ycbcr_conversion, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME}}})},
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-            {VK_FUCHSIA_BUFFER_COLLECTION_X_EXTENSION_NAME, DeviceInfo(&DeviceExtensions::vk_fuchsia_buffer_collection_x, {{
                            {&DeviceExtensions::vk_fuchsia_external_memory, VK_FUCHSIA_EXTERNAL_MEMORY_EXTENSION_NAME},
                            {&DeviceExtensions::vk_khr_sampler_ycbcr_conversion, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME}}})},
 #endif
@@ -1301,9 +1295,6 @@ static const std::set<std::string> kDeviceExtensionNames = {
     VK_EXT_YCBCR_IMAGE_ARRAYS_EXTENSION_NAME,
 #ifdef VK_USE_PLATFORM_FUCHSIA
     VK_FUCHSIA_BUFFER_COLLECTION_EXTENSION_NAME,
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    VK_FUCHSIA_BUFFER_COLLECTION_X_EXTENSION_NAME,
 #endif
 #ifdef VK_USE_PLATFORM_FUCHSIA
     VK_FUCHSIA_COMPACT_IMAGE_EXTENSION_NAME,
