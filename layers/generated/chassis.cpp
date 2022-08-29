@@ -11311,34 +11311,6 @@ VKAPI_ATTR void VKAPI_CALL CmdSetVertexInputEXT(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-VKAPI_ATTR VkResult VKAPI_CALL ModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults) {
-    auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
-    bool skip = false;
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallValidateModifyMemoryRangesFUCHSIA]) {
-        auto lock = intercept->ReadLock();
-        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidateModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
-        if (skip) return VK_ERROR_VALIDATION_FAILED_EXT;
-    }
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallRecordModifyMemoryRangesFUCHSIA]) {
-        auto lock = intercept->WriteLock();
-        intercept->PreCallRecordModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
-    }
-    VkResult result = DispatchModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPostCallRecordModifyMemoryRangesFUCHSIA]) {
-        auto lock = intercept->WriteLock();
-        intercept->PostCallRecordModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults, result);
-    }
-    return result;
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
 VKAPI_ATTR VkResult VKAPI_CALL GetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -11900,33 +11872,6 @@ VKAPI_ATTR void VKAPI_CALL SetDeviceMemoryPriorityEXT(
         intercept->PostCallRecordSetDeviceMemoryPriorityEXT(device, memory, priority);
     }
 }
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-VKAPI_ATTR VkResult VKAPI_CALL TrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset) {
-    auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
-    bool skip = false;
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallValidateTrimCompactImageDeviceMemoryFUCHSIA]) {
-        auto lock = intercept->ReadLock();
-        skip |= (const_cast<const ValidationObject*>(intercept))->PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
-        if (skip) return VK_ERROR_VALIDATION_FAILED_EXT;
-    }
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPreCallRecordTrimCompactImageDeviceMemoryFUCHSIA]) {
-        auto lock = intercept->WriteLock();
-        intercept->PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
-    }
-    VkResult result = DispatchTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
-    for (auto intercept : layer_data->intercept_vectors[InterceptIdPostCallRecordTrimCompactImageDeviceMemoryFUCHSIA]) {
-        auto lock = intercept->WriteLock();
-        intercept->PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset, result);
-    }
-    return result;
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
 
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateAccelerationStructureKHR(
@@ -12986,9 +12931,6 @@ const layer_data::unordered_map<std::string, function_data> name_to_funcptr_map 
 #endif
     {"vkCmdSetVertexInputEXT", {kFuncTypeDev, (void*)CmdSetVertexInputEXT}},
 #ifdef VK_USE_PLATFORM_FUCHSIA
-    {"vkModifyMemoryRangesFUCHSIA", {kFuncTypeDev, (void*)ModifyMemoryRangesFUCHSIA}},
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
     {"vkGetMemoryZirconHandleFUCHSIA", {kFuncTypeDev, (void*)GetMemoryZirconHandleFUCHSIA}},
 #endif
 #ifdef VK_USE_PLATFORM_FUCHSIA
@@ -13034,9 +12976,6 @@ const layer_data::unordered_map<std::string, function_data> name_to_funcptr_map 
     {"vkCmdDrawMultiEXT", {kFuncTypeDev, (void*)CmdDrawMultiEXT}},
     {"vkCmdDrawMultiIndexedEXT", {kFuncTypeDev, (void*)CmdDrawMultiIndexedEXT}},
     {"vkSetDeviceMemoryPriorityEXT", {kFuncTypeDev, (void*)SetDeviceMemoryPriorityEXT}},
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    {"vkTrimCompactImageDeviceMemoryFUCHSIA", {kFuncTypeDev, (void*)TrimCompactImageDeviceMemoryFUCHSIA}},
-#endif
     {"vkCreateAccelerationStructureKHR", {kFuncTypeDev, (void*)CreateAccelerationStructureKHR}},
     {"vkDestroyAccelerationStructureKHR", {kFuncTypeDev, (void*)DestroyAccelerationStructureKHR}},
     {"vkCmdBuildAccelerationStructuresKHR", {kFuncTypeDev, (void*)CmdBuildAccelerationStructuresKHR}},

@@ -2880,25 +2880,6 @@ void BestPractices::PostCallRecordCreateDirectFBSurfaceEXT(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-void BestPractices::PostCallRecordModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults,
-    VkResult                                    result) {
-    ValidationStateTracker::PostCallRecordModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults, result);
-    if (result != VK_SUCCESS) {
-        static const std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY,VK_ERROR_MEMORY_PINNED_FUCHSIA};
-        static const std::vector<VkResult> success_codes = {};
-        ValidateReturnCodes("vkModifyMemoryRangesFUCHSIA", result, error_codes, success_codes);
-    }
-}
-
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
 void BestPractices::PostCallRecordGetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -3077,24 +3058,6 @@ void BestPractices::PostCallRecordCreateScreenSurfaceQNX(
 }
 
 #endif // VK_USE_PLATFORM_SCREEN_QNX
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-void BestPractices::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset,
-    VkResult                                    result) {
-    ValidationStateTracker::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset, result);
-    if (result != VK_SUCCESS) {
-        static const std::vector<VkResult> error_codes = {VK_ERROR_OUT_OF_HOST_MEMORY};
-        static const std::vector<VkResult> success_codes = {};
-        ValidateReturnCodes("vkTrimCompactImageDeviceMemoryFUCHSIA", result, error_codes, success_codes);
-    }
-}
-
-#endif // VK_USE_PLATFORM_FUCHSIA
 
 void BestPractices::PostCallRecordCreateAccelerationStructureKHR(
     VkDevice                                    device,

@@ -59,11 +59,6 @@ static VkExternalMemoryHandleTypeFlags GetImportHandleType(const VkMemoryAllocat
     return 0;
 }
 
-static bool SupportsMemoryControl(const VkMemoryAllocateInfo *p_alloc_info) {
-    auto supports_memory_control = LvlFindInChain<VkControlOpsMemoryAllocateInfoFUCHSIA>(p_alloc_info->pNext);
-    return supports_memory_control && supports_memory_control->supportedOperations;
-}
-
 static bool IsMultiInstance(const VkMemoryAllocateInfo *p_alloc_info, const VkMemoryHeap &memory_heap, uint32_t physical_device_count) {
     auto alloc_flags = LvlFindInChain<VkMemoryAllocateFlagsInfo>(p_alloc_info->pNext);
     if (alloc_flags && (alloc_flags->flags & VK_MEMORY_ALLOCATE_DEVICE_MASK_BIT)) {
@@ -85,7 +80,6 @@ DEVICE_MEMORY_STATE::DEVICE_MEMORY_STATE(VkDeviceMemory mem, const VkMemoryAlloc
       export_handle_type_flags(GetExportHandleType(p_alloc_info)),
       import_handle_type_flags(GetImportHandleType(p_alloc_info)),
       unprotected((memory_type.propertyFlags & VK_MEMORY_PROPERTY_PROTECTED_BIT) == 0),
-      supports_memory_control(SupportsMemoryControl(p_alloc_info)),
       multi_instance(IsMultiInstance(p_alloc_info, memory_heap, physical_device_count)),
       dedicated(std::move(dedicated_binding)),
       mapped_range{},

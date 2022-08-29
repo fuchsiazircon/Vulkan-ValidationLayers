@@ -7384,24 +7384,6 @@ void CoreChecksOptickInstrumented::PostCallRecordCmdSetVertexInputEXT(VkCommandB
 }
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
-bool CoreChecksOptickInstrumented::PreCallValidateModifyMemoryRangesFUCHSIA(VkDevice device, VkMemoryOpFlagsFUCHSIA op, uint32_t memoryRangeCount, const VkMemoryRangeFUCHSIA* pMemoryRanges, VkMemoryOpResultFUCHSIA* pOpResults) const {
-    OPTICK_EVENT();
-    auto result = CoreChecks::PreCallValidateModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
-    return result;
-}
-
-void CoreChecksOptickInstrumented::PreCallRecordModifyMemoryRangesFUCHSIA(VkDevice device, VkMemoryOpFlagsFUCHSIA op, uint32_t memoryRangeCount, const VkMemoryRangeFUCHSIA* pMemoryRanges, VkMemoryOpResultFUCHSIA* pOpResults) {
-    OPTICK_EVENT();
-    CoreChecks::PreCallRecordModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults);
-}
-
-void CoreChecksOptickInstrumented::PostCallRecordModifyMemoryRangesFUCHSIA(VkDevice device, VkMemoryOpFlagsFUCHSIA op, uint32_t memoryRangeCount, const VkMemoryRangeFUCHSIA* pMemoryRanges, VkMemoryOpResultFUCHSIA* pOpResults, VkResult result) {
-    OPTICK_EVENT();
-    CoreChecks::PostCallRecordModifyMemoryRangesFUCHSIA(device, op, memoryRangeCount, pMemoryRanges, pOpResults, result);
-}
-
-#endif // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 bool CoreChecksOptickInstrumented::PreCallValidateGetMemoryZirconHandleFUCHSIA(VkDevice device, const VkMemoryGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo, zx_handle_t* pZirconHandle) const {
     OPTICK_EVENT();
     auto result = CoreChecks::PreCallValidateGetMemoryZirconHandleFUCHSIA(device, pGetZirconHandleInfo, pZirconHandle);
@@ -7807,24 +7789,6 @@ void CoreChecksOptickInstrumented::PostCallRecordSetDeviceMemoryPriorityEXT(VkDe
     CoreChecks::PostCallRecordSetDeviceMemoryPriorityEXT(device, memory, priority);
 }
 
-#ifdef VK_USE_PLATFORM_FUCHSIA
-bool CoreChecksOptickInstrumented::PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize memoryOffset) const {
-    OPTICK_EVENT();
-    auto result = CoreChecks::PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
-    return result;
-}
-
-void CoreChecksOptickInstrumented::PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize memoryOffset) {
-    OPTICK_EVENT();
-    CoreChecks::PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset);
-}
-
-void CoreChecksOptickInstrumented::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize memoryOffset, VkResult result) {
-    OPTICK_EVENT();
-    CoreChecks::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(device, image, memory, memoryOffset, result);
-}
-
-#endif // VK_USE_PLATFORM_FUCHSIA
 bool CoreChecksOptickInstrumented::PreCallValidateCreateAccelerationStructureKHR(VkDevice                                           device, const VkAccelerationStructureCreateInfoKHR*        pCreateInfo, const VkAllocationCallbacks*       pAllocator, VkAccelerationStructureKHR*                        pAccelerationStructure) const {
     OPTICK_EVENT();
     auto result = CoreChecks::PreCallValidateCreateAccelerationStructureKHR(device, pCreateInfo, pAllocator, pAccelerationStructure);
