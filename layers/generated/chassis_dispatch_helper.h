@@ -1067,9 +1067,6 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateCmdSetVertexInputEXT,
     InterceptIdPreCallRecordCmdSetVertexInputEXT,
     InterceptIdPostCallRecordCmdSetVertexInputEXT,
-    InterceptIdPreCallValidateModifyMemoryRangesFUCHSIA,
-    InterceptIdPreCallRecordModifyMemoryRangesFUCHSIA,
-    InterceptIdPostCallRecordModifyMemoryRangesFUCHSIA,
     InterceptIdPreCallValidateGetMemoryZirconHandleFUCHSIA,
     InterceptIdPreCallRecordGetMemoryZirconHandleFUCHSIA,
     InterceptIdPostCallRecordGetMemoryZirconHandleFUCHSIA,
@@ -1136,9 +1133,6 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateSetDeviceMemoryPriorityEXT,
     InterceptIdPreCallRecordSetDeviceMemoryPriorityEXT,
     InterceptIdPostCallRecordSetDeviceMemoryPriorityEXT,
-    InterceptIdPreCallValidateTrimCompactImageDeviceMemoryFUCHSIA,
-    InterceptIdPreCallRecordTrimCompactImageDeviceMemoryFUCHSIA,
-    InterceptIdPostCallRecordTrimCompactImageDeviceMemoryFUCHSIA,
     InterceptIdPreCallValidateCreateAccelerationStructureKHR,
     InterceptIdPreCallRecordCreateAccelerationStructureKHR,
     InterceptIdPostCallRecordCreateAccelerationStructureKHR,
@@ -2400,11 +2394,6 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetVertexInputEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetVertexInputEXT);
 #ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateModifyMemoryRangesFUCHSIA);
-    BUILD_DISPATCH_VECTOR(PreCallRecordModifyMemoryRangesFUCHSIA);
-    BUILD_DISPATCH_VECTOR(PostCallRecordModifyMemoryRangesFUCHSIA);
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
     BUILD_DISPATCH_VECTOR(PreCallValidateGetMemoryZirconHandleFUCHSIA);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetMemoryZirconHandleFUCHSIA);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetMemoryZirconHandleFUCHSIA);
@@ -2492,11 +2481,6 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateSetDeviceMemoryPriorityEXT);
     BUILD_DISPATCH_VECTOR(PreCallRecordSetDeviceMemoryPriorityEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordSetDeviceMemoryPriorityEXT);
-#ifdef VK_USE_PLATFORM_FUCHSIA
-    BUILD_DISPATCH_VECTOR(PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA);
-    BUILD_DISPATCH_VECTOR(PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA);
-    BUILD_DISPATCH_VECTOR(PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA);
-#endif
     BUILD_DISPATCH_VECTOR(PreCallValidateCreateAccelerationStructureKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCreateAccelerationStructureKHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordCreateAccelerationStructureKHR);

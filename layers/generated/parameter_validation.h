@@ -2166,14 +2166,6 @@ bool PreCallValidateCmdSetVertexInputEXT(
     uint32_t                                    vertexAttributeDescriptionCount,
     const VkVertexInputAttributeDescription2EXT* pVertexAttributeDescriptions) const override;
 #ifdef VK_USE_PLATFORM_FUCHSIA
-bool PreCallValidateModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults) const override;
-#endif
-#ifdef VK_USE_PLATFORM_FUCHSIA
 bool PreCallValidateGetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -2293,13 +2285,6 @@ bool PreCallValidateSetDeviceMemoryPriorityEXT(
     VkDevice                                    device,
     VkDeviceMemory                              memory,
     float                                       priority) const override;
-#ifdef VK_USE_PLATFORM_FUCHSIA
-bool PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset) const override;
-#endif
 bool PreCallValidateCreateAccelerationStructureKHR(
     VkDevice                                    device,
     const VkAccelerationStructureCreateInfoKHR* pCreateInfo,

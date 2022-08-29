@@ -1662,19 +1662,6 @@ void PostCallRecordCreateDirectFBSurfaceEXT(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-void PostCallRecordModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults,
-    VkResult                                    result) override;
-
-
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
 void PostCallRecordGetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -1787,18 +1774,6 @@ void PostCallRecordCreateScreenSurfaceQNX(
 
 
 #endif // VK_USE_PLATFORM_SCREEN_QNX
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-void PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset,
-    VkResult                                    result) override;
-
-
-#endif // VK_USE_PLATFORM_FUCHSIA
 
 void PostCallRecordCreateAccelerationStructureKHR(
     VkDevice                                    device,

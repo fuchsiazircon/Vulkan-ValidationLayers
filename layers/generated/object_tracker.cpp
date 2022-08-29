@@ -6491,26 +6491,6 @@ bool ObjectLifetimes::PreCallValidateCmdSetVertexInputEXT(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-bool ObjectLifetimes::PreCallValidateModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults) const {
-    bool skip = false;
-    skip |= ValidateObject(device, kVulkanObjectTypeDevice, false, kVUIDUndefined, kVUIDUndefined);
-    if (pMemoryRanges) {
-        for (uint32_t index0 = 0; index0 < memoryRangeCount; ++index0) {
-            skip |= ValidateObject(pMemoryRanges[index0].memory, kVulkanObjectTypeDeviceMemory, false, kVUIDUndefined, kVUIDUndefined);
-        }
-    }
-
-    return skip;
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
 bool ObjectLifetimes::PreCallValidateGetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -6833,22 +6813,6 @@ bool ObjectLifetimes::PreCallValidateSetDeviceMemoryPriorityEXT(
 
     return skip;
 }
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-bool ObjectLifetimes::PreCallValidateTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset) const {
-    bool skip = false;
-    skip |= ValidateObject(device, kVulkanObjectTypeDevice, false, kVUIDUndefined, kVUIDUndefined);
-    skip |= ValidateObject(image, kVulkanObjectTypeImage, false, kVUIDUndefined, kVUIDUndefined);
-    skip |= ValidateObject(memory, kVulkanObjectTypeDeviceMemory, false, kVUIDUndefined, kVUIDUndefined);
-
-    return skip;
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
 
 bool ObjectLifetimes::PreCallValidateCreateAccelerationStructureKHR(
     VkDevice                                    device,

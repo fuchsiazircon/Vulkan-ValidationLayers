@@ -58,7 +58,6 @@ class DEVICE_MEMORY_STATE : public BASE_NODE {
     const VkExternalMemoryHandleTypeFlags export_handle_type_flags;
     const VkExternalMemoryHandleTypeFlags import_handle_type_flags;
     const bool unprotected;     // can't be used for protected memory
-    const bool supports_memory_control;
     const bool multi_instance;  // Allocated from MULTI_INSTANCE heap or having more than one deviceMask bit set
     const layer_data::optional<DedicatedBinding> dedicated;
 

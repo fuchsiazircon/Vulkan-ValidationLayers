@@ -7797,28 +7797,6 @@ void ThreadSafety::PostCallRecordCmdSetVertexInputEXT(
 
 #ifdef VK_USE_PLATFORM_FUCHSIA
 
-void ThreadSafety::PreCallRecordModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults) {
-    StartReadObjectParentInstance(device, "vkModifyMemoryRangesFUCHSIA");
-}
-
-void ThreadSafety::PostCallRecordModifyMemoryRangesFUCHSIA(
-    VkDevice                                    device,
-    VkMemoryOpFlagsFUCHSIA                      op,
-    uint32_t                                    memoryRangeCount,
-    const VkMemoryRangeFUCHSIA*                 pMemoryRanges,
-    VkMemoryOpResultFUCHSIA*                    pOpResults,
-    VkResult                                    result) {
-    FinishReadObjectParentInstance(device, "vkModifyMemoryRangesFUCHSIA");
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
 void ThreadSafety::PreCallRecordGetMemoryZirconHandleFUCHSIA(
     VkDevice                                    device,
     const VkMemoryGetZirconHandleInfoFUCHSIA*   pGetZirconHandleInfo,
@@ -8205,30 +8183,6 @@ void ThreadSafety::PostCallRecordSetDeviceMemoryPriorityEXT(
     FinishReadObjectParentInstance(device, "vkSetDeviceMemoryPriorityEXT");
     FinishReadObject(memory, "vkSetDeviceMemoryPriorityEXT");
 }
-
-#ifdef VK_USE_PLATFORM_FUCHSIA
-
-void ThreadSafety::PreCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset) {
-    StartReadObjectParentInstance(device, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-    StartReadObject(image, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-    StartReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-}
-
-void ThreadSafety::PostCallRecordTrimCompactImageDeviceMemoryFUCHSIA(
-    VkDevice                                    device,
-    VkImage                                     image,
-    VkDeviceMemory                              memory,
-    VkDeviceSize                                memoryOffset,
-    VkResult                                    result) {
-    FinishReadObjectParentInstance(device, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-    FinishReadObject(image, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-    FinishReadObject(memory, "vkTrimCompactImageDeviceMemoryFUCHSIA");
-}
-#endif // VK_USE_PLATFORM_FUCHSIA
 
 void ThreadSafety::PreCallRecordCreateAccelerationStructureKHR(
     VkDevice                                    device,
