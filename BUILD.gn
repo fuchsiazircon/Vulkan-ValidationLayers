@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import("//build_overrides/build.gni")
 import("//build_overrides/vulkan_validation_layers.gni")
 
 vulkan_undefine_configs = []
@@ -21,7 +20,28 @@ if (is_win) {
   vulkan_undefine_configs += [ "//build/config/win:unicode" ]
 }
 
+vulkan_gen_dir = "$target_gen_dir/$vulkan_gen_subdir"
+raw_vulkan_gen_dir = rebase_path(vulkan_gen_dir, root_build_dir)
+
 vulkan_data_dir = "$root_out_dir/$vulkan_data_subdir"
+raw_vulkan_data_dir = rebase_path(vulkan_data_dir, root_build_dir)
+
+raw_root_out_dir = rebase_path(root_out_dir, root_build_dir)
+
+# This special action is needed to remove old VVL objects that are now renamed.
+action("vulkan_clean_old_validation_layer_objects") {
+  script = "build-gn/remove_files.py"
+
+  # inputs is a (random) new file since the vvl roll, used to ensure the cleanup is done only once
+  inputs = [ "layers/gpu_validation.cpp" ]
+  outputs = [ "$vulkan_gen_dir/old_vvl_files_are_removed" ]
+  args = [
+    "$raw_vulkan_gen_dir/old_vvl_files_are_removed",
+    "$raw_root_out_dir/libVkLayer*",
+    "$raw_root_out_dir/VkLayer*",
+    "$raw_vulkan_data_dir/VkLayer*.json",
+  ]
+}
 
 config("generated_layers_config") {
   cflags = [
@@ -59,7 +79,9 @@ config("vulkan_internal_config") {
   }
 
   # Suppress warnings the vulkan code doesn't comply with.
-  configs = [ "//build/config:Wno-unused-but-set-variable" ]
+  if (is_fuchsia) {
+    configs = [ "//build/config:Wno-unused-but-set-variable" ]
+  }
   cflags += [ "-Wno-extra-semi" ]
 }
 
@@ -81,29 +103,29 @@ core_validation_sources = [
   "layers/buffer_state.h",
   "layers/buffer_validation.cpp",
   "layers/buffer_validation.h",
+  "layers/cmd_buffer_state.cpp",
+  "layers/cmd_buffer_state.h",
   "layers/convert_to_renderpass2.cpp",
   "layers/convert_to_renderpass2.h",
+  "layers/core_error_location.cpp",
+  "layers/core_error_location.h",
   "layers/core_validation.cpp",
   "layers/core_validation.h",
   "layers/core_validation_error_enums.h",
-  "layers/cmd_buffer_state.h",
-  "layers/cmd_buffer_state.cpp",
-  "layers/core_error_location.cpp",
-  "layers/core_error_location.h",
   "layers/descriptor_sets.cpp",
   "layers/descriptor_sets.h",
-  "layers/device_memory_state.h",
   "layers/device_memory_state.cpp",
+  "layers/device_memory_state.h",
   "layers/device_state.h",
   "layers/drawdispatch.cpp",
-  "layers/generated/corechecks_optick_instrumentation.cpp",
-  "layers/generated/corechecks_optick_instrumentation.h",
-  "layers/generated/spirv_validation_helper.cpp",
-  "layers/generated/spirv_grammar_helper.cpp",
-  "layers/generated/spirv_grammar_helper.h",
   "layers/generated/command_validation.cpp",
   "layers/generated/command_validation.h",
+  "layers/generated/corechecks_optick_instrumentation.cpp",
+  "layers/generated/corechecks_optick_instrumentation.h",
   "layers/generated/gpu_pre_draw_shader.h",
+  "layers/generated/spirv_grammar_helper.cpp",
+  "layers/generated/spirv_grammar_helper.h",
+  "layers/generated/spirv_validation_helper.cpp",
   "layers/generated/synchronization_validation_types.cpp",
   "layers/generated/synchronization_validation_types.h",
   "layers/gpu_pre_draw_constants.h",
@@ -114,18 +136,18 @@ core_validation_sources = [
   "layers/gpu_vuids.h",
   "layers/image_layout_map.cpp",
   "layers/image_layout_map.h",
-  "layers/image_state.h",
   "layers/image_state.cpp",
-  "layers/pipeline_state.h",
+  "layers/image_state.h",
   "layers/pipeline_state.cpp",
+  "layers/pipeline_state.h",
   "layers/qfo_transfer.h",
   "layers/query_state.h",
   "layers/queue_state.cpp",
   "layers/queue_state.h",
   "layers/range_vector.h",
   "layers/ray_tracing_state.h",
-  "layers/render_pass_state.h",
   "layers/render_pass_state.cpp",
+  "layers/render_pass_state.h",
   "layers/sampler_state.h",
   "layers/shader_module.cpp",
   "layers/shader_module.h",
@@ -208,6 +230,12 @@ if (!is_android) {
   action("vulkan_gen_json_files") {
     script = "build-gn/generate_vulkan_layers_json.py"
 
+    deps = [ "$vulkan_headers_dir:vulkan_headers" ]
+    if (!is_fuchsia) {
+      # Make sure that the cleanup of old layer JSON files happens before the new ones are generated.
+      deps += [ ":vulkan_clean_old_validation_layer_objects" ]
+    }
+
     json_names = [ "VkLayer_khronos_validation.json" ]
     sources = [ "$vulkan_headers_dir/include/vulkan/vulkan_core.h" ]
     outputs = []
@@ -285,7 +313,7 @@ source_set("vulkan_layer_utils") {
   public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
 
   configs -= vulkan_undefine_configs
-  if (build_with_chromium) {
+  if (!is_fuchsia) {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
   }
@@ -327,15 +355,22 @@ foreach(layer_info, layers) {
     if (is_fuchsia) {
       configs -= [ "//build/config:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
-    } else if (build_with_chromium) {
+      configs += [ "//build/config:rtti" ]
+    } else {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
+      configs += [ "//build/config/compiler:rtti" ]
     }
-    configs += [ "//build/config:rtti" ]
     configs -= vulkan_undefine_configs
     configs += [ ":generated_layers_config" ]
     public_configs = [ ":vulkan_layer_config" ]
     deps = [ ":vulkan_layer_utils" ]
+    if (!is_fuchsia) {
+      deps += [
+        # Make sure the cleanup of old layers happen before the new ones are compiled.
+        ":vulkan_clean_old_validation_layer_objects",
+      ]
+    }
     if (layer_info[2] != "") {
       deps += layer_info[2]
     }
