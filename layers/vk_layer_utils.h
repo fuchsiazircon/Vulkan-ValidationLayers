@@ -29,7 +29,6 @@
 #include <vector>
 #include <iomanip>
 #include "cast_utils.h"
-#include "vk_layer_utils_minimal.h"
 #include "vk_format_utils.h"
 #include "vk_layer_logging.h"
 
@@ -149,6 +148,12 @@ template <typename Stream, typename String, typename Collection>
 Stream &stream_join(Stream &stream, const String &sep, const Collection &values) {
     return stream_join(stream, sep, values.cbegin(), values.cend());
 }
+
+typedef void *dispatch_key;
+static inline dispatch_key get_dispatch_key(const void *object) { return (dispatch_key) * (VkLayerDispatchTable **)object; }
+
+VK_LAYER_EXPORT VkLayerInstanceCreateInfo *get_chain_info(const VkInstanceCreateInfo *pCreateInfo, VkLayerFunction func);
+VK_LAYER_EXPORT VkLayerDeviceCreateInfo *get_chain_info(const VkDeviceCreateInfo *pCreateInfo, VkLayerFunction func);
 
 static inline bool IsPowerOfTwo(unsigned x) { return x && !(x & (x - 1)); }
 
@@ -284,14 +289,6 @@ static inline int u_ffs(int val) {
 #include <shared_mutex>
 #endif
 
-#ifndef NO_THREAD_SAFETY_ANALYSIS
-#if defined(__clang__)
-#define NO_THREAD_SAFETY_ANALYSIS __attribute__((no_thread_safety_analysis))
-#else
-#define NO_THREAD_SAFETY_ANALYSIS
-#endif
-#endif
-
 class ReadWriteLock {
   private:
 #if defined(VVL_USE_SHARED_MUTEX)
@@ -303,9 +300,9 @@ class ReadWriteLock {
 #endif
 
   public:
-    void lock() NO_THREAD_SAFETY_ANALYSIS { m_lock.lock(); }
-    void unlock() NO_THREAD_SAFETY_ANALYSIS { m_lock.unlock(); }
+    void lock() { m_lock.lock(); }
     bool try_lock() { return m_lock.try_lock(); }
+    void unlock() { m_lock.unlock(); }
 #if defined(VVL_USE_SHARED_MUTEX) || defined(VVL_USE_SHARED_TIMED_MUTEX)
     void lock_shared() { m_lock.lock_shared(); }
     bool try_lock_shared() { return m_lock.try_lock_shared(); }
