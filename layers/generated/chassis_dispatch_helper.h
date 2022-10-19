@@ -2,10 +2,10 @@
 // This file is ***GENERATED***.  Do Not Edit.
 // See layer_chassis_generator.py for modifications.
 
-/* Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2021 Valve Corporation
- * Copyright (c) 2015-2021 LunarG, Inc.
- * Copyright (c) 2015-2021 Google Inc.
+/* Copyright (c) 2015-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2022 Valve Corporation
+ * Copyright (c) 2015-2022 LunarG, Inc.
+ * Copyright (c) 2015-2022 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -458,6 +458,114 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateGetDeviceMemoryOpaqueCaptureAddress,
     InterceptIdPreCallRecordGetDeviceMemoryOpaqueCaptureAddress,
     InterceptIdPostCallRecordGetDeviceMemoryOpaqueCaptureAddress,
+    InterceptIdPreCallValidateCreatePrivateDataSlot,
+    InterceptIdPreCallRecordCreatePrivateDataSlot,
+    InterceptIdPostCallRecordCreatePrivateDataSlot,
+    InterceptIdPreCallValidateDestroyPrivateDataSlot,
+    InterceptIdPreCallRecordDestroyPrivateDataSlot,
+    InterceptIdPostCallRecordDestroyPrivateDataSlot,
+    InterceptIdPreCallValidateSetPrivateData,
+    InterceptIdPreCallRecordSetPrivateData,
+    InterceptIdPostCallRecordSetPrivateData,
+    InterceptIdPreCallValidateGetPrivateData,
+    InterceptIdPreCallRecordGetPrivateData,
+    InterceptIdPostCallRecordGetPrivateData,
+    InterceptIdPreCallValidateCmdSetEvent2,
+    InterceptIdPreCallRecordCmdSetEvent2,
+    InterceptIdPostCallRecordCmdSetEvent2,
+    InterceptIdPreCallValidateCmdResetEvent2,
+    InterceptIdPreCallRecordCmdResetEvent2,
+    InterceptIdPostCallRecordCmdResetEvent2,
+    InterceptIdPreCallValidateCmdWaitEvents2,
+    InterceptIdPreCallRecordCmdWaitEvents2,
+    InterceptIdPostCallRecordCmdWaitEvents2,
+    InterceptIdPreCallValidateCmdPipelineBarrier2,
+    InterceptIdPreCallRecordCmdPipelineBarrier2,
+    InterceptIdPostCallRecordCmdPipelineBarrier2,
+    InterceptIdPreCallValidateCmdWriteTimestamp2,
+    InterceptIdPreCallRecordCmdWriteTimestamp2,
+    InterceptIdPostCallRecordCmdWriteTimestamp2,
+    InterceptIdPreCallValidateQueueSubmit2,
+    InterceptIdPreCallRecordQueueSubmit2,
+    InterceptIdPostCallRecordQueueSubmit2,
+    InterceptIdPreCallValidateCmdCopyBuffer2,
+    InterceptIdPreCallRecordCmdCopyBuffer2,
+    InterceptIdPostCallRecordCmdCopyBuffer2,
+    InterceptIdPreCallValidateCmdCopyImage2,
+    InterceptIdPreCallRecordCmdCopyImage2,
+    InterceptIdPostCallRecordCmdCopyImage2,
+    InterceptIdPreCallValidateCmdCopyBufferToImage2,
+    InterceptIdPreCallRecordCmdCopyBufferToImage2,
+    InterceptIdPostCallRecordCmdCopyBufferToImage2,
+    InterceptIdPreCallValidateCmdCopyImageToBuffer2,
+    InterceptIdPreCallRecordCmdCopyImageToBuffer2,
+    InterceptIdPostCallRecordCmdCopyImageToBuffer2,
+    InterceptIdPreCallValidateCmdBlitImage2,
+    InterceptIdPreCallRecordCmdBlitImage2,
+    InterceptIdPostCallRecordCmdBlitImage2,
+    InterceptIdPreCallValidateCmdResolveImage2,
+    InterceptIdPreCallRecordCmdResolveImage2,
+    InterceptIdPostCallRecordCmdResolveImage2,
+    InterceptIdPreCallValidateCmdBeginRendering,
+    InterceptIdPreCallRecordCmdBeginRendering,
+    InterceptIdPostCallRecordCmdBeginRendering,
+    InterceptIdPreCallValidateCmdEndRendering,
+    InterceptIdPreCallRecordCmdEndRendering,
+    InterceptIdPostCallRecordCmdEndRendering,
+    InterceptIdPreCallValidateCmdSetCullMode,
+    InterceptIdPreCallRecordCmdSetCullMode,
+    InterceptIdPostCallRecordCmdSetCullMode,
+    InterceptIdPreCallValidateCmdSetFrontFace,
+    InterceptIdPreCallRecordCmdSetFrontFace,
+    InterceptIdPostCallRecordCmdSetFrontFace,
+    InterceptIdPreCallValidateCmdSetPrimitiveTopology,
+    InterceptIdPreCallRecordCmdSetPrimitiveTopology,
+    InterceptIdPostCallRecordCmdSetPrimitiveTopology,
+    InterceptIdPreCallValidateCmdSetViewportWithCount,
+    InterceptIdPreCallRecordCmdSetViewportWithCount,
+    InterceptIdPostCallRecordCmdSetViewportWithCount,
+    InterceptIdPreCallValidateCmdSetScissorWithCount,
+    InterceptIdPreCallRecordCmdSetScissorWithCount,
+    InterceptIdPostCallRecordCmdSetScissorWithCount,
+    InterceptIdPreCallValidateCmdBindVertexBuffers2,
+    InterceptIdPreCallRecordCmdBindVertexBuffers2,
+    InterceptIdPostCallRecordCmdBindVertexBuffers2,
+    InterceptIdPreCallValidateCmdSetDepthTestEnable,
+    InterceptIdPreCallRecordCmdSetDepthTestEnable,
+    InterceptIdPostCallRecordCmdSetDepthTestEnable,
+    InterceptIdPreCallValidateCmdSetDepthWriteEnable,
+    InterceptIdPreCallRecordCmdSetDepthWriteEnable,
+    InterceptIdPostCallRecordCmdSetDepthWriteEnable,
+    InterceptIdPreCallValidateCmdSetDepthCompareOp,
+    InterceptIdPreCallRecordCmdSetDepthCompareOp,
+    InterceptIdPostCallRecordCmdSetDepthCompareOp,
+    InterceptIdPreCallValidateCmdSetDepthBoundsTestEnable,
+    InterceptIdPreCallRecordCmdSetDepthBoundsTestEnable,
+    InterceptIdPostCallRecordCmdSetDepthBoundsTestEnable,
+    InterceptIdPreCallValidateCmdSetStencilTestEnable,
+    InterceptIdPreCallRecordCmdSetStencilTestEnable,
+    InterceptIdPostCallRecordCmdSetStencilTestEnable,
+    InterceptIdPreCallValidateCmdSetStencilOp,
+    InterceptIdPreCallRecordCmdSetStencilOp,
+    InterceptIdPostCallRecordCmdSetStencilOp,
+    InterceptIdPreCallValidateCmdSetRasterizerDiscardEnable,
+    InterceptIdPreCallRecordCmdSetRasterizerDiscardEnable,
+    InterceptIdPostCallRecordCmdSetRasterizerDiscardEnable,
+    InterceptIdPreCallValidateCmdSetDepthBiasEnable,
+    InterceptIdPreCallRecordCmdSetDepthBiasEnable,
+    InterceptIdPostCallRecordCmdSetDepthBiasEnable,
+    InterceptIdPreCallValidateCmdSetPrimitiveRestartEnable,
+    InterceptIdPreCallRecordCmdSetPrimitiveRestartEnable,
+    InterceptIdPostCallRecordCmdSetPrimitiveRestartEnable,
+    InterceptIdPreCallValidateGetDeviceBufferMemoryRequirements,
+    InterceptIdPreCallRecordGetDeviceBufferMemoryRequirements,
+    InterceptIdPostCallRecordGetDeviceBufferMemoryRequirements,
+    InterceptIdPreCallValidateGetDeviceImageMemoryRequirements,
+    InterceptIdPreCallRecordGetDeviceImageMemoryRequirements,
+    InterceptIdPostCallRecordGetDeviceImageMemoryRequirements,
+    InterceptIdPreCallValidateGetDeviceImageSparseMemoryRequirements,
+    InterceptIdPreCallRecordGetDeviceImageSparseMemoryRequirements,
+    InterceptIdPostCallRecordGetDeviceImageSparseMemoryRequirements,
     InterceptIdPreCallValidateCreateSwapchainKHR,
     InterceptIdPreCallRecordCreateSwapchainKHR,
     InterceptIdPostCallRecordCreateSwapchainKHR,
@@ -731,6 +839,9 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateCmdResolveImage2KHR,
     InterceptIdPreCallRecordCmdResolveImage2KHR,
     InterceptIdPostCallRecordCmdResolveImage2KHR,
+    InterceptIdPreCallValidateCmdTraceRaysIndirect2KHR,
+    InterceptIdPreCallRecordCmdTraceRaysIndirect2KHR,
+    InterceptIdPostCallRecordCmdTraceRaysIndirect2KHR,
     InterceptIdPreCallValidateGetDeviceBufferMemoryRequirementsKHR,
     InterceptIdPreCallRecordGetDeviceBufferMemoryRequirementsKHR,
     InterceptIdPostCallRecordGetDeviceBufferMemoryRequirementsKHR,
@@ -1061,9 +1172,18 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateGetPrivateDataEXT,
     InterceptIdPreCallRecordGetPrivateDataEXT,
     InterceptIdPostCallRecordGetPrivateDataEXT,
+    InterceptIdPreCallValidateExportMetalObjectsEXT,
+    InterceptIdPreCallRecordExportMetalObjectsEXT,
+    InterceptIdPostCallRecordExportMetalObjectsEXT,
     InterceptIdPreCallValidateCmdSetFragmentShadingRateEnumNV,
     InterceptIdPreCallRecordCmdSetFragmentShadingRateEnumNV,
     InterceptIdPostCallRecordCmdSetFragmentShadingRateEnumNV,
+    InterceptIdPreCallValidateGetImageSubresourceLayout2EXT,
+    InterceptIdPreCallRecordGetImageSubresourceLayout2EXT,
+    InterceptIdPostCallRecordGetImageSubresourceLayout2EXT,
+    InterceptIdPreCallValidateGetDeviceFaultInfoEXT,
+    InterceptIdPreCallRecordGetDeviceFaultInfoEXT,
+    InterceptIdPostCallRecordGetDeviceFaultInfoEXT,
     InterceptIdPreCallValidateCmdSetVertexInputEXT,
     InterceptIdPreCallRecordCmdSetVertexInputEXT,
     InterceptIdPostCallRecordCmdSetVertexInputEXT,
@@ -1106,6 +1226,9 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateGetMemoryRemoteAddressNV,
     InterceptIdPreCallRecordGetMemoryRemoteAddressNV,
     InterceptIdPostCallRecordGetMemoryRemoteAddressNV,
+    InterceptIdPreCallValidateGetPipelinePropertiesEXT,
+    InterceptIdPreCallRecordGetPipelinePropertiesEXT,
+    InterceptIdPostCallRecordGetPipelinePropertiesEXT,
     InterceptIdPreCallValidateCmdSetPatchControlPointsEXT,
     InterceptIdPreCallRecordCmdSetPatchControlPointsEXT,
     InterceptIdPostCallRecordCmdSetPatchControlPointsEXT,
@@ -1130,9 +1253,174 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateCmdDrawMultiIndexedEXT,
     InterceptIdPreCallRecordCmdDrawMultiIndexedEXT,
     InterceptIdPostCallRecordCmdDrawMultiIndexedEXT,
+    InterceptIdPreCallValidateCreateMicromapEXT,
+    InterceptIdPreCallRecordCreateMicromapEXT,
+    InterceptIdPostCallRecordCreateMicromapEXT,
+    InterceptIdPreCallValidateDestroyMicromapEXT,
+    InterceptIdPreCallRecordDestroyMicromapEXT,
+    InterceptIdPostCallRecordDestroyMicromapEXT,
+    InterceptIdPreCallValidateCmdBuildMicromapsEXT,
+    InterceptIdPreCallRecordCmdBuildMicromapsEXT,
+    InterceptIdPostCallRecordCmdBuildMicromapsEXT,
+    InterceptIdPreCallValidateBuildMicromapsEXT,
+    InterceptIdPreCallRecordBuildMicromapsEXT,
+    InterceptIdPostCallRecordBuildMicromapsEXT,
+    InterceptIdPreCallValidateCopyMicromapEXT,
+    InterceptIdPreCallRecordCopyMicromapEXT,
+    InterceptIdPostCallRecordCopyMicromapEXT,
+    InterceptIdPreCallValidateCopyMicromapToMemoryEXT,
+    InterceptIdPreCallRecordCopyMicromapToMemoryEXT,
+    InterceptIdPostCallRecordCopyMicromapToMemoryEXT,
+    InterceptIdPreCallValidateCopyMemoryToMicromapEXT,
+    InterceptIdPreCallRecordCopyMemoryToMicromapEXT,
+    InterceptIdPostCallRecordCopyMemoryToMicromapEXT,
+    InterceptIdPreCallValidateWriteMicromapsPropertiesEXT,
+    InterceptIdPreCallRecordWriteMicromapsPropertiesEXT,
+    InterceptIdPostCallRecordWriteMicromapsPropertiesEXT,
+    InterceptIdPreCallValidateCmdCopyMicromapEXT,
+    InterceptIdPreCallRecordCmdCopyMicromapEXT,
+    InterceptIdPostCallRecordCmdCopyMicromapEXT,
+    InterceptIdPreCallValidateCmdCopyMicromapToMemoryEXT,
+    InterceptIdPreCallRecordCmdCopyMicromapToMemoryEXT,
+    InterceptIdPostCallRecordCmdCopyMicromapToMemoryEXT,
+    InterceptIdPreCallValidateCmdCopyMemoryToMicromapEXT,
+    InterceptIdPreCallRecordCmdCopyMemoryToMicromapEXT,
+    InterceptIdPostCallRecordCmdCopyMemoryToMicromapEXT,
+    InterceptIdPreCallValidateCmdWriteMicromapsPropertiesEXT,
+    InterceptIdPreCallRecordCmdWriteMicromapsPropertiesEXT,
+    InterceptIdPostCallRecordCmdWriteMicromapsPropertiesEXT,
+    InterceptIdPreCallValidateGetDeviceMicromapCompatibilityEXT,
+    InterceptIdPreCallRecordGetDeviceMicromapCompatibilityEXT,
+    InterceptIdPostCallRecordGetDeviceMicromapCompatibilityEXT,
+    InterceptIdPreCallValidateGetMicromapBuildSizesEXT,
+    InterceptIdPreCallRecordGetMicromapBuildSizesEXT,
+    InterceptIdPostCallRecordGetMicromapBuildSizesEXT,
     InterceptIdPreCallValidateSetDeviceMemoryPriorityEXT,
     InterceptIdPreCallRecordSetDeviceMemoryPriorityEXT,
     InterceptIdPostCallRecordSetDeviceMemoryPriorityEXT,
+    InterceptIdPreCallValidateGetDescriptorSetLayoutHostMappingInfoVALVE,
+    InterceptIdPreCallRecordGetDescriptorSetLayoutHostMappingInfoVALVE,
+    InterceptIdPostCallRecordGetDescriptorSetLayoutHostMappingInfoVALVE,
+    InterceptIdPreCallValidateGetDescriptorSetHostMappingVALVE,
+    InterceptIdPreCallRecordGetDescriptorSetHostMappingVALVE,
+    InterceptIdPostCallRecordGetDescriptorSetHostMappingVALVE,
+    InterceptIdPreCallValidateCmdSetTessellationDomainOriginEXT,
+    InterceptIdPreCallRecordCmdSetTessellationDomainOriginEXT,
+    InterceptIdPostCallRecordCmdSetTessellationDomainOriginEXT,
+    InterceptIdPreCallValidateCmdSetDepthClampEnableEXT,
+    InterceptIdPreCallRecordCmdSetDepthClampEnableEXT,
+    InterceptIdPostCallRecordCmdSetDepthClampEnableEXT,
+    InterceptIdPreCallValidateCmdSetPolygonModeEXT,
+    InterceptIdPreCallRecordCmdSetPolygonModeEXT,
+    InterceptIdPostCallRecordCmdSetPolygonModeEXT,
+    InterceptIdPreCallValidateCmdSetRasterizationSamplesEXT,
+    InterceptIdPreCallRecordCmdSetRasterizationSamplesEXT,
+    InterceptIdPostCallRecordCmdSetRasterizationSamplesEXT,
+    InterceptIdPreCallValidateCmdSetSampleMaskEXT,
+    InterceptIdPreCallRecordCmdSetSampleMaskEXT,
+    InterceptIdPostCallRecordCmdSetSampleMaskEXT,
+    InterceptIdPreCallValidateCmdSetAlphaToCoverageEnableEXT,
+    InterceptIdPreCallRecordCmdSetAlphaToCoverageEnableEXT,
+    InterceptIdPostCallRecordCmdSetAlphaToCoverageEnableEXT,
+    InterceptIdPreCallValidateCmdSetAlphaToOneEnableEXT,
+    InterceptIdPreCallRecordCmdSetAlphaToOneEnableEXT,
+    InterceptIdPostCallRecordCmdSetAlphaToOneEnableEXT,
+    InterceptIdPreCallValidateCmdSetLogicOpEnableEXT,
+    InterceptIdPreCallRecordCmdSetLogicOpEnableEXT,
+    InterceptIdPostCallRecordCmdSetLogicOpEnableEXT,
+    InterceptIdPreCallValidateCmdSetColorBlendEnableEXT,
+    InterceptIdPreCallRecordCmdSetColorBlendEnableEXT,
+    InterceptIdPostCallRecordCmdSetColorBlendEnableEXT,
+    InterceptIdPreCallValidateCmdSetColorBlendEquationEXT,
+    InterceptIdPreCallRecordCmdSetColorBlendEquationEXT,
+    InterceptIdPostCallRecordCmdSetColorBlendEquationEXT,
+    InterceptIdPreCallValidateCmdSetColorWriteMaskEXT,
+    InterceptIdPreCallRecordCmdSetColorWriteMaskEXT,
+    InterceptIdPostCallRecordCmdSetColorWriteMaskEXT,
+    InterceptIdPreCallValidateCmdSetRasterizationStreamEXT,
+    InterceptIdPreCallRecordCmdSetRasterizationStreamEXT,
+    InterceptIdPostCallRecordCmdSetRasterizationStreamEXT,
+    InterceptIdPreCallValidateCmdSetConservativeRasterizationModeEXT,
+    InterceptIdPreCallRecordCmdSetConservativeRasterizationModeEXT,
+    InterceptIdPostCallRecordCmdSetConservativeRasterizationModeEXT,
+    InterceptIdPreCallValidateCmdSetExtraPrimitiveOverestimationSizeEXT,
+    InterceptIdPreCallRecordCmdSetExtraPrimitiveOverestimationSizeEXT,
+    InterceptIdPostCallRecordCmdSetExtraPrimitiveOverestimationSizeEXT,
+    InterceptIdPreCallValidateCmdSetDepthClipEnableEXT,
+    InterceptIdPreCallRecordCmdSetDepthClipEnableEXT,
+    InterceptIdPostCallRecordCmdSetDepthClipEnableEXT,
+    InterceptIdPreCallValidateCmdSetSampleLocationsEnableEXT,
+    InterceptIdPreCallRecordCmdSetSampleLocationsEnableEXT,
+    InterceptIdPostCallRecordCmdSetSampleLocationsEnableEXT,
+    InterceptIdPreCallValidateCmdSetColorBlendAdvancedEXT,
+    InterceptIdPreCallRecordCmdSetColorBlendAdvancedEXT,
+    InterceptIdPostCallRecordCmdSetColorBlendAdvancedEXT,
+    InterceptIdPreCallValidateCmdSetProvokingVertexModeEXT,
+    InterceptIdPreCallRecordCmdSetProvokingVertexModeEXT,
+    InterceptIdPostCallRecordCmdSetProvokingVertexModeEXT,
+    InterceptIdPreCallValidateCmdSetLineRasterizationModeEXT,
+    InterceptIdPreCallRecordCmdSetLineRasterizationModeEXT,
+    InterceptIdPostCallRecordCmdSetLineRasterizationModeEXT,
+    InterceptIdPreCallValidateCmdSetLineStippleEnableEXT,
+    InterceptIdPreCallRecordCmdSetLineStippleEnableEXT,
+    InterceptIdPostCallRecordCmdSetLineStippleEnableEXT,
+    InterceptIdPreCallValidateCmdSetDepthClipNegativeOneToOneEXT,
+    InterceptIdPreCallRecordCmdSetDepthClipNegativeOneToOneEXT,
+    InterceptIdPostCallRecordCmdSetDepthClipNegativeOneToOneEXT,
+    InterceptIdPreCallValidateCmdSetViewportWScalingEnableNV,
+    InterceptIdPreCallRecordCmdSetViewportWScalingEnableNV,
+    InterceptIdPostCallRecordCmdSetViewportWScalingEnableNV,
+    InterceptIdPreCallValidateCmdSetViewportSwizzleNV,
+    InterceptIdPreCallRecordCmdSetViewportSwizzleNV,
+    InterceptIdPostCallRecordCmdSetViewportSwizzleNV,
+    InterceptIdPreCallValidateCmdSetCoverageToColorEnableNV,
+    InterceptIdPreCallRecordCmdSetCoverageToColorEnableNV,
+    InterceptIdPostCallRecordCmdSetCoverageToColorEnableNV,
+    InterceptIdPreCallValidateCmdSetCoverageToColorLocationNV,
+    InterceptIdPreCallRecordCmdSetCoverageToColorLocationNV,
+    InterceptIdPostCallRecordCmdSetCoverageToColorLocationNV,
+    InterceptIdPreCallValidateCmdSetCoverageModulationModeNV,
+    InterceptIdPreCallRecordCmdSetCoverageModulationModeNV,
+    InterceptIdPostCallRecordCmdSetCoverageModulationModeNV,
+    InterceptIdPreCallValidateCmdSetCoverageModulationTableEnableNV,
+    InterceptIdPreCallRecordCmdSetCoverageModulationTableEnableNV,
+    InterceptIdPostCallRecordCmdSetCoverageModulationTableEnableNV,
+    InterceptIdPreCallValidateCmdSetCoverageModulationTableNV,
+    InterceptIdPreCallRecordCmdSetCoverageModulationTableNV,
+    InterceptIdPostCallRecordCmdSetCoverageModulationTableNV,
+    InterceptIdPreCallValidateCmdSetShadingRateImageEnableNV,
+    InterceptIdPreCallRecordCmdSetShadingRateImageEnableNV,
+    InterceptIdPostCallRecordCmdSetShadingRateImageEnableNV,
+    InterceptIdPreCallValidateCmdSetRepresentativeFragmentTestEnableNV,
+    InterceptIdPreCallRecordCmdSetRepresentativeFragmentTestEnableNV,
+    InterceptIdPostCallRecordCmdSetRepresentativeFragmentTestEnableNV,
+    InterceptIdPreCallValidateCmdSetCoverageReductionModeNV,
+    InterceptIdPreCallRecordCmdSetCoverageReductionModeNV,
+    InterceptIdPostCallRecordCmdSetCoverageReductionModeNV,
+    InterceptIdPreCallValidateGetShaderModuleIdentifierEXT,
+    InterceptIdPreCallRecordGetShaderModuleIdentifierEXT,
+    InterceptIdPostCallRecordGetShaderModuleIdentifierEXT,
+    InterceptIdPreCallValidateGetShaderModuleCreateInfoIdentifierEXT,
+    InterceptIdPreCallRecordGetShaderModuleCreateInfoIdentifierEXT,
+    InterceptIdPostCallRecordGetShaderModuleCreateInfoIdentifierEXT,
+    InterceptIdPreCallValidateCreateOpticalFlowSessionNV,
+    InterceptIdPreCallRecordCreateOpticalFlowSessionNV,
+    InterceptIdPostCallRecordCreateOpticalFlowSessionNV,
+    InterceptIdPreCallValidateDestroyOpticalFlowSessionNV,
+    InterceptIdPreCallRecordDestroyOpticalFlowSessionNV,
+    InterceptIdPostCallRecordDestroyOpticalFlowSessionNV,
+    InterceptIdPreCallValidateBindOpticalFlowSessionImageNV,
+    InterceptIdPreCallRecordBindOpticalFlowSessionImageNV,
+    InterceptIdPostCallRecordBindOpticalFlowSessionImageNV,
+    InterceptIdPreCallValidateCmdOpticalFlowExecuteNV,
+    InterceptIdPreCallRecordCmdOpticalFlowExecuteNV,
+    InterceptIdPostCallRecordCmdOpticalFlowExecuteNV,
+    InterceptIdPreCallValidateGetFramebufferTilePropertiesQCOM,
+    InterceptIdPreCallRecordGetFramebufferTilePropertiesQCOM,
+    InterceptIdPostCallRecordGetFramebufferTilePropertiesQCOM,
+    InterceptIdPreCallValidateGetDynamicRenderingTilePropertiesQCOM,
+    InterceptIdPreCallRecordGetDynamicRenderingTilePropertiesQCOM,
+    InterceptIdPostCallRecordGetDynamicRenderingTilePropertiesQCOM,
     InterceptIdPreCallValidateCreateAccelerationStructureKHR,
     InterceptIdPreCallRecordCreateAccelerationStructureKHR,
     InterceptIdPostCallRecordCreateAccelerationStructureKHR,
@@ -1196,6 +1484,15 @@ typedef enum InterceptId{
     InterceptIdPreCallValidateCmdSetRayTracingPipelineStackSizeKHR,
     InterceptIdPreCallRecordCmdSetRayTracingPipelineStackSizeKHR,
     InterceptIdPostCallRecordCmdSetRayTracingPipelineStackSizeKHR,
+    InterceptIdPreCallValidateCmdDrawMeshTasksEXT,
+    InterceptIdPreCallRecordCmdDrawMeshTasksEXT,
+    InterceptIdPostCallRecordCmdDrawMeshTasksEXT,
+    InterceptIdPreCallValidateCmdDrawMeshTasksIndirectEXT,
+    InterceptIdPreCallRecordCmdDrawMeshTasksIndirectEXT,
+    InterceptIdPostCallRecordCmdDrawMeshTasksIndirectEXT,
+    InterceptIdPreCallValidateCmdDrawMeshTasksIndirectCountEXT,
+    InterceptIdPreCallRecordCmdDrawMeshTasksIndirectCountEXT,
+    InterceptIdPostCallRecordCmdDrawMeshTasksIndirectCountEXT,
     InterceptIdCount,
 } InterceptId;
 
@@ -1688,6 +1985,114 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceMemoryOpaqueCaptureAddress);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceMemoryOpaqueCaptureAddress);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceMemoryOpaqueCaptureAddress);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCreatePrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCreatePrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCreatePrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyPrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyPrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyPrivateDataSlot);
+    BUILD_DISPATCH_VECTOR(PreCallValidateSetPrivateData);
+    BUILD_DISPATCH_VECTOR(PreCallRecordSetPrivateData);
+    BUILD_DISPATCH_VECTOR(PostCallRecordSetPrivateData);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetPrivateData);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetPrivateData);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetPrivateData);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetEvent2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetEvent2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetEvent2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdResetEvent2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdResetEvent2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdResetEvent2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdWaitEvents2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdWaitEvents2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdWaitEvents2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdPipelineBarrier2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdPipelineBarrier2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdPipelineBarrier2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdWriteTimestamp2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdWriteTimestamp2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdWriteTimestamp2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateQueueSubmit2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordQueueSubmit2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordQueueSubmit2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyBuffer2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyBuffer2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyBuffer2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyImage2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyImage2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyImage2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyBufferToImage2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyBufferToImage2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyBufferToImage2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyImageToBuffer2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyImageToBuffer2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyImageToBuffer2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdBlitImage2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdBlitImage2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdBlitImage2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdResolveImage2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdResolveImage2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdResolveImage2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdBeginRendering);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdBeginRendering);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdBeginRendering);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdEndRendering);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdEndRendering);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdEndRendering);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCullMode);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCullMode);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCullMode);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetFrontFace);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetFrontFace);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetFrontFace);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetPrimitiveTopology);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetPrimitiveTopology);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetPrimitiveTopology);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetViewportWithCount);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetViewportWithCount);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetViewportWithCount);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetScissorWithCount);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetScissorWithCount);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetScissorWithCount);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdBindVertexBuffers2);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdBindVertexBuffers2);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdBindVertexBuffers2);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthTestEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthWriteEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthWriteEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthWriteEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthCompareOp);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthCompareOp);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthCompareOp);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthBoundsTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthBoundsTestEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthBoundsTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetStencilTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetStencilTestEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetStencilTestEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetStencilOp);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetStencilOp);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetStencilOp);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetRasterizerDiscardEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetRasterizerDiscardEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetRasterizerDiscardEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthBiasEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthBiasEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthBiasEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetPrimitiveRestartEnable);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetPrimitiveRestartEnable);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetPrimitiveRestartEnable);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceBufferMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceBufferMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceBufferMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceImageMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceImageMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceImageMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceImageSparseMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceImageSparseMemoryRequirements);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceImageSparseMemoryRequirements);
     BUILD_DISPATCH_VECTOR(PreCallValidateCreateSwapchainKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCreateSwapchainKHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordCreateSwapchainKHR);
@@ -2019,6 +2424,9 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateCmdResolveImage2KHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdResolveImage2KHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdResolveImage2KHR);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdTraceRaysIndirect2KHR);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdTraceRaysIndirect2KHR);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdTraceRaysIndirect2KHR);
     BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceBufferMemoryRequirementsKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceBufferMemoryRequirementsKHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceBufferMemoryRequirementsKHR);
@@ -2379,9 +2787,20 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateGetPrivateDataEXT);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetPrivateDataEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetPrivateDataEXT);
+#ifdef VK_USE_PLATFORM_METAL_EXT
+    BUILD_DISPATCH_VECTOR(PreCallValidateExportMetalObjectsEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordExportMetalObjectsEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordExportMetalObjectsEXT);
+#endif
     BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetFragmentShadingRateEnumNV);
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetFragmentShadingRateEnumNV);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetFragmentShadingRateEnumNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetImageSubresourceLayout2EXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetImageSubresourceLayout2EXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetImageSubresourceLayout2EXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceFaultInfoEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceFaultInfoEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceFaultInfoEXT);
 #ifdef VK_USE_PLATFORM_WIN32_KHR
 #endif
 #ifdef VK_USE_PLATFORM_WIN32_KHR
@@ -2450,6 +2869,9 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateGetMemoryRemoteAddressNV);
     BUILD_DISPATCH_VECTOR(PreCallRecordGetMemoryRemoteAddressNV);
     BUILD_DISPATCH_VECTOR(PostCallRecordGetMemoryRemoteAddressNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetPipelinePropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetPipelinePropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetPipelinePropertiesEXT);
     BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetPatchControlPointsEXT);
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetPatchControlPointsEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetPatchControlPointsEXT);
@@ -2478,9 +2900,174 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateCmdDrawMultiIndexedEXT);
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdDrawMultiIndexedEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdDrawMultiIndexedEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCreateMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCreateMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCreateMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordBuildMicromapsEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyMicromapToMemoryEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdCopyMemoryToMicromapEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdWriteMicromapsPropertiesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDeviceMicromapCompatibilityEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDeviceMicromapCompatibilityEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDeviceMicromapCompatibilityEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetMicromapBuildSizesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetMicromapBuildSizesEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetMicromapBuildSizesEXT);
     BUILD_DISPATCH_VECTOR(PreCallValidateSetDeviceMemoryPriorityEXT);
     BUILD_DISPATCH_VECTOR(PreCallRecordSetDeviceMemoryPriorityEXT);
     BUILD_DISPATCH_VECTOR(PostCallRecordSetDeviceMemoryPriorityEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDescriptorSetLayoutHostMappingInfoVALVE);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDescriptorSetLayoutHostMappingInfoVALVE);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDescriptorSetLayoutHostMappingInfoVALVE);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDescriptorSetHostMappingVALVE);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDescriptorSetHostMappingVALVE);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDescriptorSetHostMappingVALVE);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetTessellationDomainOriginEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetTessellationDomainOriginEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetTessellationDomainOriginEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthClampEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthClampEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthClampEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetPolygonModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetPolygonModeEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetPolygonModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetRasterizationSamplesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetRasterizationSamplesEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetRasterizationSamplesEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetSampleMaskEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetSampleMaskEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetSampleMaskEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetAlphaToCoverageEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetAlphaToCoverageEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetAlphaToCoverageEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetAlphaToOneEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetAlphaToOneEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetAlphaToOneEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetLogicOpEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetLogicOpEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetLogicOpEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetColorBlendEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetColorBlendEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetColorBlendEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetColorBlendEquationEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetColorBlendEquationEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetColorBlendEquationEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetColorWriteMaskEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetColorWriteMaskEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetColorWriteMaskEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetRasterizationStreamEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetRasterizationStreamEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetRasterizationStreamEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetConservativeRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetConservativeRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetConservativeRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetExtraPrimitiveOverestimationSizeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetExtraPrimitiveOverestimationSizeEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetExtraPrimitiveOverestimationSizeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthClipEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthClipEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthClipEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetSampleLocationsEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetSampleLocationsEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetSampleLocationsEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetColorBlendAdvancedEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetColorBlendAdvancedEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetColorBlendAdvancedEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetProvokingVertexModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetProvokingVertexModeEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetProvokingVertexModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetLineRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetLineRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetLineRasterizationModeEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetLineStippleEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetLineStippleEnableEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetLineStippleEnableEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetDepthClipNegativeOneToOneEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetDepthClipNegativeOneToOneEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetDepthClipNegativeOneToOneEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetViewportWScalingEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetViewportWScalingEnableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetViewportWScalingEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetViewportSwizzleNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetViewportSwizzleNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetViewportSwizzleNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageToColorEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageToColorEnableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageToColorEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageToColorLocationNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageToColorLocationNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageToColorLocationNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageModulationModeNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageModulationModeNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageModulationModeNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageModulationTableEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageModulationTableEnableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageModulationTableEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageModulationTableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageModulationTableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageModulationTableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetShadingRateImageEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetShadingRateImageEnableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetShadingRateImageEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetRepresentativeFragmentTestEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetRepresentativeFragmentTestEnableNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetRepresentativeFragmentTestEnableNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetCoverageReductionModeNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetCoverageReductionModeNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetCoverageReductionModeNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetShaderModuleIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetShaderModuleIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetShaderModuleIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetShaderModuleCreateInfoIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetShaderModuleCreateInfoIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetShaderModuleCreateInfoIdentifierEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCreateOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCreateOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCreateOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateDestroyOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordDestroyOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordDestroyOpticalFlowSessionNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateBindOpticalFlowSessionImageNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordBindOpticalFlowSessionImageNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordBindOpticalFlowSessionImageNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdOpticalFlowExecuteNV);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdOpticalFlowExecuteNV);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdOpticalFlowExecuteNV);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetFramebufferTilePropertiesQCOM);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetFramebufferTilePropertiesQCOM);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetFramebufferTilePropertiesQCOM);
+    BUILD_DISPATCH_VECTOR(PreCallValidateGetDynamicRenderingTilePropertiesQCOM);
+    BUILD_DISPATCH_VECTOR(PreCallRecordGetDynamicRenderingTilePropertiesQCOM);
+    BUILD_DISPATCH_VECTOR(PostCallRecordGetDynamicRenderingTilePropertiesQCOM);
     BUILD_DISPATCH_VECTOR(PreCallValidateCreateAccelerationStructureKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCreateAccelerationStructureKHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordCreateAccelerationStructureKHR);
@@ -2544,5 +3131,14 @@ void ValidationObject::InitObjectDispatchVectors() {
     BUILD_DISPATCH_VECTOR(PreCallValidateCmdSetRayTracingPipelineStackSizeKHR);
     BUILD_DISPATCH_VECTOR(PreCallRecordCmdSetRayTracingPipelineStackSizeKHR);
     BUILD_DISPATCH_VECTOR(PostCallRecordCmdSetRayTracingPipelineStackSizeKHR);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdDrawMeshTasksEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdDrawMeshTasksEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdDrawMeshTasksEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdDrawMeshTasksIndirectEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdDrawMeshTasksIndirectEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdDrawMeshTasksIndirectEXT);
+    BUILD_DISPATCH_VECTOR(PreCallValidateCmdDrawMeshTasksIndirectCountEXT);
+    BUILD_DISPATCH_VECTOR(PreCallRecordCmdDrawMeshTasksIndirectCountEXT);
+    BUILD_DISPATCH_VECTOR(PostCallRecordCmdDrawMeshTasksIndirectCountEXT);
 };
 

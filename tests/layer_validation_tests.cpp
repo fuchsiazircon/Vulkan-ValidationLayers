@@ -1,8 +1,8 @@
 /*
- * Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2021 Valve Corporation
- * Copyright (c) 2015-2021 LunarG, Inc.
- * Copyright (c) 2015-2021 Google, Inc.
+ * Copyright (c) 2015-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2022 Valve Corporation
+ * Copyright (c) 2015-2022 LunarG, Inc.
+ * Copyright (c) 2015-2022 Google, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -108,17 +108,14 @@ bool ImageFormatAndFeaturesSupported(const VkInstance inst, const VkPhysicalDevi
         (PFN_vkGetPhysicalDeviceImageFormatProperties2KHR)vk::GetInstanceProcAddr(inst,
                                                                                 "vkGetPhysicalDeviceImageFormatProperties2KHR");
     if (NULL != p_GetPDIFP2KHR) {
-        VkPhysicalDeviceImageFormatInfo2KHR fmt_info{};
-        fmt_info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2_KHR;
-        fmt_info.pNext = nullptr;
+        VkPhysicalDeviceImageFormatInfo2KHR fmt_info = LvlInitStruct<VkPhysicalDeviceImageFormatInfo2KHR>();
         fmt_info.format = info.format;
         fmt_info.type = info.imageType;
         fmt_info.tiling = info.tiling;
         fmt_info.usage = info.usage;
         fmt_info.flags = info.flags;
 
-        VkImageFormatProperties2KHR fmt_props = {};
-        fmt_props.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2_KHR;
+        VkImageFormatProperties2KHR fmt_props = LvlInitStruct<VkImageFormatProperties2KHR>();
         err = p_GetPDIFP2KHR(phy, &fmt_info, &fmt_props);
         if (VK_SUCCESS != err) {
             return false;
@@ -134,35 +131,6 @@ bool BufferFormatAndFeaturesSupported(VkPhysicalDevice phy, VkFormat format, VkF
     vk::GetPhysicalDeviceFormatProperties(phy, format, &format_props);
     VkFormatFeatureFlags phy_features = format_props.bufferFeatures;
     return (features == (phy_features & features));
-}
-
-VkPhysicalDevicePushDescriptorPropertiesKHR GetPushDescriptorProperties(VkInstance instance, VkPhysicalDevice gpu) {
-    // Find address of extension call and make the call -- assumes needed extensions are enabled.
-    PFN_vkGetPhysicalDeviceProperties2KHR vkGetPhysicalDeviceProperties2KHR =
-        (PFN_vkGetPhysicalDeviceProperties2KHR)vk::GetInstanceProcAddr(instance, "vkGetPhysicalDeviceProperties2KHR");
-    assert(vkGetPhysicalDeviceProperties2KHR != nullptr);
-
-    // Get the push descriptor limits
-    auto push_descriptor_prop = LvlInitStruct<VkPhysicalDevicePushDescriptorPropertiesKHR>();
-    auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2KHR>(&push_descriptor_prop);
-    vkGetPhysicalDeviceProperties2KHR(gpu, &prop2);
-    return push_descriptor_prop;
-}
-
-VkPhysicalDeviceSubgroupProperties GetSubgroupProperties(VkInstance instance, VkPhysicalDevice gpu) {
-    auto subgroup_prop = LvlInitStruct<VkPhysicalDeviceSubgroupProperties>();
-
-    auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&subgroup_prop);
-    vk::GetPhysicalDeviceProperties2(gpu, &prop2);
-    return subgroup_prop;
-}
-
-VkPhysicalDeviceDescriptorIndexingProperties GetDescriptorIndexingProperties(VkInstance instance, VkPhysicalDevice gpu) {
-    auto descriptor_indexing_prop = LvlInitStruct<VkPhysicalDeviceDescriptorIndexingProperties>();
-
-    auto prop2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&descriptor_indexing_prop);
-    vk::GetPhysicalDeviceProperties2(gpu, &prop2);
-    return descriptor_indexing_prop;
 }
 
 bool operator==(const VkDebugUtilsLabelEXT &rhs, const VkDebugUtilsLabelEXT &lhs) {
@@ -187,29 +155,22 @@ VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeverityFla
 }
 
 #if GTEST_IS_THREADSAFE
-extern "C" void *AddToCommandBuffer(void *arg) {
-    struct thread_data_struct *data = (struct thread_data_struct *)arg;
-
+void AddToCommandBuffer(ThreadTestData *data) {
     for (int i = 0; i < 80000; i++) {
         vk::CmdSetEvent(data->commandBuffer, data->event, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (*data->bailout) {
             break;
         }
     }
-    return NULL;
 }
 
-extern "C" void *UpdateDescriptor(void *arg) {
-    struct thread_data_struct *data = (struct thread_data_struct *)arg;
-
+void UpdateDescriptor(ThreadTestData *data) {
     VkDescriptorBufferInfo buffer_info = {};
     buffer_info.buffer = data->buffer;
     buffer_info.offset = 0;
     buffer_info.range = 1;
 
-    VkWriteDescriptorSet descriptor_write;
-    memset(&descriptor_write, 0, sizeof(descriptor_write));
-    descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet descriptor_write = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_write.dstSet = data->descriptorSet;
     descriptor_write.dstBinding = data->binding;
     descriptor_write.descriptorCount = 1;
@@ -222,21 +183,17 @@ extern "C" void *UpdateDescriptor(void *arg) {
             break;
         }
     }
-    return NULL;
 }
 
 #endif  // GTEST_IS_THREADSAFE
 
-extern "C" void *ReleaseNullFence(void *arg) {
-    struct thread_data_struct *data = (struct thread_data_struct *)arg;
-
+void ReleaseNullFence(ThreadTestData *data) {
     for (int i = 0; i < 40000; i++) {
         vk::DestroyFence(data->device, VK_NULL_HANDLE, NULL);
         if (*data->bailout) {
             break;
         }
     }
-    return NULL;
 }
 
 void TestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice device, const VkRenderPassCreateInfo *create_info,
@@ -244,9 +201,13 @@ void TestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice device, co
     VkRenderPass render_pass = VK_NULL_HANDLE;
     VkResult err;
 
-    if (rp1_vuid) {
-        // Some tests mismatch attachment type with layout
-        error_monitor->SetUnexpectedError("VUID-VkSubpassDescription-None-04437");
+    if (nullptr != rp1_vuid) {
+        // If the second VUID is not provided, set it equal to the first VUID.  In this way,
+        // we can check both vkCreateRenderPass and vkCreateRenderPass2 with the same VUID
+        // if rp2_supported is true;
+        if (rp2_supported && nullptr == rp2_vuid) {
+            rp2_vuid = rp1_vuid;
+        }
 
         error_monitor->SetDesiredFailureMsg(kErrorBit, rp1_vuid);
         err = vk::CreateRenderPass(device, create_info, nullptr, &render_pass);
@@ -254,14 +215,11 @@ void TestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice device, co
         error_monitor->VerifyFound();
     }
 
-    if (rp2_supported && rp2_vuid) {
+    if (rp2_supported && nullptr != rp2_vuid) {
         PFN_vkCreateRenderPass2KHR vkCreateRenderPass2KHR =
             (PFN_vkCreateRenderPass2KHR)vk::GetDeviceProcAddr(device, "vkCreateRenderPass2KHR");
         safe_VkRenderPassCreateInfo2 create_info2;
         ConvertVkRenderPassCreateInfoToV2KHR(*create_info, &create_info2);
-
-        // Some tests mismatch attachment type with layout
-        error_monitor->SetUnexpectedError("VUID-VkSubpassDescription2-None-04439");
 
         error_monitor->SetDesiredFailureMsg(kErrorBit, rp2_vuid);
         err = vkCreateRenderPass2KHR(device, create_info2.ptr(), nullptr, &render_pass);
@@ -271,9 +229,6 @@ void TestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice device, co
         // For api version >= 1.2, try core entrypoint
         PFN_vkCreateRenderPass2 vkCreateRenderPass2 = (PFN_vkCreateRenderPass2)vk::GetDeviceProcAddr(device, "vkCreateRenderPass2");
         if (vkCreateRenderPass2) {
-            // Some tests mismatch attachment type with layout
-            error_monitor->SetUnexpectedError("VUID-VkSubpassDescription2-None-04439");
-
             error_monitor->SetDesiredFailureMsg(kErrorBit, rp2_vuid);
             err = vkCreateRenderPass2(device, create_info2.ptr(), nullptr, &render_pass);
             if (err == VK_SUCCESS) vk::DestroyRenderPass(device, render_pass, nullptr);
@@ -287,10 +242,8 @@ void PositiveTestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice de
     VkRenderPass render_pass = VK_NULL_HANDLE;
     VkResult err;
 
-    error_monitor->ExpectSuccess();
     err = vk::CreateRenderPass(device, create_info, nullptr, &render_pass);
     if (err == VK_SUCCESS) vk::DestroyRenderPass(device, render_pass, nullptr);
-    error_monitor->VerifyNotFound();
 
     if (rp2_supported) {
         PFN_vkCreateRenderPass2KHR vkCreateRenderPass2KHR =
@@ -298,10 +251,8 @@ void PositiveTestRenderPassCreate(ErrorMonitor *error_monitor, const VkDevice de
         safe_VkRenderPassCreateInfo2 create_info2;
         ConvertVkRenderPassCreateInfoToV2KHR(*create_info, &create_info2);
 
-        error_monitor->ExpectSuccess();
         err = vkCreateRenderPass2KHR(device, create_info2.ptr(), nullptr, &render_pass);
         if (err == VK_SUCCESS) vk::DestroyRenderPass(device, render_pass, nullptr);
-        error_monitor->VerifyNotFound();
     }
 }
 
@@ -312,10 +263,8 @@ void PositiveTestRenderPass2KHRCreate(ErrorMonitor *error_monitor, const VkDevic
     PFN_vkCreateRenderPass2KHR vkCreateRenderPass2KHR =
         (PFN_vkCreateRenderPass2KHR)vk::GetDeviceProcAddr(device, "vkCreateRenderPass2KHR");
 
-    error_monitor->ExpectSuccess();
     err = vkCreateRenderPass2KHR(device, create_info, nullptr, &render_pass);
     if (err == VK_SUCCESS) vk::DestroyRenderPass(device, render_pass, nullptr);
-    error_monitor->VerifyNotFound();
 }
 
 void TestRenderPass2KHRCreate(ErrorMonitor *error_monitor, const VkDevice device, const VkRenderPassCreateInfo2KHR *create_info,
@@ -369,14 +318,12 @@ void TestRenderPassBegin(ErrorMonitor *error_monitor, const VkDevice device, con
 void ValidOwnershipTransferOp(ErrorMonitor *monitor, VkCommandBufferObj *cb, VkPipelineStageFlags src_stages,
                               VkPipelineStageFlags dst_stages, const VkBufferMemoryBarrier *buf_barrier,
                               const VkImageMemoryBarrier *img_barrier) {
-    monitor->ExpectSuccess();
     cb->begin();
     uint32_t num_buf_barrier = (buf_barrier) ? 1 : 0;
     uint32_t num_img_barrier = (img_barrier) ? 1 : 0;
     cb->PipelineBarrier(src_stages, dst_stages, 0, 0, nullptr, num_buf_barrier, buf_barrier, num_img_barrier, img_barrier);
     cb->end();
     cb->QueueCommandBuffer();  // Implicitly waits
-    monitor->VerifyNotFound();
 }
 
 void ValidOwnershipTransfer(ErrorMonitor *monitor, VkCommandBufferObj *cb_from, VkCommandBufferObj *cb_to,
@@ -388,7 +335,6 @@ void ValidOwnershipTransfer(ErrorMonitor *monitor, VkCommandBufferObj *cb_from, 
 
 void ValidOwnershipTransferOp(ErrorMonitor *monitor, VkCommandBufferObj *cb, const VkBufferMemoryBarrier2KHR *buf_barrier,
                               const VkImageMemoryBarrier2KHR *img_barrier) {
-    monitor->ExpectSuccess();
     cb->begin();
     auto dep_info = lvl_init_struct<VkDependencyInfoKHR>();
     dep_info.bufferMemoryBarrierCount = (buf_barrier) ? 1 : 0;
@@ -398,7 +344,6 @@ void ValidOwnershipTransferOp(ErrorMonitor *monitor, VkCommandBufferObj *cb, con
     cb->PipelineBarrier2KHR(&dep_info);
     cb->end();
     cb->QueueCommandBuffer();  // Implicitly waits
-    monitor->VerifyNotFound();
 }
 
 void ValidOwnershipTransfer(ErrorMonitor *monitor, VkCommandBufferObj *cb_from, VkCommandBufferObj *cb_to,
@@ -551,25 +496,17 @@ VkFormat FindFormatWithoutFeatures(VkPhysicalDevice gpu, VkImageTiling tiling, V
 
 void AllocateDisjointMemory(VkDeviceObj *device, PFN_vkGetImageMemoryRequirements2KHR fp, VkImage mp_image,
                             VkDeviceMemory *mp_image_mem, VkImageAspectFlagBits plane) {
-    VkImagePlaneMemoryRequirementsInfo image_plane_req = {};
-    image_plane_req.sType = VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO;
-    image_plane_req.pNext = nullptr;
+    VkImagePlaneMemoryRequirementsInfo image_plane_req = LvlInitStruct<VkImagePlaneMemoryRequirementsInfo>();
     image_plane_req.planeAspect = plane;
 
-    VkImageMemoryRequirementsInfo2 mem_req_info2 = {};
-    mem_req_info2.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2;
-    mem_req_info2.pNext = (void *)&image_plane_req;
+    VkImageMemoryRequirementsInfo2 mem_req_info2 = LvlInitStruct<VkImageMemoryRequirementsInfo2>(&image_plane_req);
     mem_req_info2.image = mp_image;
 
-    VkMemoryRequirements2 mp_image_mem_reqs2 = {};
-    mp_image_mem_reqs2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
-    mp_image_mem_reqs2.pNext = nullptr;
+    VkMemoryRequirements2 mp_image_mem_reqs2 = LvlInitStruct<VkMemoryRequirements2>();
 
     fp(device->device(), &mem_req_info2, &mp_image_mem_reqs2);
 
-    VkMemoryAllocateInfo mp_image_alloc_info;
-    mp_image_alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    mp_image_alloc_info.pNext = nullptr;
+    VkMemoryAllocateInfo mp_image_alloc_info = LvlInitStruct<VkMemoryAllocateInfo>();
     mp_image_alloc_info.allocationSize = mp_image_mem_reqs2.memoryRequirements.size;
     ASSERT_TRUE(device->phy().set_memory_type(mp_image_mem_reqs2.memoryRequirements.memoryTypeBits, &mp_image_alloc_info, 0));
     ASSERT_VK_SUCCESS(vk::AllocateMemory(device->device(), &mp_image_alloc_info, NULL, mp_image_mem));
@@ -615,106 +552,60 @@ void NegHeightViewportTests(VkDeviceObj *m_device, VkCommandBufferObj *m_command
     }
 }
 
-void CreateSamplerTest(VkLayerTest &test, const VkSamplerCreateInfo *pCreateInfo, std::string code) {
-    VkResult err;
-    VkSampler sampler = VK_NULL_HANDLE;
-    if (code.length())
+void CreateSamplerTest(VkLayerTest &test, const VkSamplerCreateInfo *create_info, std::string code) {
+    if (code.length()) {
         test.Monitor().SetDesiredFailureMsg(kErrorBit | kWarningBit, code);
-    else
-        test.Monitor().ExpectSuccess();
+    }
 
-    err = vk::CreateSampler(test.device(), pCreateInfo, NULL, &sampler);
-    if (code.length())
+    vk_testing::Sampler sampler(*test.DeviceObj(), *create_info);
+
+    if (code.length()) {
         test.Monitor().VerifyFound();
-    else
-        test.Monitor().VerifyNotFound();
-
-    if (VK_SUCCESS == err) {
-        vk::DestroySampler(test.device(), sampler, NULL);
     }
 }
 
-void CreateBufferTest(VkLayerTest &test, const VkBufferCreateInfo *pCreateInfo, std::string code) {
-    VkResult err;
-    VkBuffer buffer = VK_NULL_HANDLE;
-    if (code.length())
-        test.Monitor().SetDesiredFailureMsg(kErrorBit, code);
-    else
-        test.Monitor().ExpectSuccess();
-
-    err = vk::CreateBuffer(test.device(), pCreateInfo, NULL, &buffer);
-    if (code.length())
-        test.Monitor().VerifyFound();
-    else
-        test.Monitor().VerifyNotFound();
-
-    if (VK_SUCCESS == err) {
-        vk::DestroyBuffer(test.device(), buffer, NULL);
-    }
-}
-
-void CreateImageTest(VkLayerTest &test, const VkImageCreateInfo *pCreateInfo, std::string code) {
-    VkResult err;
-    VkImage image = VK_NULL_HANDLE;
+void CreateBufferTest(VkLayerTest &test, const VkBufferCreateInfo *create_info, std::string code) {
     if (code.length()) {
         test.Monitor().SetDesiredFailureMsg(kErrorBit, code);
-    } else {
-        test.Monitor().ExpectSuccess();
     }
-
-    err = vk::CreateImage(test.device(), pCreateInfo, NULL, &image);
-    if (code.length())
+    vk_testing::Buffer buffer(*test.DeviceObj(), *create_info, vk_testing::no_mem);
+    if (code.length()) {
         test.Monitor().VerifyFound();
-    else
-        test.Monitor().VerifyNotFound();
-
-    if (VK_SUCCESS == err) {
-        vk::DestroyImage(test.device(), image, NULL);
     }
 }
 
-void CreateBufferViewTest(VkLayerTest &test, const VkBufferViewCreateInfo *pCreateInfo, const std::vector<std::string> &codes) {
-    VkResult err;
-    VkBufferView view = VK_NULL_HANDLE;
-    if (codes.size())
-        std::for_each(codes.begin(), codes.end(), [&](const std::string &s) { test.Monitor().SetDesiredFailureMsg(kErrorBit, s); });
-    else
-        test.Monitor().ExpectSuccess();
-
-    err = vk::CreateBufferView(test.device(), pCreateInfo, NULL, &view);
-    if (codes.size())
-        test.Monitor().VerifyFound();
-    else
-        test.Monitor().VerifyNotFound();
-
-    if (VK_SUCCESS == err) {
-        vk::DestroyBufferView(test.device(), view, NULL);
-    }
-}
-
-void CreateImageViewTest(VkLayerTest &test, const VkImageViewCreateInfo *pCreateInfo, std::string code) {
-    VkResult err;
-    VkImageView view = VK_NULL_HANDLE;
-    if (code.length())
+void CreateImageTest(VkLayerTest &test, const VkImageCreateInfo *create_info, std::string code) {
+    if (code.length()) {
         test.Monitor().SetDesiredFailureMsg(kErrorBit, code);
-    else
-        test.Monitor().ExpectSuccess();
-
-    err = vk::CreateImageView(test.device(), pCreateInfo, NULL, &view);
-    if (code.length())
+    }
+    vk_testing::Image image(*test.DeviceObj(), *create_info, vk_testing::no_mem);
+    if (code.length()) {
         test.Monitor().VerifyFound();
-    else
-        test.Monitor().VerifyNotFound();
+    }
+}
 
-    if (VK_SUCCESS == err) {
-        vk::DestroyImageView(test.device(), view, NULL);
+void CreateBufferViewTest(VkLayerTest &test, const VkBufferViewCreateInfo *create_info, const std::vector<std::string> &codes) {
+    if (codes.size()) {
+        std::for_each(codes.begin(), codes.end(), [&](const std::string &s) { test.Monitor().SetDesiredFailureMsg(kErrorBit, s); });
+    }
+    vk_testing::BufferView view(*test.DeviceObj(), *create_info);
+    if (codes.size()) {
+        test.Monitor().VerifyFound();
+    }
+}
+
+void CreateImageViewTest(VkLayerTest &test, const VkImageViewCreateInfo *create_info, std::string code) {
+    if (code.length()) {
+        test.Monitor().SetDesiredFailureMsg(kErrorBit, code);
+    }
+    vk_testing::ImageView view(*test.DeviceObj(), *create_info);
+    if (code.length()) {
+        test.Monitor().VerifyFound();
     }
 }
 
 VkSamplerCreateInfo SafeSaneSamplerCreateInfo() {
-    VkSamplerCreateInfo sampler_create_info = {};
-    sampler_create_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler_create_info.pNext = nullptr;
+    VkSamplerCreateInfo sampler_create_info = LvlInitStruct<VkSamplerCreateInfo>();
     sampler_create_info.magFilter = VK_FILTER_NEAREST;
     sampler_create_info.minFilter = VK_FILTER_NEAREST;
     sampler_create_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -735,8 +626,7 @@ VkSamplerCreateInfo SafeSaneSamplerCreateInfo() {
 }
 
 VkImageViewCreateInfo SafeSaneImageViewCreateInfo(VkImage image, VkFormat format, VkImageAspectFlags aspect_mask) {
-    VkImageViewCreateInfo image_view_create_info = {};
-    image_view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    VkImageViewCreateInfo image_view_create_info = LvlInitStruct<VkImageViewCreateInfo>();
     image_view_create_info.image = image;
     image_view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
     image_view_create_info.format = format;
@@ -762,27 +652,6 @@ bool CheckCreateRenderPass2Support(VkRenderFramework *renderFramework, std::vect
     return false;
 }
 
-bool CheckDescriptorIndexingSupportAndInitFramework(VkRenderFramework *renderFramework,
-                                                    std::vector<const char *> &instance_extension_names,
-                                                    std::vector<const char *> &device_extension_names,
-                                                    VkValidationFeaturesEXT *features, void *userData) {
-    bool descriptor_indexing = renderFramework->InstanceExtensionSupported(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-    if (descriptor_indexing) {
-        instance_extension_names.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-    }
-    renderFramework->InitFramework(userData, features);
-    descriptor_indexing = descriptor_indexing && renderFramework->DeviceExtensionSupported(renderFramework->gpu(), nullptr,
-                                                                                           VK_KHR_MAINTENANCE_3_EXTENSION_NAME);
-    descriptor_indexing = descriptor_indexing && renderFramework->DeviceExtensionSupported(
-                                                     renderFramework->gpu(), nullptr, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-    if (descriptor_indexing) {
-        device_extension_names.push_back(VK_KHR_MAINTENANCE_3_EXTENSION_NAME);
-        device_extension_names.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-        return true;
-    }
-    return false;
-}
-
 bool CheckTimelineSemaphoreSupportAndInitState(VkRenderFramework *renderFramework) {
     PFN_vkGetPhysicalDeviceFeatures2KHR vkGetPhysicalDeviceFeatures2KHR =
         (PFN_vkGetPhysicalDeviceFeatures2KHR)vk::GetInstanceProcAddr(renderFramework->instance(),
@@ -793,7 +662,20 @@ bool CheckTimelineSemaphoreSupportAndInitState(VkRenderFramework *renderFramewor
     if (!timeline_semaphore_features.timelineSemaphore) {
         return false;
     }
-    renderFramework->InitState(nullptr, &features2);
+
+    PFN_vkGetPhysicalDeviceProperties2KHR vkGetPhysicalDeviceProperties2KHR =
+        (PFN_vkGetPhysicalDeviceProperties2KHR)vk::GetInstanceProcAddr(renderFramework->instance(),
+                                                                       "vkGetPhysicalDeviceProperties2KHR");
+    VkPhysicalDeviceTimelineSemaphoreProperties timeline_semaphore_props =
+        LvlInitStruct<VkPhysicalDeviceTimelineSemaphoreProperties>();
+    VkPhysicalDeviceProperties2 pd_props2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&timeline_semaphore_props);
+    vkGetPhysicalDeviceProperties2KHR(renderFramework->gpu(), &pd_props2);
+    if (timeline_semaphore_props.maxTimelineSemaphoreValueDifference == 0) {
+        // If using MockICD and devsim the value might be zero'ed and cause false errors
+        return false;
+    }
+
+    renderFramework->InitState(nullptr, &features2, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     return true;
 }
 
@@ -801,13 +683,20 @@ bool CheckSynchronization2SupportAndInitState(VkRenderFramework *framework) {
     PFN_vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceFeatures2 =
         (PFN_vkGetPhysicalDeviceFeatures2)vk::GetInstanceProcAddr(framework->instance(),
                                                                      "vkGetPhysicalDeviceFeatures2");
-    auto sync2_features = lvl_init_struct<VkPhysicalDeviceSynchronization2FeaturesKHR>();
-    auto features2 = lvl_init_struct<VkPhysicalDeviceFeatures2>(&sync2_features);
-    vkGetPhysicalDeviceFeatures2(framework->gpu(), &features2);
-    if (!sync2_features.synchronization2) {
-        return false;
+
+    {
+        auto sync2_features = lvl_init_struct<VkPhysicalDeviceSynchronization2FeaturesKHR>();
+        auto features2 = lvl_init_struct<VkPhysicalDeviceFeatures2>(&sync2_features);
+        vkGetPhysicalDeviceFeatures2(framework->gpu(), &features2);
+        if (!sync2_features.synchronization2) {
+            return false;
+        }
     }
-    framework->InitState(nullptr, &features2,VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
+
+    auto sync2_features = lvl_init_struct<VkPhysicalDeviceSynchronization2FeaturesKHR>();
+    sync2_features.synchronization2 = VK_TRUE;
+    auto features2 = lvl_init_struct<VkPhysicalDeviceFeatures2>(&sync2_features);
+    framework->InitState(nullptr, &features2, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     return true;
 }
 
@@ -816,8 +705,8 @@ void VkLayerTest::VKTriangleTest(BsoFailSelect failCase) {
 
     ASSERT_NO_FATAL_FAILURE(InitViewport());
 
-    VkShaderObj vs(m_device, bindStateVertShaderText, VK_SHADER_STAGE_VERTEX_BIT, this);
-    VkShaderObj ps(m_device, bindStateFragShaderText, VK_SHADER_STAGE_FRAGMENT_BIT, this);
+    VkShaderObj vs(this, bindStateVertShaderText, VK_SHADER_STAGE_VERTEX_BIT);
+    VkShaderObj ps(this, bindStateFragShaderText, VK_SHADER_STAGE_FRAGMENT_BIT);
 
     VkPipelineObj pipelineobj(m_device);
     pipelineobj.AddDefaultColorAttachment();
@@ -831,21 +720,19 @@ void VkLayerTest::VKTriangleTest(BsoFailSelect failCase) {
     switch (failCase) {
         case BsoFailLineWidth: {
             pipelineobj.MakeDynamic(VK_DYNAMIC_STATE_LINE_WIDTH);
-            VkPipelineInputAssemblyStateCreateInfo ia_state = {};
-            ia_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+            VkPipelineInputAssemblyStateCreateInfo ia_state = LvlInitStruct<VkPipelineInputAssemblyStateCreateInfo>();
             ia_state.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
             pipelineobj.SetInputAssembly(&ia_state);
             break;
         }
         case BsoFailLineStipple: {
             pipelineobj.MakeDynamic(VK_DYNAMIC_STATE_LINE_STIPPLE_EXT);
-            VkPipelineInputAssemblyStateCreateInfo ia_state = {};
-            ia_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+            VkPipelineInputAssemblyStateCreateInfo ia_state = LvlInitStruct<VkPipelineInputAssemblyStateCreateInfo>();
             ia_state.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
             pipelineobj.SetInputAssembly(&ia_state);
 
-            VkPipelineRasterizationLineStateCreateInfoEXT line_state = {};
-            line_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT;
+            VkPipelineRasterizationLineStateCreateInfoEXT line_state =
+                LvlInitStruct<VkPipelineRasterizationLineStateCreateInfoEXT>();
             line_state.lineRasterizationMode = VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT;
             line_state.stippledLineEnable = VK_TRUE;
             line_state.lineStippleFactor = 0;
@@ -855,8 +742,7 @@ void VkLayerTest::VKTriangleTest(BsoFailSelect failCase) {
         }
         case BsoFailDepthBias: {
             pipelineobj.MakeDynamic(VK_DYNAMIC_STATE_DEPTH_BIAS);
-            VkPipelineRasterizationStateCreateInfo rs_state = {};
-            rs_state.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+            VkPipelineRasterizationStateCreateInfo rs_state = LvlInitStruct<VkPipelineRasterizationStateCreateInfo>();
             rs_state.depthBiasEnable = VK_TRUE;
             rs_state.lineWidth = 1.0f;
             pipelineobj.SetRasterization(&rs_state);
@@ -908,8 +794,7 @@ void VkLayerTest::VKTriangleTest(BsoFailSelect failCase) {
             // Create an index buffer for these tests.
             // There is no need to populate it because we should bail before trying to draw.
             uint32_t const indices[] = {0};
-            VkBufferCreateInfo buffer_info = {};
-            buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+            VkBufferCreateInfo buffer_info = LvlInitStruct<VkBufferCreateInfo>();
             buffer_info.size = 1024;
             buffer_info.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
             buffer_info.queueFamilyIndexCount = 1;
@@ -998,9 +883,7 @@ void VkLayerTest::GenericDrawPreparation(VkCommandBufferObj *commandBuffer, VkPi
     stencil.depthFailOp = VK_STENCIL_OP_KEEP;
     stencil.compareOp = VK_COMPARE_OP_NEVER;
 
-    VkPipelineDepthStencilStateCreateInfo ds_ci = {};
-    ds_ci.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    ds_ci.pNext = NULL;
+    VkPipelineDepthStencilStateCreateInfo ds_ci = LvlInitStruct<VkPipelineDepthStencilStateCreateInfo>();
     ds_ci.depthTestEnable = VK_FALSE;
     ds_ci.depthWriteEnable = VK_TRUE;
     ds_ci.depthCompareOp = VK_COMPARE_OP_NEVER;
@@ -1042,6 +925,8 @@ VkLayerTest::VkLayerTest() {
 
     instance_layers_.push_back(kValidationLayerName);
 
+    // Devsim and device profile layer can't be on at the same time as they both override the vkGetPhysicalDevice* calls. Always try
+    // to set device profile unless running with devsim explicitly set
     if (VkTestFramework::m_devsim_layer) {
         if (InstanceLayerSupported("VK_LAYER_LUNARG_device_simulation")) {
             instance_layers_.push_back("VK_LAYER_LUNARG_device_simulation");
@@ -1058,8 +943,7 @@ VkLayerTest::VkLayerTest() {
         instance_layers_.push_back(kSynchronization2LayerName);
     }
 
-    app_info_.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app_info_.pNext = NULL;
+    app_info_ = LvlInitStruct<VkApplicationInfo>();
     app_info_.pApplicationName = "layer_tests";
     app_info_.applicationVersion = 1;
     app_info_.pEngineName = "unittest";
@@ -1076,87 +960,91 @@ VkLayerTest::VkLayerTest() {
     m_target_api_version = app_info_.apiVersion;
 }
 
-bool VkLayerTest::AddSurfaceInstanceExtension() {
+void VkLayerTest::AddSurfaceExtension() {
     m_enableWSI = true;
-    if (!InstanceExtensionSupported(VK_KHR_SURFACE_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_SURFACE_EXTENSION_NAME);
-        return false;
-    }
-    instance_extensions_.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-
-    bool bSupport = false;
+    bool bHasXlib = false;
+    // Instance Extensions
+    AddRequiredExtensions(VK_KHR_SURFACE_EXTENSION_NAME);
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
-    if (!InstanceExtensionSupported(VK_KHR_WIN32_SURFACE_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-        return false;
-    }
-    instance_extensions_.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-    bSupport = true;
+    AddRequiredExtensions(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
 #endif
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR) && defined(VALIDATION_APK)
-    if (!InstanceExtensionSupported(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
-        return false;
-    }
-    instance_extensions_.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
-    bSupport = true;
+    AddRequiredExtensions(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
 #endif
 
 #if defined(VK_USE_PLATFORM_XLIB_KHR)
-    if (!InstanceExtensionSupported(VK_KHR_XLIB_SURFACE_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
-        return false;
-    }
     auto temp_dpy = XOpenDisplay(NULL);
     if (temp_dpy) {
-        instance_extensions_.push_back(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
-        bSupport = true;
+        AddRequiredExtensions(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
+        bHasXlib = true;
         XCloseDisplay(temp_dpy);
     }
 #endif
 
 #if defined(VK_USE_PLATFORM_XCB_KHR)
-    if (!InstanceExtensionSupported(VK_KHR_XCB_SURFACE_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_XCB_SURFACE_EXTENSION_NAME);
-        return false;
-    }
-    if (!bSupport) {
+    if (!bHasXlib) {
         auto temp_xcb = xcb_connect(NULL, NULL);
         if (temp_xcb) {
-            instance_extensions_.push_back(VK_KHR_XCB_SURFACE_EXTENSION_NAME);
-            bSupport = true;
+            AddRequiredExtensions(VK_KHR_XCB_SURFACE_EXTENSION_NAME);
             xcb_disconnect(temp_xcb);
         }
     }
+#else
+    (void)bHasXlib;
 #endif
 
-    if (bSupport) return true;
-    printf("%s No platform's surface extension supported\n", kSkipPrefix);
-    return false;
+    // Device extensions
+    AddRequiredExtensions(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 }
 
-bool VkLayerTest::AddSwapchainDeviceExtension() {
-    if (!DeviceExtensionSupported(gpu(), nullptr, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
-        printf("%s %s extension not supported\n", kSkipPrefix, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-        return false;
-    }
-    m_device_extension_names.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-    return true;
-}
-
-uint32_t VkLayerTest::SetTargetApiVersion(uint32_t target_api_version) {
+void VkLayerTest::SetTargetApiVersion(uint32_t target_api_version) {
     if (target_api_version == 0) target_api_version = VK_API_VERSION_1_0;
-    if (target_api_version <= m_instance_api_version) {
-        m_target_api_version = target_api_version;
-        app_info_.apiVersion = m_target_api_version;
-    }
-    return m_target_api_version;
+
+    m_target_api_version = std::min(target_api_version, m_instance_api_version);
+    app_info_.apiVersion = m_target_api_version;
 }
 
 uint32_t VkLayerTest::DeviceValidationVersion() {
     // The validation layers assume the version we are validating to is the apiVersion unless the device apiVersion is lower
     return std::min(m_target_api_version, physDevProps().apiVersion);
+}
+
+template <>
+VkPhysicalDeviceFeatures2 VkLayerTest::GetPhysicalDeviceFeatures2(VkPhysicalDeviceFeatures2 &features2) {
+    if (DeviceValidationVersion() >= VK_API_VERSION_1_1) {
+        vk::GetPhysicalDeviceFeatures2(gpu(), &features2);
+    } else {
+        auto vkGetPhysicalDeviceFeatures2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(
+            vk::GetInstanceProcAddr(instance(), "vkGetPhysicalDeviceFeatures2KHR"));
+        assert(vkGetPhysicalDeviceFeatures2KHR);
+        vkGetPhysicalDeviceFeatures2KHR(gpu(), &features2);
+    }
+    return features2;
+}
+
+template <>
+VkPhysicalDeviceProperties2 VkLayerTest::GetPhysicalDeviceProperties2(VkPhysicalDeviceProperties2 &props2) {
+    if (DeviceValidationVersion() >= VK_API_VERSION_1_1) {
+        vk::GetPhysicalDeviceProperties2(gpu(), &props2);
+    } else {
+        auto vkGetPhysicalDeviceProperties2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2KHR>(
+            vk::GetInstanceProcAddr(instance(), "vkGetPhysicalDeviceProperties2KHR"));
+        assert(vkGetPhysicalDeviceProperties2KHR);
+        vkGetPhysicalDeviceProperties2KHR(gpu(), &props2);
+    }
+    return props2;
+}
+
+bool VkLayerTest::IsDriver(VkDriverId driver_id) {
+    if (VkRenderFramework::IgnoreDisableChecks()) {
+        return false;
+    } else {
+        auto driver_properties = LvlInitStruct<VkPhysicalDeviceDriverProperties>();
+        auto physical_device_properties2 = LvlInitStruct<VkPhysicalDeviceProperties2>(&driver_properties);
+        GetPhysicalDeviceProperties2(physical_device_properties2);
+        return (driver_properties.driverID == driver_id);
+    }
 }
 
 bool VkLayerTest::LoadDeviceProfileLayer(
@@ -1169,11 +1057,14 @@ bool VkLayerTest::LoadDeviceProfileLayer(
         instance(), "vkGetOriginalPhysicalDeviceFormatPropertiesEXT");
 
     if (!(fpvkSetPhysicalDeviceFormatPropertiesEXT) || !(fpvkGetOriginalPhysicalDeviceFormatPropertiesEXT)) {
-        printf("%s Can't find device_profile_api functions; skipped.\n", kSkipPrefix);
-        return 0;
+        printf(
+            "%s Can't find device_profile_api functions; make sure VK_LAYER_PATH is set correctly to where the validation layers "
+            "are built, the device profile layer should be in the same directory.\n",
+            kSkipPrefix);
+        return false;
     }
 
-    return 1;
+    return true;
 }
 
 bool VkLayerTest::LoadDeviceProfileLayer(
@@ -1187,7 +1078,10 @@ bool VkLayerTest::LoadDeviceProfileLayer(
             instance(), "vkGetOriginalPhysicalDeviceFormatProperties2EXT");
 
     if (!(fpvkSetPhysicalDeviceFormatProperties2EXT) || !(fpvkGetOriginalPhysicalDeviceFormatProperties2EXT)) {
-        printf("%s Can't find device_profile_api functions; skipped.\n", kSkipPrefix);
+        printf(
+            "%s Can't find device_profile_api functions; make sure VK_LAYER_PATH is set correctly to where the validation layers "
+            "are built, the device profile layer should be in the same directory.\n",
+            kSkipPrefix);
         return false;
     }
 
@@ -1203,7 +1097,45 @@ bool VkLayerTest::LoadDeviceProfileLayer(PFN_vkSetPhysicalDeviceLimitsEXT &fpvkS
         (PFN_vkGetOriginalPhysicalDeviceLimitsEXT)vk::GetInstanceProcAddr(instance(), "vkGetOriginalPhysicalDeviceLimitsEXT");
 
     if (!(fpvkSetPhysicalDeviceLimitsEXT) || !(fpvkGetOriginalPhysicalDeviceLimitsEXT)) {
-        printf("%s Can't find device_profile_api functions; skipped.\n", kSkipPrefix);
+        printf(
+            "%s Can't find device_profile_api functions; make sure VK_LAYER_PATH is set correctly to where the validation layers "
+            "are built, the device profile layer should be in the same directory.\n",
+            kSkipPrefix);
+        return false;
+    }
+
+    return true;
+}
+
+bool VkLayerTest::LoadDeviceProfileLayer(PFN_vkSetPhysicalDeviceFeaturesEXT &fpvkSetPhysicalDeviceFeaturesEXT,
+                                         PFN_vkGetOriginalPhysicalDeviceFeaturesEXT &fpvkGetOriginalPhysicalDeviceFeaturesEXT) {
+    // Load required functions
+    fpvkSetPhysicalDeviceFeaturesEXT =
+        (PFN_vkSetPhysicalDeviceFeaturesEXT)vk::GetInstanceProcAddr(instance(), "vkSetPhysicalDeviceFeaturesEXT");
+    fpvkGetOriginalPhysicalDeviceFeaturesEXT =
+        (PFN_vkGetOriginalPhysicalDeviceFeaturesEXT)vk::GetInstanceProcAddr(instance(), "vkGetOriginalPhysicalDeviceFeaturesEXT");
+
+    if (!(fpvkSetPhysicalDeviceFeaturesEXT) || !(fpvkGetOriginalPhysicalDeviceFeaturesEXT)) {
+        printf(
+            "%s Can't find device_profile_api functions; make sure VK_LAYER_PATH is set correctly to where the validation layers "
+            "are built, the device profile layer should be in the same directory.\n",
+            kSkipPrefix);
+        return false;
+    }
+
+    return true;
+}
+
+bool VkLayerTest::LoadDeviceProfileLayer(PFN_VkSetPhysicalDeviceProperties2EXT &fpvkSetPhysicalDeviceProperties2EXT) {
+    // Load required functions
+    fpvkSetPhysicalDeviceProperties2EXT =
+        (PFN_VkSetPhysicalDeviceProperties2EXT)vk::GetInstanceProcAddr(instance(), "vkSetPhysicalDeviceProperties2EXT");
+
+    if (!fpvkSetPhysicalDeviceProperties2EXT) {
+        printf(
+            "%s Can't find device_profile_api functions; make sure VK_LAYER_PATH is set correctly to where the validation layers "
+            "are built, the device profile layer should be in the same directory.\n",
+            kSkipPrefix);
         return false;
     }
 
@@ -1217,8 +1149,7 @@ bool VkBufferTest::GetTestConditionValid(VkDeviceObj *aVulkanDevice, eTestEnFlag
     VkDeviceSize offset_limit = 0;
     if (eInvalidMemoryOffset == aTestFlag) {
         VkBuffer vulkanBuffer;
-        VkBufferCreateInfo buffer_create_info = {};
-        buffer_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        VkBufferCreateInfo buffer_create_info = LvlInitStruct<VkBufferCreateInfo>();
         buffer_create_info.size = 32;
         buffer_create_info.usage = aBufferUsage;
 
@@ -1245,8 +1176,7 @@ VkBufferTest::VkBufferTest(VkDeviceObj *aVulkanDevice, VkBufferUsageFlags aBuffe
       InvalidDeleteEn(false),
       VulkanDevice(aVulkanDevice->device()) {
     if (eBindNullBuffer == aTestFlag || eBindFakeBuffer == aTestFlag) {
-        VkMemoryAllocateInfo memory_allocate_info = {};
-        memory_allocate_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        VkMemoryAllocateInfo memory_allocate_info = LvlInitStruct<VkMemoryAllocateInfo>();
         memory_allocate_info.allocationSize = 1;   // fake size -- shouldn't matter for the test
         memory_allocate_info.memoryTypeIndex = 0;  // fake type -- shouldn't matter for the test
         vk::AllocateMemory(VulkanDevice, &memory_allocate_info, nullptr, &VulkanMemory);
@@ -1255,8 +1185,7 @@ VkBufferTest::VkBufferTest(VkDeviceObj *aVulkanDevice, VkBufferUsageFlags aBuffe
 
         vk::BindBufferMemory(VulkanDevice, VulkanBuffer, VulkanMemory, 0);
     } else {
-        VkBufferCreateInfo buffer_create_info = {};
-        buffer_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        VkBufferCreateInfo buffer_create_info = LvlInitStruct<VkBufferCreateInfo>();
         buffer_create_info.size = 32;
         buffer_create_info.usage = aBufferUsage;
 
@@ -1267,8 +1196,7 @@ VkBufferTest::VkBufferTest(VkDeviceObj *aVulkanDevice, VkBufferUsageFlags aBuffe
         VkMemoryRequirements memory_requirements;
         vk::GetBufferMemoryRequirements(VulkanDevice, VulkanBuffer, &memory_requirements);
 
-        VkMemoryAllocateInfo memory_allocate_info = {};
-        memory_allocate_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        VkMemoryAllocateInfo memory_allocate_info = LvlInitStruct<VkMemoryAllocateInfo>();
         memory_allocate_info.allocationSize = memory_requirements.size + eOffsetAlignment;
         bool pass = aVulkanDevice->phy().set_memory_type(memory_requirements.memoryTypeBits, &memory_allocate_info,
                                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
@@ -1356,9 +1284,7 @@ VkRenderPass VkArmBestPracticesLayerTest::CreateRenderPass(VkFormat format, VkAt
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &attachment_reference;
 
-    VkRenderPassCreateInfo rpinf = {
-        VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-    };
+    VkRenderPassCreateInfo rpinf = LvlInitStruct<VkRenderPassCreateInfo>();
     rpinf.attachmentCount = 1;
     rpinf.pAttachments = &attachment;
     rpinf.subpassCount = 1;
@@ -1375,7 +1301,7 @@ VkFramebuffer VkArmBestPracticesLayerTest::CreateFramebuffer(const uint32_t widt
                                                              VkRenderPass renderpass) {
     VkFramebuffer framebuffer{VK_NULL_HANDLE};
 
-    VkFramebufferCreateInfo framebuffer_create_info = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    VkFramebufferCreateInfo framebuffer_create_info = LvlInitStruct<VkFramebufferCreateInfo>();
     framebuffer_create_info.renderPass = renderpass;
     framebuffer_create_info.attachmentCount = 1;
     framebuffer_create_info.pAttachments = &image_view;
@@ -1391,7 +1317,7 @@ VkFramebuffer VkArmBestPracticesLayerTest::CreateFramebuffer(const uint32_t widt
 VkSampler VkArmBestPracticesLayerTest::CreateDefaultSampler() {
     VkSampler sampler{VK_NULL_HANDLE};
 
-    VkSamplerCreateInfo sampler_create_info = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    VkSamplerCreateInfo sampler_create_info = LvlInitStruct<VkSamplerCreateInfo>();
     sampler_create_info.magFilter = VK_FILTER_NEAREST;
     sampler_create_info.minFilter = VK_FILTER_NEAREST;
     sampler_create_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -1550,9 +1476,7 @@ void OneOffDescriptorSet::WriteDescriptorBufferInfo(int binding, VkBuffer buffer
         buffer_infos.emplace_back(buffer_info);
     }
 
-    VkWriteDescriptorSet descriptor_write;
-    memset(&descriptor_write, 0, sizeof(descriptor_write));
-    descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet descriptor_write = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_write.dstSet = set_;
     descriptor_write.dstBinding = binding;
     descriptor_write.dstArrayElement = arrayElement;
@@ -1573,9 +1497,7 @@ void OneOffDescriptorSet::WriteDescriptorBufferView(int binding, VkBufferView bu
         buffer_views.emplace_back(buffer_view);
     }
 
-    VkWriteDescriptorSet descriptor_write;
-    memset(&descriptor_write, 0, sizeof(descriptor_write));
-    descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet descriptor_write = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_write.dstSet = set_;
     descriptor_write.dstBinding = binding;
     descriptor_write.dstArrayElement = arrayElement;
@@ -1602,9 +1524,7 @@ void OneOffDescriptorSet::WriteDescriptorImageInfo(int binding, VkImageView imag
         image_infos.emplace_back(image_info);
     }
 
-    VkWriteDescriptorSet descriptor_write;
-    memset(&descriptor_write, 0, sizeof(descriptor_write));
-    descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet descriptor_write = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_write.dstSet = set_;
     descriptor_write.dstBinding = binding;
     descriptor_write.dstArrayElement = arrayElement;
@@ -1621,7 +1541,8 @@ void OneOffDescriptorSet::UpdateDescriptorSets() {
     vk::UpdateDescriptorSets(device_->handle(), descriptor_writes.size(), descriptor_writes.data(), 0, NULL);
 }
 
-CreatePipelineHelper::CreatePipelineHelper(VkLayerTest &test) : layer_test_(test) {}
+CreatePipelineHelper::CreatePipelineHelper(VkLayerTest &test, uint32_t color_attachments_count)
+    : cb_attachments_(color_attachments_count), layer_test_(test) {}
 
 CreatePipelineHelper::~CreatePipelineHelper() {
     VkDevice device = layer_test_.device();
@@ -1634,15 +1555,14 @@ void CreatePipelineHelper::InitDescriptorSetInfo() {
 }
 
 void CreatePipelineHelper::InitInputAndVertexInfo() {
-    vi_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi_ci_ = LvlInitStruct<VkPipelineVertexInputStateCreateInfo>();
 
-    ia_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia_ci_ = LvlInitStruct<VkPipelineInputAssemblyStateCreateInfo>();
     ia_ci_.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
 }
 
 void CreatePipelineHelper::InitMultisampleInfo() {
-    pipe_ms_state_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    pipe_ms_state_ci_.pNext = nullptr;
+    pipe_ms_state_ci_ = LvlInitStruct<VkPipelineMultisampleStateCreateInfo>();
     pipe_ms_state_ci_.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     pipe_ms_state_ci_.sampleShadingEnable = VK_FALSE;
     pipe_ms_state_ci_.minSampleShading = 1.0;
@@ -1650,7 +1570,7 @@ void CreatePipelineHelper::InitMultisampleInfo() {
 }
 
 void CreatePipelineHelper::InitPipelineLayoutInfo() {
-    pipeline_layout_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipeline_layout_ci_ = LvlInitStruct<VkPipelineLayoutCreateInfo>();
     pipeline_layout_ci_.setLayoutCount = 1;     // Not really changeable because InitState() sets exactly one pSetLayout
     pipeline_layout_ci_.pSetLayouts = nullptr;  // must bound after it is created
 }
@@ -1659,8 +1579,7 @@ void CreatePipelineHelper::InitViewportInfo() {
     viewport_ = {0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 1.0f};
     scissor_ = {{0, 0}, {64, 64}};
 
-    vp_state_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    vp_state_ci_.pNext = nullptr;
+    vp_state_ci_ = LvlInitStruct<VkPipelineViewportStateCreateInfo>();
     vp_state_ci_.viewportCount = 1;
     vp_state_ci_.pViewports = &viewport_;  // ignored if dynamic
     vp_state_ci_.scissorCount = 1;
@@ -1672,16 +1591,17 @@ void CreatePipelineHelper::InitDynamicStateInfo() {
     // during late bind
 }
 
-void CreatePipelineHelper::InitShaderInfo() {
-    vs_.reset(new VkShaderObj(layer_test_.DeviceObj(), bindStateVertShaderText, VK_SHADER_STAGE_VERTEX_BIT, &layer_test_));
-    fs_.reset(new VkShaderObj(layer_test_.DeviceObj(), bindStateFragShaderText, VK_SHADER_STAGE_FRAGMENT_BIT, &layer_test_));
+void CreatePipelineHelper::InitShaderInfo() { ResetShaderInfo(bindStateVertShaderText, bindStateFragShaderText); }
+
+void CreatePipelineHelper::ResetShaderInfo(const char *vertex_shader_text, const char *fragment_shader_text) {
+    vs_.reset(new VkShaderObj(&layer_test_, vertex_shader_text, VK_SHADER_STAGE_VERTEX_BIT));
+    fs_.reset(new VkShaderObj(&layer_test_, fragment_shader_text, VK_SHADER_STAGE_FRAGMENT_BIT));
     // We shouldn't need a fragment shader but add it to be able to run on more devices
     shader_stages_ = {vs_->GetStageCreateInfo(), fs_->GetStageCreateInfo()};
 }
 
 void CreatePipelineHelper::InitRasterizationInfo() {
-    rs_state_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rs_state_ci_.pNext = &line_state_ci_;
+    rs_state_ci_ = LvlInitStruct<VkPipelineRasterizationStateCreateInfo>(&line_state_ci_);
     rs_state_ci_.flags = 0;
     rs_state_ci_.depthClampEnable = VK_FALSE;
     rs_state_ci_.rasterizerDiscardEnable = VK_FALSE;
@@ -1693,8 +1613,7 @@ void CreatePipelineHelper::InitRasterizationInfo() {
 }
 
 void CreatePipelineHelper::InitLineRasterizationInfo() {
-    line_state_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT;
-    line_state_ci_.pNext = nullptr;
+    line_state_ci_ = LvlInitStruct<VkPipelineRasterizationLineStateCreateInfoEXT>();
     line_state_ci_.lineRasterizationMode = VK_LINE_RASTERIZATION_MODE_DEFAULT_EXT;
     line_state_ci_.stippledLineEnable = VK_FALSE;
     line_state_ci_.lineStippleFactor = 0;
@@ -1702,12 +1621,12 @@ void CreatePipelineHelper::InitLineRasterizationInfo() {
 }
 
 void CreatePipelineHelper::InitBlendStateInfo() {
-    cb_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb_ci_ = LvlInitStruct<VkPipelineColorBlendStateCreateInfo>();
     cb_ci_.logicOpEnable = VK_FALSE;
     cb_ci_.logicOp = VK_LOGIC_OP_COPY;  // ignored if enable is VK_FALSE above
-    cb_ci_.attachmentCount = layer_test_.RenderPassInfo().subpassCount;
+    cb_ci_.attachmentCount = cb_attachments_.size();
     ASSERT_TRUE(IsValidVkStruct(layer_test_.RenderPassInfo()));
-    cb_ci_.pAttachments = &cb_attachments_;
+    cb_ci_.pAttachments = cb_attachments_.data();
     for (int i = 0; i < 4; i++) {
         cb_ci_.blendConstants[0] = 1.0F;
     }
@@ -1725,8 +1644,7 @@ void CreatePipelineHelper::InitGraphicsPipelineInfo() {
     //    VkPipelineRasterizationStateCreateInfo
     //    VkPipelineMultisampleStateCreateInfo
     //    VkPipelineColorBlendStateCreateInfo
-    gp_ci_.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    gp_ci_.pNext = nullptr;
+    gp_ci_ = LvlInitStruct<VkGraphicsPipelineCreateInfo>();
     gp_ci_.flags = VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
     gp_ci_.pVertexInputState = &vi_ci_;
     gp_ci_.pInputAssemblyState = &ia_ci_;
@@ -1741,8 +1659,7 @@ void CreatePipelineHelper::InitGraphicsPipelineInfo() {
 }
 
 void CreatePipelineHelper::InitPipelineCacheInfo() {
-    pc_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-    pc_ci_.pNext = nullptr;
+    pc_ci_ = LvlInitStruct<VkPipelineCacheCreateInfo>();
     pc_ci_.flags = 0;
     pc_ci_.initialDataSize = 0;
     pc_ci_.pInitialData = nullptr;
@@ -1767,25 +1684,139 @@ void CreatePipelineHelper::InitInfo() {
     InitPipelineCacheInfo();
 }
 
+void CreatePipelineHelper::InitVertexInputLibInfo(void *p_next) {
+    InitDescriptorSetInfo();
+    InitInputAndVertexInfo();
+    InitMultisampleInfo();
+    InitPipelineLayoutInfo();
+    InitViewportInfo();
+    InitDynamicStateInfo();
+    InitRasterizationInfo();
+    InitLineRasterizationInfo();
+    InitBlendStateInfo();
+
+    gpl_info.emplace(LvlInitStruct<VkGraphicsPipelineLibraryCreateInfoEXT>(p_next));
+    gpl_info->flags = VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT;
+
+    gp_ci_ = LvlInitStruct<VkGraphicsPipelineCreateInfo>(&gpl_info);
+    gp_ci_.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+    gp_ci_.pVertexInputState = &vi_ci_;
+    gp_ci_.pInputAssemblyState = &ia_ci_;
+
+    InitPipelineCacheInfo();
+}
+
+void CreatePipelineHelper::InitPreRasterLibInfo(uint32_t count, const VkPipelineShaderStageCreateInfo *info, void *p_next) {
+    InitDescriptorSetInfo();
+    InitInputAndVertexInfo();
+    InitMultisampleInfo();
+    InitPipelineLayoutInfo();
+    InitViewportInfo();
+    InitDynamicStateInfo();
+    InitRasterizationInfo();
+    InitLineRasterizationInfo();
+    InitBlendStateInfo();
+
+    gpl_info.emplace(LvlInitStruct<VkGraphicsPipelineLibraryCreateInfoEXT>(p_next));
+    gpl_info->flags = VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT;
+
+    gp_ci_ = LvlInitStruct<VkGraphicsPipelineCreateInfo>(&gpl_info);
+    gp_ci_.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+    gp_ci_.pViewportState = &vp_state_ci_;
+    gp_ci_.pRasterizationState = &rs_state_ci_;
+    gp_ci_.renderPass = layer_test_.renderPass();
+    gp_ci_.subpass = 0;
+    gp_ci_.stageCount = count;
+    gp_ci_.pStages = info;
+
+    InitPipelineCacheInfo();
+}
+
+void CreatePipelineHelper::InitFragmentLibInfo(uint32_t count, const VkPipelineShaderStageCreateInfo *info, void *p_next) {
+    InitDescriptorSetInfo();
+    InitInputAndVertexInfo();
+    InitMultisampleInfo();
+    InitPipelineLayoutInfo();
+    InitViewportInfo();
+    InitDynamicStateInfo();
+    InitRasterizationInfo();
+    InitLineRasterizationInfo();
+    InitBlendStateInfo();
+
+    gpl_info.emplace(LvlInitStruct<VkGraphicsPipelineLibraryCreateInfoEXT>(p_next));
+    gpl_info->flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
+
+    gp_ci_ = LvlInitStruct<VkGraphicsPipelineCreateInfo>(&gpl_info);
+    gp_ci_.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+    //  gp_ci_.pTessellationState = nullptr; // TODO
+    gp_ci_.pViewportState = &vp_state_ci_;
+    gp_ci_.pRasterizationState = &rs_state_ci_;
+
+    // TODO renderPass _can_ be null
+    gp_ci_.renderPass = layer_test_.renderPass();
+    gp_ci_.subpass = 0;
+
+    // TODO if renderPass is null, MS info is not needed
+    gp_ci_.pMultisampleState = &pipe_ms_state_ci_;
+
+    gp_ci_.stageCount = count;
+    gp_ci_.pStages = info;
+
+    InitPipelineCacheInfo();
+}
+
+void CreatePipelineHelper::InitFragmentOutputLibInfo(void *p_next) {
+    InitDescriptorSetInfo();
+    InitInputAndVertexInfo();
+    InitMultisampleInfo();
+    InitPipelineLayoutInfo();
+    InitViewportInfo();
+    InitDynamicStateInfo();
+    InitRasterizationInfo();
+    InitLineRasterizationInfo();
+    InitBlendStateInfo();
+
+    gpl_info.emplace(LvlInitStruct<VkGraphicsPipelineLibraryCreateInfoEXT>(p_next));
+    gpl_info->flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT;
+
+    gp_ci_ = LvlInitStruct<VkGraphicsPipelineCreateInfo>(&gpl_info);
+    gp_ci_.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
+    gp_ci_.pColorBlendState = &cb_ci_;
+    gp_ci_.pMultisampleState = &pipe_ms_state_ci_;
+    gp_ci_.renderPass = layer_test_.renderPass();
+    gp_ci_.subpass = 0;
+
+    InitPipelineCacheInfo();
+}
+
 void CreatePipelineHelper::InitState() {
-    VkResult err;
     descriptor_set_.reset(new OneOffDescriptorSet(layer_test_.DeviceObj(), dsl_bindings_));
     ASSERT_TRUE(descriptor_set_->Initialized());
 
     const std::vector<VkPushConstantRange> push_ranges(
         pipeline_layout_ci_.pPushConstantRanges,
         pipeline_layout_ci_.pPushConstantRanges + pipeline_layout_ci_.pushConstantRangeCount);
-    pipeline_layout_ = VkPipelineLayoutObj(layer_test_.DeviceObj(), {&descriptor_set_->layout_}, push_ranges);
+    pipeline_layout_ =
+        VkPipelineLayoutObj(layer_test_.DeviceObj(), {&descriptor_set_->layout_}, push_ranges, pipeline_layout_ci_.flags);
 
-    err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
+    InitPipelineCache();
+}
+
+void CreatePipelineHelper::InitPipelineCache() {
+    if (pipeline_cache_ != VK_NULL_HANDLE) {
+        vk::DestroyPipelineCache(layer_test_.device(), pipeline_cache_, nullptr);
+    }
+    VkResult err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
     ASSERT_VK_SUCCESS(err);
 }
 
 void CreatePipelineHelper::LateBindPipelineInfo() {
     // By value or dynamically located items must be late bound
     gp_ci_.layout = pipeline_layout_.handle();
-    gp_ci_.stageCount = shader_stages_.size();
-    gp_ci_.pStages = shader_stages_.data();
+    if (gp_ci_.stageCount == 0) {
+        gp_ci_.stageCount = shader_stages_.size();
+        gp_ci_.pStages = shader_stages_.data();
+    }
     if ((gp_ci_.pTessellationState == nullptr) && IsValidVkStruct(tess_ci_)) {
         gp_ci_.pTessellationState = &tess_ci_;
     }
@@ -1823,25 +1854,23 @@ void CreateComputePipelineHelper::InitDescriptorSetInfo() {
 }
 
 void CreateComputePipelineHelper::InitPipelineLayoutInfo() {
-    pipeline_layout_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipeline_layout_ci_ = LvlInitStruct<VkPipelineLayoutCreateInfo>();
     pipeline_layout_ci_.setLayoutCount = 1;     // Not really changeable because InitState() sets exactly one pSetLayout
     pipeline_layout_ci_.pSetLayouts = nullptr;  // must bound after it is created
 }
 
 void CreateComputePipelineHelper::InitShaderInfo() {
-    cs_.reset(new VkShaderObj(layer_test_.DeviceObj(), bindStateMinimalShaderText, VK_SHADER_STAGE_COMPUTE_BIT, &layer_test_));
+    cs_.reset(new VkShaderObj(&layer_test_, bindStateMinimalShaderText, VK_SHADER_STAGE_COMPUTE_BIT));
     // We shouldn't need a fragment shader but add it to be able to run on more devices
 }
 
 void CreateComputePipelineHelper::InitComputePipelineInfo() {
-    cp_ci_.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cp_ci_.pNext = nullptr;
+    cp_ci_ = LvlInitStruct<VkComputePipelineCreateInfo>();
     cp_ci_.flags = 0;
 }
 
 void CreateComputePipelineHelper::InitPipelineCacheInfo() {
-    pc_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-    pc_ci_.pNext = nullptr;
+    pc_ci_ = LvlInitStruct<VkPipelineCacheCreateInfo>();
     pc_ci_.flags = 0;
     pc_ci_.initialDataSize = 0;
     pc_ci_.pInitialData = nullptr;
@@ -1856,7 +1885,6 @@ void CreateComputePipelineHelper::InitInfo() {
 }
 
 void CreateComputePipelineHelper::InitState() {
-    VkResult err;
     descriptor_set_.reset(new OneOffDescriptorSet(layer_test_.DeviceObj(), dsl_bindings_));
     ASSERT_TRUE(descriptor_set_->Initialized());
 
@@ -1865,7 +1893,14 @@ void CreateComputePipelineHelper::InitState() {
         pipeline_layout_ci_.pPushConstantRanges + pipeline_layout_ci_.pushConstantRangeCount);
     pipeline_layout_ = VkPipelineLayoutObj(layer_test_.DeviceObj(), {&descriptor_set_->layout_}, push_ranges);
 
-    err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
+    InitPipelineCache();
+}
+
+void CreateComputePipelineHelper::InitPipelineCache() {
+    if (pipeline_cache_ != VK_NULL_HANDLE) {
+        vk::DestroyPipelineCache(layer_test_.device(), pipeline_cache_, nullptr);
+    }
+    VkResult err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
     ASSERT_VK_SUCCESS(err);
 }
 
@@ -1923,8 +1958,7 @@ bool CreateNVRayTracingPipelineHelper::InitDeviceExtensions(VkLayerTest &test, s
 
 void CreateNVRayTracingPipelineHelper::InitShaderGroups() {
     {
-        VkRayTracingShaderGroupCreateInfoNV group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        VkRayTracingShaderGroupCreateInfoNV group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_NV;
         group.generalShader = 0;
         group.closestHitShader = VK_SHADER_UNUSED_NV;
@@ -1933,8 +1967,7 @@ void CreateNVRayTracingPipelineHelper::InitShaderGroups() {
         groups_.push_back(group);
     }
     {
-        VkRayTracingShaderGroupCreateInfoNV group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        VkRayTracingShaderGroupCreateInfoNV group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_NV;
         group.generalShader = VK_SHADER_UNUSED_NV;
         group.closestHitShader = 1;
@@ -1943,8 +1976,7 @@ void CreateNVRayTracingPipelineHelper::InitShaderGroups() {
         groups_.push_back(group);
     }
     {
-        VkRayTracingShaderGroupCreateInfoNV group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        VkRayTracingShaderGroupCreateInfoNV group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_NV;
         group.generalShader = 2;
         group.closestHitShader = VK_SHADER_UNUSED_NV;
@@ -1956,8 +1988,7 @@ void CreateNVRayTracingPipelineHelper::InitShaderGroups() {
 
 void CreateNVRayTracingPipelineHelper::InitShaderGroupsKHR() {
     {
-        VkRayTracingShaderGroupCreateInfoKHR group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+        VkRayTracingShaderGroupCreateInfoKHR group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoKHR>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
         group.generalShader = 0;
         group.closestHitShader = VK_SHADER_UNUSED_KHR;
@@ -1966,8 +1997,7 @@ void CreateNVRayTracingPipelineHelper::InitShaderGroupsKHR() {
         groups_KHR_.push_back(group);
     }
     {
-        VkRayTracingShaderGroupCreateInfoKHR group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+        VkRayTracingShaderGroupCreateInfoKHR group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoKHR>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
         group.generalShader = VK_SHADER_UNUSED_KHR;
         group.closestHitShader = 1;
@@ -1976,8 +2006,7 @@ void CreateNVRayTracingPipelineHelper::InitShaderGroupsKHR() {
         groups_KHR_.push_back(group);
     }
     {
-        VkRayTracingShaderGroupCreateInfoKHR group = {};
-        group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+        VkRayTracingShaderGroupCreateInfoKHR group = LvlInitStruct<VkRayTracingShaderGroupCreateInfoKHR>();
         group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
         group.generalShader = 2;
         group.closestHitShader = VK_SHADER_UNUSED_KHR;
@@ -1993,10 +2022,69 @@ void CreateNVRayTracingPipelineHelper::InitDescriptorSetInfo() {
     };
 }
 
+void CreateNVRayTracingPipelineHelper::InitDescriptorSetInfoKHR() {
+    dsl_bindings_ = {
+        {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr},
+    };
+}
+
 void CreateNVRayTracingPipelineHelper::InitPipelineLayoutInfo() {
-    pipeline_layout_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipeline_layout_ci_ = LvlInitStruct<VkPipelineLayoutCreateInfo>();
     pipeline_layout_ci_.setLayoutCount = 1;     // Not really changeable because InitState() sets exactly one pSetLayout
     pipeline_layout_ci_.pSetLayouts = nullptr;  // must bound after it is created
+}
+
+void CreateNVRayTracingPipelineHelper::InitShaderInfoKHR() {
+    static const char rayGenShaderText[] = R"glsl(
+        #version 460 core
+        #extension GL_EXT_ray_tracing : enable
+        layout(set = 0, binding = 0, rgba8) uniform image2D image;
+        layout(set = 0, binding = 1) uniform accelerationStructureEXT as;
+
+        layout(location = 0) rayPayloadEXT float payload;
+
+        void main()
+        {
+           vec4 col = vec4(0, 0, 0, 1);
+
+           vec3 origin = vec3(float(gl_LaunchIDEXT.x)/float(gl_LaunchSizeEXT.x), float(gl_LaunchIDEXT.y)/float(gl_LaunchSizeEXT.y), 1.0);
+           vec3 dir = vec3(0.0, 0.0, -1.0);
+
+           payload = 0.5;
+           traceRayEXT(as, gl_RayFlagsCullBackFacingTrianglesEXT, 0xff, 0, 1, 0, origin, 0.0, dir, 1000.0, 0);
+
+           col.y = payload;
+
+           imageStore(image, ivec2(gl_LaunchIDEXT.xy), col);
+        }
+    )glsl";
+
+    static char const closestHitShaderText[] = R"glsl(
+        #version 460
+        #extension GL_EXT_ray_tracing : enable
+        layout(location = 0) rayPayloadInEXT float hitValue;
+
+        void main() {
+            hitValue = 1.0;
+        }
+    )glsl";
+
+    static char const missShaderText[] = R"glsl(
+        #version 460 core
+        #extension GL_EXT_ray_tracing : enable
+        layout(location = 0) rayPayloadInEXT float hitValue;
+
+        void main() {
+            hitValue = 0.0;
+        }
+    )glsl";
+
+    rgs_.reset(new VkShaderObj(&layer_test_, rayGenShaderText, VK_SHADER_STAGE_RAYGEN_BIT_KHR, SPV_ENV_VULKAN_1_2));
+    chs_.reset(new VkShaderObj(&layer_test_, closestHitShaderText, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, SPV_ENV_VULKAN_1_2));
+    mis_.reset(new VkShaderObj(&layer_test_, missShaderText, VK_SHADER_STAGE_MISS_BIT_KHR, SPV_ENV_VULKAN_1_2));
+
+    shader_stages_ = {rgs_->GetStageCreateInfo(), chs_->GetStageCreateInfo(), mis_->GetStageCreateInfo()};
 }
 
 void CreateNVRayTracingPipelineHelper::InitShaderInfo() {  // DONE
@@ -2044,15 +2132,15 @@ void CreateNVRayTracingPipelineHelper::InitShaderInfo() {  // DONE
         }
     )glsl";
 
-    rgs_.reset(new VkShaderObj(layer_test_.DeviceObj(), rayGenShaderText, VK_SHADER_STAGE_RAYGEN_BIT_NV, &layer_test_));
-    chs_.reset(new VkShaderObj(layer_test_.DeviceObj(), closestHitShaderText, VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV, &layer_test_));
-    mis_.reset(new VkShaderObj(layer_test_.DeviceObj(), missShaderText, VK_SHADER_STAGE_MISS_BIT_NV, &layer_test_));
+    rgs_.reset(new VkShaderObj(&layer_test_, rayGenShaderText, VK_SHADER_STAGE_RAYGEN_BIT_NV));
+    chs_.reset(new VkShaderObj(&layer_test_, closestHitShaderText, VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV));
+    mis_.reset(new VkShaderObj(&layer_test_, missShaderText, VK_SHADER_STAGE_MISS_BIT_NV));
 
     shader_stages_ = {rgs_->GetStageCreateInfo(), chs_->GetStageCreateInfo(), mis_->GetStageCreateInfo()};
 }
 
 void CreateNVRayTracingPipelineHelper::InitNVRayTracingPipelineInfo() {
-    rp_ci_.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV;
+    rp_ci_ = LvlInitStruct<VkRayTracingPipelineCreateInfoNV>();
     rp_ci_.maxRecursionDepth = 0;
     rp_ci_.stageCount = shader_stages_.size();
     rp_ci_.pStages = shader_stages_.data();
@@ -2061,7 +2149,7 @@ void CreateNVRayTracingPipelineHelper::InitNVRayTracingPipelineInfo() {
 }
 
 void CreateNVRayTracingPipelineHelper::InitKHRRayTracingPipelineInfo() {
-    rp_ci_KHR_.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
+    rp_ci_KHR_ = LvlInitStruct<VkRayTracingPipelineCreateInfoKHR>();
     rp_ci_KHR_.maxPipelineRayRecursionDepth = 0;
     rp_ci_KHR_.stageCount = shader_stages_.size();
     rp_ci_KHR_.pStages = shader_stages_.data();
@@ -2070,8 +2158,7 @@ void CreateNVRayTracingPipelineHelper::InitKHRRayTracingPipelineInfo() {
 }
 
 void CreateNVRayTracingPipelineHelper::InitPipelineCacheInfo() {
-    pc_ci_.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-    pc_ci_.pNext = nullptr;
+    pc_ci_ = LvlInitStruct<VkPipelineCacheCreateInfo>();
     pc_ci_.flags = 0;
     pc_ci_.initialDataSize = 0;
     pc_ci_.pInitialData = nullptr;
@@ -2079,21 +2166,27 @@ void CreateNVRayTracingPipelineHelper::InitPipelineCacheInfo() {
 
 void CreateNVRayTracingPipelineHelper::InitInfo(bool isKHR) {
     isKHR ? InitShaderGroupsKHR() : InitShaderGroups();
-    InitDescriptorSetInfo();
+    isKHR ? InitDescriptorSetInfoKHR() : InitDescriptorSetInfo();
     InitPipelineLayoutInfo();
-    InitShaderInfo();
+    isKHR ? InitShaderInfoKHR() : InitShaderInfo();
     isKHR ? InitKHRRayTracingPipelineInfo() : InitNVRayTracingPipelineInfo();
     InitPipelineCacheInfo();
 }
 
 void CreateNVRayTracingPipelineHelper::InitState() {
-    VkResult err;
     descriptor_set_.reset(new OneOffDescriptorSet(layer_test_.DeviceObj(), dsl_bindings_));
     ASSERT_TRUE(descriptor_set_->Initialized());
 
     pipeline_layout_ = VkPipelineLayoutObj(layer_test_.DeviceObj(), {&descriptor_set_->layout_});
 
-    err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
+    InitPipelineCache();
+}
+
+void CreateNVRayTracingPipelineHelper::InitPipelineCache() {
+    if (pipeline_cache_ != VK_NULL_HANDLE) {
+        vk::DestroyPipelineCache(layer_test_.device(), pipeline_cache_, nullptr);
+    }
+    VkResult err = vk::CreatePipelineCache(layer_test_.device(), &pc_ci_, NULL, &pipeline_cache_);
     ASSERT_VK_SUCCESS(err);
 }
 
@@ -2231,17 +2324,14 @@ BarrierQueueFamilyBase::QueueFamilyObjs *BarrierQueueFamilyBase::GetQueueFamilyI
     return qf;
 }
 
-void BarrierQueueFamilyTestHelper::operator()(std::string img_err, std::string buf_err, uint32_t src, uint32_t dst, bool positive,
+void BarrierQueueFamilyTestHelper::operator()(std::string img_err, std::string buf_err, uint32_t src, uint32_t dst,
                                               uint32_t queue_family_index, Modifier mod) {
     auto &monitor = context_->layer_test->Monitor();
     const bool has_img_err = img_err.size() > 0;
     const bool has_buf_err = buf_err.size() > 0;
+    bool positive = !has_img_err && !has_buf_err;
     if (has_img_err) monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, img_err);
     if (has_buf_err) monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, buf_err);
-    if (!(has_img_err || has_buf_err)) {
-        monitor.ExpectSuccess();
-        positive = true;
-    }
 
     image_barrier_.srcQueueFamilyIndex = src;
     image_barrier_.dstQueueFamilyIndex = dst;
@@ -2270,19 +2360,24 @@ void BarrierQueueFamilyTestHelper::operator()(std::string img_err, std::string b
         }
     }
 
-    if (positive) {
-        monitor.VerifyNotFound();
-    } else {
+    if (!positive) {
         monitor.VerifyFound();
     }
     context_->Reset();
 };
 
-void Barrier2QueueFamilyTestHelper::operator()(std::string img_err, std::string buf_err, uint32_t src, uint32_t dst, bool positive,
+void Barrier2QueueFamilyTestHelper::operator()(std::string img_err, std::string buf_err, uint32_t src, uint32_t dst,
                                                uint32_t queue_family_index, Modifier mod) {
     auto &monitor = context_->layer_test->Monitor();
-    if (img_err.length()) monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, img_err);
-    if (buf_err.length()) monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, buf_err);
+    bool positive = true;
+    if (img_err.length()) {
+        monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, img_err);
+        positive = false;
+    }
+    if (buf_err.length()) {
+        monitor.SetDesiredFailureMsg(kErrorBit | kWarningBit, buf_err);
+        positive = false;
+    }
 
     image_barrier_.srcQueueFamilyIndex = src;
     image_barrier_.dstQueueFamilyIndex = dst;
@@ -2316,102 +2411,76 @@ void Barrier2QueueFamilyTestHelper::operator()(std::string img_err, std::string 
         }
     }
 
-    if (positive) {
-        monitor.VerifyNotFound();
-    } else {
+    if (!positive) {
         monitor.VerifyFound();
     }
     context_->Reset();
 };
 
-bool InitFrameworkForRayTracingTest(VkRenderFramework *renderFramework, bool isKHR,
-                                    std::vector<const char *> &instance_extension_names,
-                                    std::vector<const char *> &device_extension_names, void *user_data, bool need_gpu_validation,
-                                    bool need_push_descriptors, bool deferred_state_init, VkPhysicalDeviceFeatures2KHR *features2) {
-    const std::array<const char *, 1> required_instance_extensions = {{VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME}};
-    for (const char *required_instance_extension : required_instance_extensions) {
-        if (renderFramework->InstanceExtensionSupported(required_instance_extension)) {
-            instance_extension_names.push_back(required_instance_extension);
-        } else {
-            printf("%s %s instance extension not supported, skipping test\n", kSkipPrefix, required_instance_extension);
-            return false;
-        }
+bool InitFrameworkForRayTracingTest(VkRenderFramework *framework, bool is_khr, VkPhysicalDeviceFeatures2KHR *features2,
+                                    VkValidationFeaturesEXT *enabled_features, bool mockicd_valid) {
+    framework->AddRequiredExtensions(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    framework->AddRequiredExtensions(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
+    if (is_khr) {
+        framework->AddRequiredExtensions(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_SPIRV_1_4_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        framework->AddRequiredExtensions(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+    } else {
+        framework->AddRequiredExtensions(VK_NV_RAY_TRACING_EXTENSION_NAME);
     }
 
-    VkValidationFeatureEnableEXT enables[] = {VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT};
-    VkValidationFeatureDisableEXT disables[] = {
-        VK_VALIDATION_FEATURE_DISABLE_THREAD_SAFETY_EXT, VK_VALIDATION_FEATURE_DISABLE_API_PARAMETERS_EXT,
-        VK_VALIDATION_FEATURE_DISABLE_OBJECT_LIFETIMES_EXT, VK_VALIDATION_FEATURE_DISABLE_CORE_CHECKS_EXT};
-    VkValidationFeaturesEXT features = {};
-    features.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
-    features.enabledValidationFeatureCount = 1;
-    features.pEnabledValidationFeatures = enables;
-    features.disabledValidationFeatureCount = 4;
-    features.pDisabledValidationFeatures = disables;
+    framework->InitFramework(&framework->Monitor(), enabled_features);
+    if (!framework->AreRequiredExtensionsEnabled()) {
+        printf("%s %s device extension not supported, skipping test\n", kSkipPrefix,
+               framework->RequiredExtensionsNotSupported().c_str());
+        return false;
+    }
 
-    VkValidationFeaturesEXT *enabled_features = need_gpu_validation ? &features : nullptr;
-
-    renderFramework->InitFramework(user_data, enabled_features);
-
-    if (renderFramework->IsPlatform(kMockICD) || renderFramework->DeviceSimulation()) {
+    if (!mockicd_valid && (framework->IsPlatform(kMockICD) || framework->DeviceSimulation())) {
         printf("%s Test not supported by MockICD, skipping tests\n", kSkipPrefix);
         return false;
     }
 
-    std::vector<const char *> required_device_extensions;
-    required_device_extensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
-    if (isKHR) {
-        required_device_extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_SPIRV_1_4_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
-        required_device_extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
-    } else {
-        required_device_extensions.push_back(VK_NV_RAY_TRACING_EXTENSION_NAME);
-    }
-    if (need_push_descriptors) {
-        required_device_extensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
-    }
 
-    for (const char *required_device_extension : required_device_extensions) {
-        if (renderFramework->DeviceExtensionSupported(renderFramework->gpu(), nullptr, required_device_extension)) {
-            device_extension_names.push_back(required_device_extension);
-        } else {
-            printf("%s %s device extension not supported, skipping test\n", kSkipPrefix, required_device_extension);
-            return false;
-        }
-    }
     if (features2) {
         // extension enabled as dependency of RT extension
         auto vkGetPhysicalDeviceFeatures2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(
-            vk::GetInstanceProcAddr(renderFramework->instance(), "vkGetPhysicalDeviceFeatures2KHR"));
+            vk::GetInstanceProcAddr(framework->instance(), "vkGetPhysicalDeviceFeatures2KHR"));
         assert(vkGetPhysicalDeviceFeatures2KHR);
-        vkGetPhysicalDeviceFeatures2KHR(renderFramework->gpu(), features2);
+        vkGetPhysicalDeviceFeatures2KHR(framework->gpu(), features2);
     }
-    if (!deferred_state_init) renderFramework->InitState(nullptr, features2);
     return true;
 }
 
 void GetSimpleGeometryForAccelerationStructureTests(const VkDeviceObj &device, VkBufferObj *vbo, VkBufferObj *ibo,
-                                                    VkGeometryNV *geometry) {
-    vbo->init(device, 1024, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-              VK_BUFFER_USAGE_RAY_TRACING_BIT_NV | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
-    ibo->init(device, 1024, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-              VK_BUFFER_USAGE_RAY_TRACING_BIT_NV | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+                                                    VkGeometryNV *geometry, VkDeviceSize offset, bool buffer_device_address) {
+    VkBufferUsageFlags usage =
+        VK_BUFFER_USAGE_RAY_TRACING_BIT_NV | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    auto alloc_flags = LvlInitStruct<VkMemoryAllocateFlagsInfo>();
+    void *alloc_pnext = nullptr;
+    if (buffer_device_address) {
+        usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        alloc_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT_KHR;
+        alloc_pnext = &alloc_flags;
+    }
+    alloc_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT_KHR;
+    vbo->init(device, 1024, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, usage, alloc_pnext);
+    ibo->init(device, 1024, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, usage, alloc_pnext);
 
     const std::vector<float> vertices = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f};
     const std::vector<uint32_t> indicies = {0, 1, 2};
 
     uint8_t *mapped_vbo_buffer_data = (uint8_t *)vbo->memory().map();
-    std::memcpy(mapped_vbo_buffer_data, (uint8_t *)vertices.data(), sizeof(float) * vertices.size());
+    std::memcpy(mapped_vbo_buffer_data + offset, (uint8_t *)vertices.data(), sizeof(float) * vertices.size());
     vbo->memory().unmap();
 
     uint8_t *mapped_ibo_buffer_data = (uint8_t *)ibo->memory().map();
-    std::memcpy(mapped_ibo_buffer_data, (uint8_t *)indicies.data(), sizeof(uint32_t) * indicies.size());
+    std::memcpy(mapped_ibo_buffer_data + offset, (uint8_t *)indicies.data(), sizeof(uint32_t) * indicies.size());
     ibo->memory().unmap();
 
     *geometry = {};
@@ -2434,16 +2503,9 @@ void GetSimpleGeometryForAccelerationStructureTests(const VkDeviceObj &device, V
 }
 
 void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
-    std::array<const char *, 1> required_instance_extensions = {{VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME}};
-    for (auto instance_extension : required_instance_extensions) {
-        if (InstanceExtensionSupported(instance_extension)) {
-            m_instance_extension_names.push_back(instance_extension);
-        } else {
-            printf("%s Did not find required instance extension %s; skipped.\n", kSkipPrefix, instance_extension);
-            return;
-        }
-    }
-
+    AddRequiredExtensions(VK_NV_RAY_TRACING_EXTENSION_NAME);
+    AddRequiredExtensions(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
+    AddOptionalExtensions(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
     VkValidationFeatureEnableEXT validation_feature_enables[] = {VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT};
     VkValidationFeatureDisableEXT validation_feature_disables[] = {
         VK_VALIDATION_FEATURE_DISABLE_THREAD_SAFETY_EXT, VK_VALIDATION_FEATURE_DISABLE_API_PARAMETERS_EXT,
@@ -2454,35 +2516,20 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     validation_features.pEnabledValidationFeatures = validation_feature_enables;
     validation_features.disabledValidationFeatureCount = 4;
     validation_features.pDisabledValidationFeatures = validation_feature_disables;
-    bool descriptor_indexing = CheckDescriptorIndexingSupportAndInitFramework(
-        this, m_instance_extension_names, m_device_extension_names, gpu_assisted ? &validation_features : nullptr, m_errorMonitor);
+    ASSERT_NO_FATAL_FAILURE(InitFramework(m_errorMonitor, gpu_assisted ? &validation_features : nullptr));
+    bool descriptor_indexing = IsExtensionsEnabled(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+    if (!AreRequiredExtensionsEnabled()) {
+        GTEST_SKIP() << RequiredExtensionsNotSupported() << " not supported";
+    }
 
     if (IsPlatform(kMockICD) || DeviceSimulation()) {
-        printf("%s Test not supported by MockICD, skipping tests\n", kSkipPrefix);
-        return;
+        GTEST_SKIP() << "Test not supported by MockICD";
     }
 
-    std::array<const char *, 2> required_device_extensions = {
-        {VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VK_NV_RAY_TRACING_EXTENSION_NAME}};
-    for (auto device_extension : required_device_extensions) {
-        if (DeviceExtensionSupported(gpu(), nullptr, device_extension)) {
-            m_device_extension_names.push_back(device_extension);
-        } else {
-            printf("%s %s Extension not supported, skipping tests\n", kSkipPrefix, device_extension);
-            return;
-        }
-    }
-
-    VkPhysicalDeviceFeatures2KHR features2 = {};
-    auto indexing_features = LvlInitStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>();
+    VkPhysicalDeviceFeatures2KHR features2 = LvlInitStruct<VkPhysicalDeviceFeatures2KHR>();
     if (descriptor_indexing) {
-        PFN_vkGetPhysicalDeviceFeatures2KHR vkGetPhysicalDeviceFeatures2KHR =
-            (PFN_vkGetPhysicalDeviceFeatures2KHR)vk::GetInstanceProcAddr(instance(), "vkGetPhysicalDeviceFeatures2KHR");
-        ASSERT_TRUE(vkGetPhysicalDeviceFeatures2KHR != nullptr);
-
-        features2 = LvlInitStruct<VkPhysicalDeviceFeatures2KHR>(&indexing_features);
-        vkGetPhysicalDeviceFeatures2KHR(gpu(), &features2);
-
+        auto indexing_features = LvlInitStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>();
+        features2 = GetPhysicalDeviceFeatures2(indexing_features);
         if (!indexing_features.runtimeDescriptorArray || !indexing_features.descriptorBindingPartiallyBound ||
             !indexing_features.descriptorBindingSampledImageUpdateAfterBind ||
             !indexing_features.descriptorBindingVariableDescriptorCount) {
@@ -2490,6 +2537,7 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
             descriptor_indexing = false;
         }
     }
+
     VkCommandPoolCreateFlags pool_flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     ASSERT_NO_FATAL_FAILURE(InitState(nullptr, &features2, pool_flags));
 
@@ -2564,15 +2612,13 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     geometry.geometry.aabbs.stride = static_cast<VkDeviceSize>(sizeof(AABB));
     geometry.flags = 0;
 
-    VkAccelerationStructureInfoNV bot_level_as_info = {};
-    bot_level_as_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_INFO_NV;
+    VkAccelerationStructureInfoNV bot_level_as_info = LvlInitStruct<VkAccelerationStructureInfoNV>();
     bot_level_as_info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_NV;
     bot_level_as_info.instanceCount = 0;
     bot_level_as_info.geometryCount = 1;
     bot_level_as_info.pGeometries = &geometry;
 
-    VkAccelerationStructureCreateInfoNV bot_level_as_create_info = {};
-    bot_level_as_create_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_NV;
+    VkAccelerationStructureCreateInfoNV bot_level_as_create_info = LvlInitStruct<VkAccelerationStructureCreateInfoNV>();
     bot_level_as_create_info.info = bot_level_as_info;
 
     VkAccelerationStructureObj bot_level_as(*m_device, bot_level_as_create_info);
@@ -2604,14 +2650,12 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     std::memcpy(mapped_instance_buffer_data, (uint8_t *)instances.data(), static_cast<std::size_t>(instance_buffer_size));
     instance_buffer.memory().unmap();
 
-    VkAccelerationStructureInfoNV top_level_as_info = {};
-    top_level_as_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_INFO_NV;
+    VkAccelerationStructureInfoNV top_level_as_info = LvlInitStruct<VkAccelerationStructureInfoNV>();
     top_level_as_info.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_NV;
     top_level_as_info.instanceCount = 1;
     top_level_as_info.geometryCount = 0;
 
-    VkAccelerationStructureCreateInfoNV top_level_as_create_info = {};
-    top_level_as_create_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_NV;
+    VkAccelerationStructureCreateInfoNV top_level_as_create_info = LvlInitStruct<VkAccelerationStructureCreateInfoNV>();
     top_level_as_create_info.info = top_level_as_info;
 
     VkAccelerationStructureObj top_level_as(*m_device, top_level_as_create_info);
@@ -2627,8 +2671,7 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     ray_tracing_command_buffer.BuildAccelerationStructure(&bot_level_as, scratch_buffer.handle());
 
     // Barrier to prevent using scratch buffer for top level build before bottom level build finishes
-    VkMemoryBarrier memory_barrier = {};
-    memory_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    VkMemoryBarrier memory_barrier = LvlInitStruct<VkMemoryBarrier>();
     memory_barrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_NV | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_NV;
     memory_barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_NV | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_NV;
     ray_tracing_command_buffer.PipelineBarrier(VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_NV,
@@ -2640,13 +2683,11 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
 
     ray_tracing_command_buffer.end();
 
-    VkSubmitInfo submit_info = {};
-    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    VkSubmitInfo submit_info = LvlInitStruct<VkSubmitInfo>();
     submit_info.commandBufferCount = 1;
     submit_info.pCommandBuffers = &ray_tracing_command_buffer.handle();
     vk::QueueSubmit(ray_tracing_queue, 1, &submit_info, VK_NULL_HANDLE);
     vk::QueueWaitIdle(ray_tracing_queue);
-    m_errorMonitor->VerifyNotFound();
 
     VkTextureObj texture(m_device, nullptr);
     VkSamplerObj sampler(m_device);
@@ -2678,8 +2719,7 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
         ds_binding_flags[1] = 0;
         ds_binding_flags[2] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT_EXT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT_EXT;
 
-        layout_createinfo_binding_flags[0].sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO_EXT;
-        layout_createinfo_binding_flags[0].pNext = NULL;
+        layout_createinfo_binding_flags[0] = LvlInitStruct<VkDescriptorSetLayoutBindingFlagsCreateInfoEXT>();
         layout_createinfo_binding_flags[0].bindingCount = 3;
         layout_createinfo_binding_flags[0].pBindingFlags = ds_binding_flags;
         layout_create_flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT_EXT;
@@ -2696,7 +2736,8 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
                            },
                            layout_create_flags, layout_pnext, pool_create_flags);
 
-    VkDescriptorSetVariableDescriptorCountAllocateInfoEXT variable_count = {};
+    VkDescriptorSetVariableDescriptorCountAllocateInfoEXT variable_count =
+        LvlInitStruct<VkDescriptorSetVariableDescriptorCountAllocateInfoEXT>();
     uint32_t desc_counts;
     if (descriptor_indexing) {
         layout_create_flags = 0;
@@ -2704,7 +2745,6 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
         ds_binding_flags[2] =
             VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT_EXT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT_EXT;
         desc_counts = 6;  // We'll reserve 8 spaces in the layout, but the descriptor will only use 6
-        variable_count.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO_EXT;
         variable_count.descriptorSetCount = 1;
         variable_count.pDescriptorCounts = &desc_counts;
         allocate_pnext = &variable_count;
@@ -2719,8 +2759,8 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
                                     layout_create_flags, layout_pnext, pool_create_flags, allocate_pnext);
 
     VkAccelerationStructureNV top_level_as_handle = top_level_as.handle();
-    VkWriteDescriptorSetAccelerationStructureNV write_descript_set_as = {};
-    write_descript_set_as.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_NV;
+    VkWriteDescriptorSetAccelerationStructureNV write_descript_set_as =
+        LvlInitStruct<VkWriteDescriptorSetAccelerationStructureNV>();
     write_descript_set_as.accelerationStructureCount = 1;
     write_descript_set_as.pAccelerationStructures = &top_level_as_handle;
 
@@ -2737,21 +2777,20 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     }
 
     VkWriteDescriptorSet descriptor_writes[3] = {};
-    descriptor_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[0] = LvlInitStruct<VkWriteDescriptorSet>(&write_descript_set_as);
     descriptor_writes[0].dstSet = ds.set_;
     descriptor_writes[0].dstBinding = 0;
     descriptor_writes[0].descriptorCount = 1;
     descriptor_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV;
-    descriptor_writes[0].pNext = &write_descript_set_as;
 
-    descriptor_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[1] = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_writes[1].dstSet = ds.set_;
     descriptor_writes[1].dstBinding = 1;
     descriptor_writes[1].descriptorCount = 1;
     descriptor_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     descriptor_writes[1].pBufferInfo = &descriptor_buffer_info;
 
-    descriptor_writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[2] = LvlInitStruct<VkWriteDescriptorSet>();
     descriptor_writes[2].dstSet = ds.set_;
     descriptor_writes[2].dstBinding = 2;
     if (descriptor_indexing) {
@@ -3145,75 +3184,74 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, test.expected_error);
         }
 
-        VkShaderObj rgen_shader(m_device, test.rgen_shader_source.c_str(), VK_SHADER_STAGE_RAYGEN_BIT_NV, this, "main");
-        VkShaderObj ahit_shader(m_device, test.ahit_shader_source.c_str(), VK_SHADER_STAGE_ANY_HIT_BIT_NV, this, "main");
-        VkShaderObj chit_shader(m_device, test.chit_shader_source.c_str(), VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV, this, "main");
-        VkShaderObj miss_shader(m_device, test.miss_shader_source.c_str(), VK_SHADER_STAGE_MISS_BIT_NV, this, "main");
-        VkShaderObj intr_shader(m_device, test.intr_shader_source.c_str(), VK_SHADER_STAGE_INTERSECTION_BIT_NV, this, "main");
-        VkShaderObj call_shader(m_device, test.call_shader_source.c_str(), VK_SHADER_STAGE_CALLABLE_BIT_NV, this, "main");
+        VkShaderObj rgen_shader(this, test.rgen_shader_source.c_str(), VK_SHADER_STAGE_RAYGEN_BIT_NV);
+        VkShaderObj ahit_shader(this, test.ahit_shader_source.c_str(), VK_SHADER_STAGE_ANY_HIT_BIT_NV);
+        VkShaderObj chit_shader(this, test.chit_shader_source.c_str(), VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV);
+        VkShaderObj miss_shader(this, test.miss_shader_source.c_str(), VK_SHADER_STAGE_MISS_BIT_NV);
+        VkShaderObj intr_shader(this, test.intr_shader_source.c_str(), VK_SHADER_STAGE_INTERSECTION_BIT_NV);
+        VkShaderObj call_shader(this, test.call_shader_source.c_str(), VK_SHADER_STAGE_CALLABLE_BIT_NV);
 
         VkPipelineShaderStageCreateInfo stage_create_infos[6] = {};
-        stage_create_infos[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[0] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[0].stage = VK_SHADER_STAGE_RAYGEN_BIT_NV;
         stage_create_infos[0].module = rgen_shader.handle();
         stage_create_infos[0].pName = "main";
 
-        stage_create_infos[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[1] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[1].stage = VK_SHADER_STAGE_ANY_HIT_BIT_NV;
         stage_create_infos[1].module = ahit_shader.handle();
         stage_create_infos[1].pName = "main";
 
-        stage_create_infos[2].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[2] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[2].stage = VK_SHADER_STAGE_CLOSEST_HIT_BIT_NV;
         stage_create_infos[2].module = chit_shader.handle();
         stage_create_infos[2].pName = "main";
 
-        stage_create_infos[3].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[3] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[3].stage = VK_SHADER_STAGE_MISS_BIT_NV;
         stage_create_infos[3].module = miss_shader.handle();
         stage_create_infos[3].pName = "main";
 
-        stage_create_infos[4].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[4] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[4].stage = VK_SHADER_STAGE_INTERSECTION_BIT_NV;
         stage_create_infos[4].module = intr_shader.handle();
         stage_create_infos[4].pName = "main";
 
-        stage_create_infos[5].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage_create_infos[5] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         stage_create_infos[5].stage = VK_SHADER_STAGE_CALLABLE_BIT_NV;
         stage_create_infos[5].module = call_shader.handle();
         stage_create_infos[5].pName = "main";
 
         VkRayTracingShaderGroupCreateInfoNV group_create_infos[4] = {};
-        group_create_infos[0].sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        group_create_infos[0] = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group_create_infos[0].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_NV;
         group_create_infos[0].generalShader = 0;  // rgen
         group_create_infos[0].closestHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[0].anyHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[0].intersectionShader = VK_SHADER_UNUSED_NV;
 
-        group_create_infos[1].sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        group_create_infos[1] = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group_create_infos[1].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_NV;
         group_create_infos[1].generalShader = 3;  // miss
         group_create_infos[1].closestHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[1].anyHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[1].intersectionShader = VK_SHADER_UNUSED_NV;
 
-        group_create_infos[2].sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        group_create_infos[2] = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group_create_infos[2].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_NV;
         group_create_infos[2].generalShader = VK_SHADER_UNUSED_NV;
         group_create_infos[2].closestHitShader = 2;
         group_create_infos[2].anyHitShader = 1;
         group_create_infos[2].intersectionShader = 4;
 
-        group_create_infos[3].sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_NV;
+        group_create_infos[3] = LvlInitStruct<VkRayTracingShaderGroupCreateInfoNV>();
         group_create_infos[3].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_NV;
         group_create_infos[3].generalShader = 5;  // call
         group_create_infos[3].closestHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[3].anyHitShader = VK_SHADER_UNUSED_NV;
         group_create_infos[3].intersectionShader = VK_SHADER_UNUSED_NV;
 
-        VkRayTracingPipelineCreateInfoNV pipeline_ci = {};
-        pipeline_ci.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV;
+        VkRayTracingPipelineCreateInfoNV pipeline_ci = LvlInitStruct<VkRayTracingPipelineCreateInfoNV>();
         pipeline_ci.stageCount = 6;
         pipeline_ci.pStages = stage_create_infos;
         pipeline_ci.groupCount = 4;
@@ -3248,6 +3286,8 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
         }
 
         if (gpu_assisted) {
+            m_errorMonitor->SetUnexpectedError("VUID-vkCmdTraceRaysNV-callableShaderBindingOffset-02462");
+            m_errorMonitor->SetUnexpectedError("VUID-vkCmdTraceRaysNV-missShaderBindingOffset-02458");
             // Need these values to pass mapped storage buffer checks
             vkCmdTraceRaysNV(ray_tracing_command_buffer.handle(), shader_binding_table_buffer.handle(),
                              ray_tracing_properties.shaderGroupHandleSize * 0ull, shader_binding_table_buffer.handle(),
@@ -3457,8 +3497,22 @@ void VkLayerTest::OOBRayTracingShadersTestBody(bool gpu_assisted) {
     }
 }
 
-void VkSyncValTest::InitSyncValFramework() {
+void VkSyncValTest::InitSyncValFramework(bool enable_queue_submit_validation) {
     // Enable synchronization validation
+
+    // Optional feature definition, add if requested (but they can't be defined at the conditional scope)
+    const char *kEnableQueuSubmitSyncValidation = "VALIDATION_CHECK_ENABLE_SYNCHRONIZATION_VALIDATION_QUEUE_SUBMIT";
+    VkLayerSettingValueDataEXT qs_setting_string_value{};
+    qs_setting_string_value.arrayString.pCharArray = kEnableQueuSubmitSyncValidation;
+    qs_setting_string_value.arrayString.count = strlen(qs_setting_string_value.arrayString.pCharArray);
+    VkLayerSettingValueEXT qs_enable_setting_val = {"enables", VK_LAYER_SETTING_VALUE_TYPE_STRING_ARRAY_EXT,
+                                                    qs_setting_string_value};
+    VkLayerSettingsEXT qs_settings{static_cast<VkStructureType>(VK_STRUCTURE_TYPE_INSTANCE_LAYER_SETTINGS_EXT), nullptr, 1,
+                                   &qs_enable_setting_val};
+
+    if (enable_queue_submit_validation) {
+        features_.pNext = &qs_settings;
+    }
     InitFramework(m_errorMonitor, &features_);
 }
 
@@ -3550,6 +3604,8 @@ class LogcatPrinter : public ::testing::EmptyTestEventListener {
         std::string result;
         if (info.result()->Passed()) {
             result.append("[       OK ]");
+        } else if (info.result()->Skipped()) {
+            result.append("[  SKIPPED ]");
         } else {
             result.append("[  FAILED  ]");
         }
