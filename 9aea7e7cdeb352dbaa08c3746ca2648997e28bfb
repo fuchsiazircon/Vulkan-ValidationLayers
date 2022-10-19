@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "ec4df3bc_5b996844",
+        "filename": "BUILD.gn",
+        "patchSetId": 1
+      },
+      "lineNbr": 237,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2022-10-19T13:39:41Z",
+      "side": 1,
+      "message": "It seems \"$vulkan_headers_dir:vulkan_headers\" is still a valid dep for Fuchsia builds. Could we only exclude \":vulkan_clean_old_validation_layer_objects\"?",
+      "range": {
+        "startLine": 237,
+        "startChar": 7,
+        "endLine": 237,
+        "endChar": 45
+      },
+      "revId": "9aea7e7cdeb352dbaa08c3746ca2648997e28bfb",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
