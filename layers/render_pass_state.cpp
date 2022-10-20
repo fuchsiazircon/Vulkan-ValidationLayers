@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2021 Valve Corporation
- * Copyright (c) 2015-2021 LunarG, Inc.
- * Copyright (C) 2015-2021 Google Inc.
+/* Copyright (c) 2015-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2022 Valve Corporation
+ * Copyright (c) 2015-2022 LunarG, Inc.
+ * Copyright (C) 2015-2022 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -25,6 +25,9 @@
  * Author: Tobias Hector <tobias.hector@amd.com>
  * Author: Jeremy Gebben <jeremyg@lunarg.com>
  */
+
+#include <bitset>
+
 #include "render_pass_state.h"
 #include "convert_to_renderpass2.h"
 #include "image_state.h"
@@ -234,12 +237,21 @@ static void InitRenderPassState(RENDER_PASS_STATE *render_pass) {
         attachment_tracker.Update(subpass_index, subpass.pResolveAttachments, subpass.colorAttachmentCount, false);
         attachment_tracker.Update(subpass_index, subpass.pDepthStencilAttachment, 1, false);
         attachment_tracker.Update(subpass_index, subpass.pInputAttachments, subpass.inputAttachmentCount, true);
+
+        // From the spec
+        // If the VkSubpassDescription2::viewMask member of any element of pSubpasses is not zero, multiview functionality is
+        // considered to be enabled for this render pass.
+        (*const_cast<bool *>(&render_pass->has_multiview_enabled)) |= (subpass.viewMask != 0);
     }
     attachment_tracker.FinalTransitions();
 }
 
 RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderPass rp, VkRenderPassCreateInfo2 const *pCreateInfo)
-    : BASE_NODE(rp, kVulkanObjectTypeRenderPass), use_dynamic_rendering(false), use_dynamic_rendering_inherited(false), createInfo(pCreateInfo) {
+    : BASE_NODE(rp, kVulkanObjectTypeRenderPass),
+      use_dynamic_rendering(false),
+      use_dynamic_rendering_inherited(false),
+      has_multiview_enabled(false),
+      createInfo(pCreateInfo) {
     InitRenderPassState(this);
 }
 
@@ -250,12 +262,16 @@ static safe_VkRenderPassCreateInfo2 ConvertCreateInfo(const VkRenderPassCreateIn
 }
 
 RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderPass rp, VkRenderPassCreateInfo const *pCreateInfo)
-    : BASE_NODE(rp, kVulkanObjectTypeRenderPass), use_dynamic_rendering(false), use_dynamic_rendering_inherited(false), createInfo(ConvertCreateInfo(*pCreateInfo)) {
+    : BASE_NODE(rp, kVulkanObjectTypeRenderPass),
+      use_dynamic_rendering(false),
+      use_dynamic_rendering_inherited(false),
+      has_multiview_enabled(false),
+      createInfo(ConvertCreateInfo(*pCreateInfo)) {
     InitRenderPassState(this);
 }
 
-const VkPipelineRenderingCreateInfoKHR VkPipelineRenderingCreateInfoKHR_default = {
-    VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR,
+const VkPipelineRenderingCreateInfo VkPipelineRenderingCreateInfo_default = {
+    VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
     nullptr,
     0,
     0,
@@ -264,11 +280,13 @@ const VkPipelineRenderingCreateInfoKHR VkPipelineRenderingCreateInfoKHR_default 
     VK_FORMAT_UNDEFINED
 };
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkPipelineRenderingCreateInfoKHR const *pPipelineRenderingCreateInfo)
+RENDER_PASS_STATE::RENDER_PASS_STATE(VkPipelineRenderingCreateInfo const *pPipelineRenderingCreateInfo)
     : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(true),
       use_dynamic_rendering_inherited(false),
-      rendering_create_info(pPipelineRenderingCreateInfo ? pPipelineRenderingCreateInfo : &VkPipelineRenderingCreateInfoKHR_default) {}
+      has_multiview_enabled(false),
+      dynamic_rendering_pipeline_create_info(pPipelineRenderingCreateInfo ? pPipelineRenderingCreateInfo
+                                                                          : &VkPipelineRenderingCreateInfo_default) {}
 
 bool RENDER_PASS_STATE::UsesColorAttachment(uint32_t subpass_num) const {
     bool result = false;
@@ -297,17 +315,57 @@ bool RENDER_PASS_STATE::UsesDepthStencilAttachment(uint32_t subpass_num) const {
     return result;
 }
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderingInfoKHR const *pRenderingInfo)
+uint32_t RENDER_PASS_STATE::GetDynamicRenderingColorAttachmentCount() const {
+    if (use_dynamic_rendering_inherited) {
+        return inheritance_rendering_info.colorAttachmentCount;
+    } else if (use_dynamic_rendering) {
+        return dynamic_rendering_begin_rendering_info.colorAttachmentCount;
+    }
+    return 0;
+}
+
+uint32_t RENDER_PASS_STATE::GetDynamicRenderingViewMask() const {
+    if (use_dynamic_rendering_inherited) {
+        return inheritance_rendering_info.viewMask;
+    } else if (use_dynamic_rendering) {
+        return dynamic_rendering_begin_rendering_info.viewMask;
+    }
+    return 0;
+}
+
+uint32_t RENDER_PASS_STATE::GetViewMaskBits(uint32_t subpass) const {
+    if (use_dynamic_rendering_inherited) {
+        constexpr int num_bits = std::numeric_limits<decltype(inheritance_rendering_info.viewMask)>::digits;
+        std::bitset<num_bits> view_bits(inheritance_rendering_info.viewMask);
+        return static_cast<uint32_t>(view_bits.count());
+    } else if (use_dynamic_rendering) {
+        constexpr int num_bits = std::numeric_limits<decltype(dynamic_rendering_begin_rendering_info.viewMask)>::digits;
+        std::bitset<num_bits> view_bits(dynamic_rendering_begin_rendering_info.viewMask);
+        return static_cast<uint32_t>(view_bits.count());
+    } else {
+        const auto *subpass_desc = &createInfo.pSubpasses[subpass];
+        if (subpass_desc) {
+            constexpr int num_bits = std::numeric_limits<decltype(subpass_desc->viewMask)>::digits;
+            std::bitset<num_bits> view_bits(subpass_desc->viewMask);
+            return static_cast<uint32_t>(view_bits.count());
+        }
+    }
+    return 0;
+}
+
+RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderingInfo const *pRenderingInfo)
     : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(true),
       use_dynamic_rendering_inherited(false),
-      dynamic_rendering_info(pRenderingInfo) {}
+      has_multiview_enabled(false),
+      dynamic_rendering_begin_rendering_info(pRenderingInfo) {}
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkCommandBufferInheritanceRenderingInfoKHR const* pInheritanceRenderingInfo)
+RENDER_PASS_STATE::RENDER_PASS_STATE(VkCommandBufferInheritanceRenderingInfo const *pInheritanceRenderingInfo)
     : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
-    use_dynamic_rendering(true),
-    use_dynamic_rendering_inherited(true),
-    inheritance_rendering_info(pInheritanceRenderingInfo) {}
+      use_dynamic_rendering(false),
+      use_dynamic_rendering_inherited(true),
+      has_multiview_enabled(false),
+      inheritance_rendering_info(pInheritanceRenderingInfo) {}
 
 FRAMEBUFFER_STATE::FRAMEBUFFER_STATE(VkFramebuffer fb, const VkFramebufferCreateInfo *pCreateInfo,
                                      std::shared_ptr<RENDER_PASS_STATE> &&rpstate,
@@ -315,7 +373,10 @@ FRAMEBUFFER_STATE::FRAMEBUFFER_STATE(VkFramebuffer fb, const VkFramebufferCreate
     : BASE_NODE(fb, kVulkanObjectTypeFramebuffer),
       createInfo(pCreateInfo),
       rp_state(rpstate),
-      attachments_view_state(std::move(attachments)) {
+      attachments_view_state(std::move(attachments)) {}
+
+void FRAMEBUFFER_STATE::LinkChildNodes() {
+    // Connect child node(s), which cannot safely be done in the constructor.
     for (auto &a : attachments_view_state) {
         a->AddParent(this);
     }

@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2015-2016, 2020-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2016, 2020-2021 Valve Corporation
- * Copyright (c) 2015-2016, 2020-2021 LunarG, Inc.
+ * Copyright (c) 2015-2016, 2020-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2016, 2020-2022 Valve Corporation
+ * Copyright (c) 2015-2016, 2020-2022 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,7 +46,8 @@ template <class Dst, class Src>
 std::vector<Dst> MakeVkHandles(const std::vector<Src *> &v) {
     std::vector<Dst> handles;
     handles.reserve(v.size());
-    std::transform(v.begin(), v.end(), std::back_inserter(handles), [](const Src *o) { return o->handle(); });
+    std::transform(v.begin(), v.end(), std::back_inserter(handles),
+                   [](const Src *o) { return (o) ? o->handle() : VK_NULL_HANDLE; });
     return handles;
 }
 
@@ -86,56 +87,56 @@ namespace internal {
 template <typename T>
 class Handle {
   public:
-    const T &handle() const NOEXCEPT { return handle_; }
-    bool initialized() const NOEXCEPT { return (handle_ != T{}); }
+    const T &handle() const noexcept { return handle_; }
+    bool initialized() const noexcept { return (handle_ != T{}); }
 
   protected:
     typedef T handle_type;
 
-    explicit Handle() NOEXCEPT : handle_{} {}
-    explicit Handle(T handle) NOEXCEPT : handle_(handle) {}
+    explicit Handle() noexcept : handle_{} {}
+    explicit Handle(T handle) noexcept : handle_(handle) {}
 
     // handles are non-copyable
     Handle(const Handle &) = delete;
     Handle &operator=(const Handle &) = delete;
 
     // handles can be moved out
-    Handle(Handle &&src) NOEXCEPT : handle_{src.handle_} { src.handle_ = {}; }
-    Handle &operator=(Handle &&src) NOEXCEPT {
+    Handle(Handle &&src) noexcept : handle_{src.handle_} { src.handle_ = {}; }
+    Handle &operator=(Handle &&src) noexcept {
         handle_ = src.handle_;
         src.handle_ = {};
         return *this;
     }
 
-    void init(T handle) NOEXCEPT {
+    void init(T handle) noexcept {
         assert(!initialized());
         handle_ = handle;
     }
 
-  private:
+  protected:
     T handle_;
 };
 
 template <typename T>
 class NonDispHandle : public Handle<T> {
   protected:
-    explicit NonDispHandle() NOEXCEPT : Handle<T>(), dev_handle_(VK_NULL_HANDLE) {}
-    explicit NonDispHandle(VkDevice dev, T handle) NOEXCEPT : Handle<T>(handle), dev_handle_(dev) {}
+    explicit NonDispHandle() noexcept : Handle<T>(), dev_handle_(VK_NULL_HANDLE) {}
+    explicit NonDispHandle(VkDevice dev, T handle) noexcept : Handle<T>(handle), dev_handle_(dev) {}
 
-    NonDispHandle(NonDispHandle &&src) NOEXCEPT : Handle<T>(std::move(src)) {
+    NonDispHandle(NonDispHandle &&src) noexcept : Handle<T>(std::move(src)) {
         dev_handle_ = src.dev_handle_;
         src.dev_handle_ = VK_NULL_HANDLE;
     }
-    NonDispHandle &operator=(NonDispHandle &&src) NOEXCEPT {
+    NonDispHandle &operator=(NonDispHandle &&src) noexcept {
         Handle<T>::operator=(std::move(src));
         dev_handle_ = src.dev_handle_;
         src.dev_handle_ = VK_NULL_HANDLE;
         return *this;
     }
 
-    const VkDevice &device() const NOEXCEPT { return dev_handle_; }
+    const VkDevice &device() const noexcept { return dev_handle_; }
 
-    void init(VkDevice dev, T handle) NOEXCEPT {
+    void init(VkDevice dev, T handle) noexcept {
         assert(!Handle<T>::initialized() && dev_handle_ == VK_NULL_HANDLE);
         Handle<T>::init(handle);
         dev_handle_ = dev;
@@ -191,7 +192,7 @@ class QueueCreateInfoArray {
 class Device : public internal::Handle<VkDevice> {
   public:
     explicit Device(VkPhysicalDevice phy) : phy_(phy) {}
-    ~Device() NOEXCEPT;
+    ~Device() noexcept;
 
     // vkCreateDevice()
     void init(const VkDeviceCreateInfo &info);
@@ -284,25 +285,30 @@ class Device : public internal::Handle<VkDevice> {
 
 class Queue : public internal::Handle<VkQueue> {
   public:
-    explicit Queue(VkQueue queue, int index) : Handle(queue) { family_index_ = index; }
+    explicit Queue(VkQueue queue, uint32_t index) : Handle(queue) { family_index_ = index; }
 
     // vkQueueSubmit()
     VkResult submit(const std::vector<const CommandBuffer *> &cmds, const Fence &fence, bool expect_success = true);
     VkResult submit(const CommandBuffer &cmd, const Fence &fence, bool expect_success = true);
     VkResult submit(const CommandBuffer &cmd, bool expect_success = true);
+    // vkQueueSubmit2()
+    VkResult submit2(const std::vector<const CommandBuffer *> &cmds, const Fence &fence, bool expect_success = true);
+    VkResult submit2(const CommandBuffer &cmd, const Fence &fence, bool expect_success = true);
 
     // vkQueueWaitIdle()
     VkResult wait();
 
-    int get_family_index() { return family_index_; }
+    uint32_t get_family_index() const { return family_index_; }
 
   private:
-    int family_index_;
+    uint32_t family_index_;
 };
 
 class DeviceMemory : public internal::NonDispHandle<VkDeviceMemory> {
   public:
-    ~DeviceMemory() NOEXCEPT;
+    DeviceMemory() = default;
+    DeviceMemory(const Device &dev, const VkMemoryAllocateInfo &info) { init(dev, info); }
+    ~DeviceMemory() noexcept;
 
     // vkAllocateMemory()
     void init(const Device &dev, const VkMemoryAllocateInfo &info);
@@ -323,7 +329,15 @@ class DeviceMemory : public internal::NonDispHandle<VkDeviceMemory> {
 
 class Fence : public internal::NonDispHandle<VkFence> {
   public:
-    ~Fence() NOEXCEPT;
+#ifdef _WIN32
+    using ExternalHandle = HANDLE;
+#else
+    using ExternalHandle = int;
+#endif
+
+    Fence() = default;
+    Fence(const Device &dev, const VkFenceCreateInfo &info) { init(dev, info); }
+    ~Fence() noexcept;
 
     // vkCreateFence()
     void init(const Device &dev, const VkFenceCreateInfo &info);
@@ -332,23 +346,44 @@ class Fence : public internal::NonDispHandle<VkFence> {
     VkResult status() const { return vk::GetFenceStatus(device(), handle()); }
     VkResult wait(uint64_t timeout) const;
 
+    VkResult reset();
+
+    VkResult export_handle(ExternalHandle &handle, VkExternalFenceHandleTypeFlagBits handle_type);
+    VkResult import_handle(ExternalHandle handle, VkExternalFenceHandleTypeFlagBits handle_type, VkFenceImportFlags flags = 0);
+
     static VkFenceCreateInfo create_info(VkFenceCreateFlags flags);
     static VkFenceCreateInfo create_info();
 };
 
 class Semaphore : public internal::NonDispHandle<VkSemaphore> {
   public:
-    ~Semaphore() NOEXCEPT;
+#ifdef _WIN32
+    using ExternalHandle = HANDLE;
+#else
+    using ExternalHandle = int;
+#endif
+
+    Semaphore() = default;
+    Semaphore(const Device &dev) { init(dev, LvlInitStruct<VkSemaphoreCreateInfo>()); }
+    Semaphore(const Device &dev, const VkSemaphoreCreateInfo &info) { init(dev, info); }
+    ~Semaphore() noexcept;
 
     // vkCreateSemaphore()
     void init(const Device &dev, const VkSemaphoreCreateInfo &info);
+
+    VkResult export_handle(ExternalHandle &ext_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type);
+    VkResult import_handle(ExternalHandle ext_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type,
+                           VkSemaphoreImportFlags flags = 0);
 
     static VkSemaphoreCreateInfo create_info(VkFlags flags);
 };
 
 class Event : public internal::NonDispHandle<VkEvent> {
   public:
-    ~Event() NOEXCEPT;
+    Event() = default;
+    Event(const Device &dev) { init(dev, LvlInitStruct<VkEventCreateInfo>()); }
+    Event(const Device &dev, const VkEventCreateInfo &info) { init(dev, info); }
+    ~Event() noexcept;
 
     // vkCreateEvent()
     void init(const Device &dev, const VkEventCreateInfo &info);
@@ -360,6 +395,9 @@ class Event : public internal::NonDispHandle<VkEvent> {
     void set();
     void cmd_set(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask);
     void cmd_reset(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask);
+    void cmd_wait(const CommandBuffer &cmd, VkPipelineStageFlags src_stage_mask, VkPipelineStageFlags dst_stage_mask,
+                  const std::vector<VkMemoryBarrier> &memory_barriers, const std::vector<VkBufferMemoryBarrier> &buffer_barriers,
+                  const std::vector<VkImageMemoryBarrier> &image_barriers);
     void reset();
 
     static VkEventCreateInfo create_info(VkFlags flags);
@@ -367,7 +405,9 @@ class Event : public internal::NonDispHandle<VkEvent> {
 
 class QueryPool : public internal::NonDispHandle<VkQueryPool> {
   public:
-    ~QueryPool() NOEXCEPT;
+    QueryPool() = default;
+    QueryPool(const Device &dev, const VkQueryPoolCreateInfo &info) { init(dev, info); }
+    ~QueryPool() noexcept;
 
     // vkCreateQueryPool()
     void init(const Device &dev, const VkQueryPoolCreateInfo &info);
@@ -378,20 +418,28 @@ class QueryPool : public internal::NonDispHandle<VkQueryPool> {
     static VkQueryPoolCreateInfo create_info(VkQueryType type, uint32_t slot_count);
 };
 
+struct NoMemT {};
+static constexpr NoMemT no_mem{};
+
 class Buffer : public internal::NonDispHandle<VkBuffer> {
   public:
     explicit Buffer() : NonDispHandle() {}
     explicit Buffer(const Device &dev, const VkBufferCreateInfo &info) { init(dev, info); }
+    explicit Buffer(const Device &dev, const VkBufferCreateInfo &info, NoMemT) { init_no_mem(dev, info); }
     explicit Buffer(const Device &dev, VkDeviceSize size) { init(dev, size); }
 
-    ~Buffer() NOEXCEPT;
+    ~Buffer() noexcept;
 
     // vkCreateBuffer()
-    void init(const Device &dev, const VkBufferCreateInfo &info, VkMemoryPropertyFlags mem_props);
+    void init(const Device &dev, const VkBufferCreateInfo &info, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext = nullptr);
     void init(const Device &dev, const VkBufferCreateInfo &info) { init(dev, info, 0); }
     void init(const Device &dev, VkDeviceSize size, VkMemoryPropertyFlags mem_props,
               VkBufferUsageFlags usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, const std::vector<uint32_t> &queue_families = {}) {
         init(dev, create_info(size, usage, &queue_families), mem_props);
+    }
+    void init(const Device &dev, VkDeviceSize size, VkMemoryPropertyFlags mem_props, VkBufferUsageFlags usage,
+              void *alloc_info_pnext) {
+        init(dev, create_info(size, usage), mem_props, alloc_info_pnext);
     }
     void init(const Device &dev, VkDeviceSize size) { init(dev, size, 0); }
     void init_as_src(const Device &dev, VkDeviceSize size, VkMemoryPropertyFlags &reqs,
@@ -426,14 +474,15 @@ class Buffer : public internal::NonDispHandle<VkBuffer> {
 
     // vkBindObjectMemory()
     void bind_memory(const DeviceMemory &mem, VkDeviceSize mem_offset);
+    // Bind to internal_mem_ reference
+    void bind_memory(const Device &dev, VkMemoryPropertyFlags mem_props, VkDeviceSize mem_offset);
 
     const VkBufferCreateInfo &create_info() const { return create_info_; }
     static VkBufferCreateInfo create_info(VkDeviceSize size, VkFlags usage, const std::vector<uint32_t> *queue_families = nullptr);
 
     VkBufferMemoryBarrier buffer_memory_barrier(VkFlags output_mask, VkFlags input_mask, VkDeviceSize offset,
                                                 VkDeviceSize size) const {
-        VkBufferMemoryBarrier barrier = {};
-        barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        VkBufferMemoryBarrier barrier = LvlInitStruct<VkBufferMemoryBarrier>();
         barrier.buffer = handle();
         barrier.srcAccessMask = output_mask;
         barrier.dstAccessMask = input_mask;
@@ -449,8 +498,7 @@ class Buffer : public internal::NonDispHandle<VkBuffer> {
     VkBufferMemoryBarrier2KHR buffer_memory_barrier(VkPipelineStageFlags2KHR src_stage, VkPipelineStageFlags2KHR dst_stage,
                                                     VkAccessFlags2KHR src_access, VkAccessFlags2KHR dst_access, VkDeviceSize offset,
                                                     VkDeviceSize size) const {
-        VkBufferMemoryBarrier2KHR barrier = {};
-        barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2_KHR;
+        VkBufferMemoryBarrier2KHR barrier = LvlInitStruct<VkBufferMemoryBarrier2KHR>();
         barrier.buffer = handle();
         barrier.srcStageMask = src_stage;
         barrier.dstStageMask = dst_stage;
@@ -473,7 +521,9 @@ class Buffer : public internal::NonDispHandle<VkBuffer> {
 
 class BufferView : public internal::NonDispHandle<VkBufferView> {
   public:
-    ~BufferView() NOEXCEPT;
+    BufferView() = default;
+    BufferView(const Device &dev, const VkBufferViewCreateInfo &info) { init(dev, info); }
+    ~BufferView() noexcept;
 
     // vkCreateBufferView()
     void init(const Device &dev, const VkBufferViewCreateInfo &info);
@@ -482,9 +532,7 @@ class BufferView : public internal::NonDispHandle<VkBufferView> {
 };
 
 inline VkBufferViewCreateInfo BufferView::createInfo(VkBuffer buffer, VkFormat format, VkDeviceSize offset, VkDeviceSize range) {
-    VkBufferViewCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;
-    info.pNext = nullptr;
+    VkBufferViewCreateInfo info = LvlInitStruct<VkBufferViewCreateInfo>();
     info.flags = VkFlags(0);
     info.buffer = buffer;
     info.format = format;
@@ -497,8 +545,9 @@ class Image : public internal::NonDispHandle<VkImage> {
   public:
     explicit Image() : NonDispHandle(), format_features_(0) {}
     explicit Image(const Device &dev, const VkImageCreateInfo &info) : format_features_(0) { init(dev, info); }
+    explicit Image(const Device &dev, const VkImageCreateInfo &info, NoMemT) : format_features_(0) { init_no_mem(dev, info); }
 
-    ~Image() NOEXCEPT;
+    ~Image() noexcept;
 
     // vkCreateImage()
     void init(const Device &dev, const VkImageCreateInfo &info, VkMemoryPropertyFlags mem_props);
@@ -522,7 +571,11 @@ class Image : public internal::NonDispHandle<VkImage> {
     bool transparent() const;
     bool copyable() const { return (format_features_ & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT); }
 
+    VkImageAspectFlags aspect_mask() const { return aspect_mask(create_info_.format); }
+
+    VkImageSubresourceRange subresource_range() const { return subresource_range(create_info_, aspect_mask()); }
     VkImageSubresourceRange subresource_range(VkImageAspectFlags aspect) const { return subresource_range(create_info_, aspect); }
+
     VkExtent3D extent() const { return create_info_.extent; }
     VkExtent3D extent(uint32_t mip_level) const { return extent(create_info_.extent, mip_level); }
     VkFormat format() const { return create_info_.format; }
@@ -532,8 +585,7 @@ class Image : public internal::NonDispHandle<VkImage> {
                                               VkImageLayout new_layout, const VkImageSubresourceRange &range,
                                               uint32_t srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                               uint32_t dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED) const {
-        VkImageMemoryBarrier barrier = {};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        VkImageMemoryBarrier barrier = LvlInitStruct<VkImageMemoryBarrier>();
         barrier.srcAccessMask = output_mask;
         barrier.dstAccessMask = input_mask;
         barrier.oldLayout = old_layout;
@@ -551,8 +603,7 @@ class Image : public internal::NonDispHandle<VkImage> {
                                                   const VkImageSubresourceRange &range,
                                                   uint32_t srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                                   uint32_t dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED) const {
-        VkImageMemoryBarrier2KHR barrier = {};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2_KHR;
+        VkImageMemoryBarrier2KHR barrier = LvlInitStruct<VkImageMemoryBarrier2KHR>();
         barrier.srcStageMask = src_stage;
         barrier.dstStageMask = dst_stage;
         barrier.srcAccessMask = src_access;
@@ -578,6 +629,8 @@ class Image : public internal::NonDispHandle<VkImage> {
     static VkImageSubresourceRange subresource_range(const VkImageCreateInfo &info, VkImageAspectFlags aspect_mask);
     static VkImageSubresourceRange subresource_range(const VkImageSubresource &subres);
 
+    static VkImageAspectFlags aspect_mask(VkFormat format);
+
     static VkExtent2D extent(int32_t width, int32_t height);
     static VkExtent2D extent(const VkExtent2D &extent, uint32_t mip_level);
     static VkExtent2D extent(const VkExtent3D &extent);
@@ -598,7 +651,7 @@ class ImageView : public internal::NonDispHandle<VkImageView> {
   public:
     explicit ImageView() = default;
     explicit ImageView(const Device &dev, const VkImageViewCreateInfo &info) { init(dev, info); }
-    ~ImageView() NOEXCEPT;
+    ~ImageView() noexcept;
 
     // vkCreateImageView()
     void init(const Device &dev, const VkImageViewCreateInfo &info);
@@ -623,7 +676,8 @@ class AccelerationStructure : public internal::NonDispHandle<VkAccelerationStruc
 
     const VkDevice &dev() const { return device(); }
 
-    void create_scratch_buffer(const Device &dev, Buffer *buffer, VkBufferCreateInfo *pCreateInfo = NULL);
+    void create_scratch_buffer(const Device &dev, Buffer *buffer, VkBufferCreateInfo *pCreateInfo = NULL,
+                               bool buffer_device_address = false);
 
   private:
     VkAccelerationStructureInfoNV info_;
@@ -646,7 +700,8 @@ class AccelerationStructureKHR : public internal::NonDispHandle<VkAccelerationSt
 
     const VkDevice &dev() const { return device(); }
 
-    void create_scratch_buffer(const Device &dev, Buffer *buffer, VkBufferCreateInfo *pCreateInfo = NULL);
+    void create_scratch_buffer(const Device &dev, Buffer *buffer, VkBufferCreateInfo *pCreateInfo = NULL,
+                               bool buffer_device_address = false);
 
   private:
     VkAccelerationStructureCreateInfoKHR info_;
@@ -656,7 +711,7 @@ class AccelerationStructureKHR : public internal::NonDispHandle<VkAccelerationSt
 
 class ShaderModule : public internal::NonDispHandle<VkShaderModule> {
   public:
-    ~ShaderModule() NOEXCEPT;
+    ~ShaderModule() noexcept;
 
     // vkCreateShaderModule()
     void init(const Device &dev, const VkShaderModuleCreateInfo &info);
@@ -667,7 +722,13 @@ class ShaderModule : public internal::NonDispHandle<VkShaderModule> {
 
 class Pipeline : public internal::NonDispHandle<VkPipeline> {
   public:
-    ~Pipeline() NOEXCEPT;
+    Pipeline() = default;
+    Pipeline(const Device &dev, const VkGraphicsPipelineCreateInfo &info) { init(dev, info); }
+    Pipeline(const Device &dev, const VkGraphicsPipelineCreateInfo &info, const VkPipeline basePipeline) {
+        init(dev, info, basePipeline);
+    }
+    Pipeline(const Device &dev, const VkComputePipelineCreateInfo &info) { init(dev, info); }
+    ~Pipeline() noexcept;
 
     // vkCreateGraphicsPipeline()
     void init(const Device &dev, const VkGraphicsPipelineCreateInfo &info);
@@ -689,13 +750,17 @@ class Pipeline : public internal::NonDispHandle<VkPipeline> {
 
 class PipelineLayout : public internal::NonDispHandle<VkPipelineLayout> {
   public:
-    PipelineLayout() NOEXCEPT : NonDispHandle() {}
-    ~PipelineLayout() NOEXCEPT;
+    PipelineLayout() noexcept : NonDispHandle() {}
+    PipelineLayout(const Device &dev, VkPipelineLayoutCreateInfo &info,
+                   const std::vector<const DescriptorSetLayout *> &layouts = {}) {
+        init(dev, info, layouts);
+    }
+    ~PipelineLayout() noexcept;
 
     // Move constructor for Visual Studio 2013
-    PipelineLayout(PipelineLayout &&src) NOEXCEPT : NonDispHandle(std::move(src)){};
+    PipelineLayout(PipelineLayout &&src) noexcept : NonDispHandle(std::move(src)){};
 
-    PipelineLayout &operator=(PipelineLayout &&src) NOEXCEPT {
+    PipelineLayout &operator=(PipelineLayout &&src) noexcept {
         this->~PipelineLayout();
         this->NonDispHandle::operator=(std::move(src));
         return *this;
@@ -707,7 +772,9 @@ class PipelineLayout : public internal::NonDispHandle<VkPipelineLayout> {
 
 class Sampler : public internal::NonDispHandle<VkSampler> {
   public:
-    ~Sampler() NOEXCEPT;
+    Sampler() = default;
+    Sampler(const Device &dev, const VkSamplerCreateInfo &info) { init(dev, info); }
+    ~Sampler() noexcept;
 
     // vkCreateSampler()
     void init(const Device &dev, const VkSamplerCreateInfo &info);
@@ -715,13 +782,14 @@ class Sampler : public internal::NonDispHandle<VkSampler> {
 
 class DescriptorSetLayout : public internal::NonDispHandle<VkDescriptorSetLayout> {
   public:
-    DescriptorSetLayout() NOEXCEPT : NonDispHandle(){};
-    ~DescriptorSetLayout() NOEXCEPT;
+    DescriptorSetLayout() noexcept : NonDispHandle(){};
+    DescriptorSetLayout(const Device &dev, const VkDescriptorSetLayoutCreateInfo &info) { init(dev, info); }
+    ~DescriptorSetLayout() noexcept;
 
     // Move constructor for Visual Studio 2013
-    DescriptorSetLayout(DescriptorSetLayout &&src) NOEXCEPT : NonDispHandle(std::move(src)){};
+    DescriptorSetLayout(DescriptorSetLayout &&src) noexcept : NonDispHandle(std::move(src)){};
 
-    DescriptorSetLayout &operator=(DescriptorSetLayout &&src) NOEXCEPT {
+    DescriptorSetLayout &operator=(DescriptorSetLayout &&src) noexcept {
         this->~DescriptorSetLayout();
         this->NonDispHandle::operator=(std::move(src));
         return *this;
@@ -733,7 +801,9 @@ class DescriptorSetLayout : public internal::NonDispHandle<VkDescriptorSetLayout
 
 class DescriptorPool : public internal::NonDispHandle<VkDescriptorPool> {
   public:
-    ~DescriptorPool() NOEXCEPT;
+    DescriptorPool() = default;
+    DescriptorPool(const Device &dev, const VkDescriptorPoolCreateInfo &info) { init(dev, info); }
+    ~DescriptorPool() noexcept;
 
     // Descriptor sets allocated from this pool will need access to the original
     // object
@@ -768,9 +838,7 @@ class DescriptorPool : public internal::NonDispHandle<VkDescriptorPool> {
 template <typename PoolSizes>
 inline VkDescriptorPoolCreateInfo DescriptorPool::create_info(VkDescriptorPoolCreateFlags flags, uint32_t max_sets,
                                                               const PoolSizes &pool_sizes) {
-    VkDescriptorPoolCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    info.pNext = nullptr;
+    VkDescriptorPoolCreateInfo info = LvlInitStruct<VkDescriptorPoolCreateInfo>();
     info.flags = flags;
     info.maxSets = max_sets;
     info.poolSizeCount = pool_sizes.size();
@@ -780,7 +848,7 @@ inline VkDescriptorPoolCreateInfo DescriptorPool::create_info(VkDescriptorPoolCr
 
 class DescriptorSet : public internal::NonDispHandle<VkDescriptorSet> {
   public:
-    ~DescriptorSet() NOEXCEPT;
+    ~DescriptorSet() noexcept;
 
     explicit DescriptorSet() : NonDispHandle() {}
     explicit DescriptorSet(const Device &dev, DescriptorPool *pool, VkDescriptorSet set) : NonDispHandle(dev.handle(), set) {
@@ -793,7 +861,7 @@ class DescriptorSet : public internal::NonDispHandle<VkDescriptorSet> {
 
 class CommandPool : public internal::NonDispHandle<VkCommandPool> {
   public:
-    ~CommandPool() NOEXCEPT;
+    ~CommandPool() noexcept;
 
     explicit CommandPool() : NonDispHandle() {}
     explicit CommandPool(const Device &dev, const VkCommandPoolCreateInfo &info) { init(dev, info); }
@@ -804,8 +872,7 @@ class CommandPool : public internal::NonDispHandle<VkCommandPool> {
 };
 
 inline VkCommandPoolCreateInfo CommandPool::create_info(uint32_t queue_family_index, VkCommandPoolCreateFlags flags) {
-    VkCommandPoolCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    VkCommandPoolCreateInfo info = LvlInitStruct<VkCommandPoolCreateInfo>();
     info.queueFamilyIndex = queue_family_index;
     info.flags = flags;
     return info;
@@ -813,7 +880,7 @@ inline VkCommandPoolCreateInfo CommandPool::create_info(uint32_t queue_family_in
 
 class CommandBuffer : public internal::Handle<VkCommandBuffer> {
   public:
-    ~CommandBuffer() NOEXCEPT;
+    ~CommandBuffer() noexcept;
 
     explicit CommandBuffer() : Handle() {}
     explicit CommandBuffer(const Device &dev, const VkCommandBufferAllocateInfo &info) { init(dev, info); }
@@ -842,10 +909,13 @@ class RenderPass : public internal::NonDispHandle<VkRenderPass> {
   public:
     RenderPass() = default;
     RenderPass(const Device &dev, const VkRenderPassCreateInfo &info) { init(dev, info); }
-    ~RenderPass() NOEXCEPT;
+    RenderPass(const Device &dev, const VkRenderPassCreateInfo2 &info, bool khr = false) { init(dev, info, khr); }
+    ~RenderPass() noexcept;
 
     // vkCreateRenderPass()
     void init(const Device &dev, const VkRenderPassCreateInfo &info);
+    // vkCreateRenderPass2()
+    void init(const Device &dev, const VkRenderPassCreateInfo2 &info, bool khr = false);
 };
 
 
@@ -853,23 +923,40 @@ class Framebuffer : public internal::NonDispHandle<VkFramebuffer> {
   public:
     Framebuffer() = default;
     Framebuffer(const Device &dev, const VkFramebufferCreateInfo &info) { init(dev, info); }
-    ~Framebuffer() NOEXCEPT;
+    ~Framebuffer() noexcept;
 
     // vkCreateFramebuffer()
     void init(const Device &dev, const VkFramebufferCreateInfo &info);
 };
 
+class SamplerYcbcrConversion : public internal::NonDispHandle<VkSamplerYcbcrConversion> {
+  public:
+    SamplerYcbcrConversion() = default;
+    SamplerYcbcrConversion(const Device &dev, VkFormat format, bool khr) : khr_(khr) {
+        init(dev, DefaultConversionInfo(format), khr);
+    }
+    SamplerYcbcrConversion(const Device &dev, const VkSamplerYcbcrConversionCreateInfo &info, bool khr) : khr_(khr) {
+        init(dev, info, khr);
+    }
+    ~SamplerYcbcrConversion() noexcept;
+
+    void init(const Device &dev, const VkSamplerYcbcrConversionCreateInfo &info, bool khr);
+    VkSamplerYcbcrConversionInfo ConversionInfo();
+
+    static VkSamplerYcbcrConversionCreateInfo DefaultConversionInfo(VkFormat format);
+
+    bool khr_ = false;
+};
+
 inline VkMemoryAllocateInfo DeviceMemory::alloc_info(VkDeviceSize size, uint32_t memory_type_index) {
-    VkMemoryAllocateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    VkMemoryAllocateInfo info = LvlInitStruct<VkMemoryAllocateInfo>();
     info.allocationSize = size;
     info.memoryTypeIndex = memory_type_index;
     return info;
 }
 
 inline VkBufferCreateInfo Buffer::create_info(VkDeviceSize size, VkFlags usage, const std::vector<uint32_t> *queue_families) {
-    VkBufferCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    VkBufferCreateInfo info = LvlInitStruct<VkBufferCreateInfo>();
     info.size = size;
     info.usage = usage;
 
@@ -883,43 +970,37 @@ inline VkBufferCreateInfo Buffer::create_info(VkDeviceSize size, VkFlags usage, 
 }
 
 inline VkFenceCreateInfo Fence::create_info(VkFenceCreateFlags flags) {
-    VkFenceCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkFenceCreateInfo info = LvlInitStruct<VkFenceCreateInfo>();
     info.flags = flags;
     return info;
 }
 
 inline VkFenceCreateInfo Fence::create_info() {
-    VkFenceCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkFenceCreateInfo info = LvlInitStruct<VkFenceCreateInfo>();
     return info;
 }
 
 inline VkSemaphoreCreateInfo Semaphore::create_info(VkFlags flags) {
-    VkSemaphoreCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    VkSemaphoreCreateInfo info = LvlInitStruct<VkSemaphoreCreateInfo>();
     info.flags = flags;
     return info;
 }
 
 inline VkEventCreateInfo Event::create_info(VkFlags flags) {
-    VkEventCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+    VkEventCreateInfo info = LvlInitStruct<VkEventCreateInfo>();
     info.flags = flags;
     return info;
 }
 
 inline VkQueryPoolCreateInfo QueryPool::create_info(VkQueryType type, uint32_t slot_count) {
-    VkQueryPoolCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    VkQueryPoolCreateInfo info = LvlInitStruct<VkQueryPoolCreateInfo>();
     info.queryType = type;
     info.queryCount = slot_count;
     return info;
 }
 
 inline VkImageCreateInfo Image::create_info() {
-    VkImageCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    VkImageCreateInfo info = LvlInitStruct<VkImageCreateInfo>();
     info.extent.width = 1;
     info.extent.height = 1;
     info.extent.depth = 1;
@@ -932,7 +1013,7 @@ inline VkImageCreateInfo Image::create_info() {
 inline VkImageSubresource Image::subresource(VkImageAspectFlags aspect, uint32_t mip_level, uint32_t array_layer) {
     VkImageSubresource subres = {};
     if (aspect == 0) {
-        assert(!"Invalid VkImageAspectFlags");
+        assert(false && "Invalid VkImageAspectFlags");
     }
     subres.aspectMask = aspect;
     subres.mipLevel = mip_level;
@@ -955,7 +1036,7 @@ inline VkImageSubresourceLayers Image::subresource(VkImageAspectFlags aspect, ui
             /* valid */
             break;
         default:
-            assert(!"Invalid VkImageAspectFlags");
+            assert(false && "Invalid VkImageAspectFlags");
     }
     subres.aspectMask = aspect;
     subres.mipLevel = mip_level;
@@ -973,7 +1054,7 @@ inline VkImageSubresourceRange Image::subresource_range(VkImageAspectFlags aspec
                                                         uint32_t mip_levels, uint32_t base_array_layer, uint32_t num_layers) {
     VkImageSubresourceRange range = {};
     if (aspect_mask == 0) {
-        assert(!"Invalid VkImageAspectFlags");
+        assert(false && "Invalid VkImageAspectFlags");
     }
     range.aspectMask = aspect_mask;
     range.baseMipLevel = base_mip_level;
@@ -1022,8 +1103,7 @@ inline VkExtent3D Image::extent(const VkExtent3D &extent, uint32_t mip_level) {
 }
 
 inline VkShaderModuleCreateInfo ShaderModule::create_info(size_t code_size, const uint32_t *code, VkFlags flags) {
-    VkShaderModuleCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    VkShaderModuleCreateInfo info = LvlInitStruct<VkShaderModuleCreateInfo>();
     info.codeSize = code_size;
     info.pCode = code;
     info.flags = flags;
@@ -1033,8 +1113,7 @@ inline VkShaderModuleCreateInfo ShaderModule::create_info(size_t code_size, cons
 inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &set, uint32_t binding, uint32_t array_element,
                                                          VkDescriptorType type, uint32_t count,
                                                          const VkDescriptorImageInfo *image_info) {
-    VkWriteDescriptorSet write = {};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet write = LvlInitStruct<VkWriteDescriptorSet>();
     write.dstSet = set.handle();
     write.dstBinding = binding;
     write.dstArrayElement = array_element;
@@ -1047,8 +1126,7 @@ inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &se
 inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &set, uint32_t binding, uint32_t array_element,
                                                          VkDescriptorType type, uint32_t count,
                                                          const VkDescriptorBufferInfo *buffer_info) {
-    VkWriteDescriptorSet write = {};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet write = LvlInitStruct<VkWriteDescriptorSet>();
     write.dstSet = set.handle();
     write.dstBinding = binding;
     write.dstArrayElement = array_element;
@@ -1060,8 +1138,7 @@ inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &se
 
 inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &set, uint32_t binding, uint32_t array_element,
                                                          VkDescriptorType type, uint32_t count, const VkBufferView *buffer_views) {
-    VkWriteDescriptorSet write = {};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    VkWriteDescriptorSet write = LvlInitStruct<VkWriteDescriptorSet>();
     write.dstSet = set.handle();
     write.dstBinding = binding;
     write.dstArrayElement = array_element;
@@ -1091,8 +1168,7 @@ inline VkWriteDescriptorSet Device::write_descriptor_set(const DescriptorSet &se
 inline VkCopyDescriptorSet Device::copy_descriptor_set(const DescriptorSet &src_set, uint32_t src_binding,
                                                        uint32_t src_array_element, const DescriptorSet &dst_set,
                                                        uint32_t dst_binding, uint32_t dst_array_element, uint32_t count) {
-    VkCopyDescriptorSet copy = {};
-    copy.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
+    VkCopyDescriptorSet copy = LvlInitStruct<VkCopyDescriptorSet>();
     copy.srcSet = src_set.handle();
     copy.srcBinding = src_binding;
     copy.srcArrayElement = src_array_element;
@@ -1105,8 +1181,7 @@ inline VkCopyDescriptorSet Device::copy_descriptor_set(const DescriptorSet &src_
 }
 
 inline VkCommandBufferAllocateInfo CommandBuffer::create_info(VkCommandPool const &pool) {
-    VkCommandBufferAllocateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    VkCommandBufferAllocateInfo info = LvlInitStruct<VkCommandBufferAllocateInfo>();
     info.commandPool = pool;
     info.commandBufferCount = 1;
     return info;

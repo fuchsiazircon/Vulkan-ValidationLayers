@@ -1,6 +1,6 @@
 # ~~~
-# Copyright (c) 2014-2021 Valve Corporation
-# Copyright (c) 2014-2021 LunarG, Inc.
+# Copyright (c) 2014-2022 Valve Corporation
+# Copyright (c) 2014-2022 LunarG, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,6 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ~~~
+include(GoogleTest) # gtest_discover_tests
+
+# GoogleTest is required for testing framework
+find_package(GTest REQUIRED CONFIG)
+
+# glslang is required for testing framework
+find_package(glslang CONFIG REQUIRED)
 
 # Needed to make structure definitions match with glslang libraries
 add_definitions(-DNV_EXTENSIONS -DAMD_EXTENSIONS)
@@ -33,7 +40,7 @@ if(WIN32)
 elseif(ANDROID)
     add_definitions(-DVK_USE_PLATFORM_ANDROID_KHR)
 elseif(APPLE)
-    add_definitions(-DVK_USE_PLATFORM_MACOS_MVK)
+    add_definitions(-DVK_USE_PLATFORM_METAL_EXT)
 elseif(UNIX AND NOT APPLE) # i.e. Linux
     if(BUILD_WSI_XCB_SUPPORT)
         add_definitions(-DVK_USE_PLATFORM_XCB_KHR)
@@ -78,13 +85,17 @@ set(COMMON_CPP
     vklayertests_amd_best_practices.cpp
     vklayertests_gpu.cpp
     vklayertests_descriptor_renderpass_framebuffer.cpp
+    vklayertests_dynamic_rendering.cpp
     vklayertests_command.cpp
     vklayertests_imageless_framebuffer.cpp
+    vklayertests_nvidia_best_practices.cpp
     vklayertests_portability_subset.cpp
     vklayertests_viewport_inheritance.cpp
     vklayertests_wsi.cpp
+    vklayertests_graphics_library.cpp
     positive/command.cpp
     positive/descriptors.cpp
+    positive/dynamic_rendering.cpp
     positive/image_buffer.cpp
     positive/instance.cpp
     positive/other.cpp
@@ -93,50 +104,38 @@ set(COMMON_CPP
     positive/shaderval.cpp
     positive/sync.cpp
     positive/tooling.cpp
+    positive/graphics_library.cpp
     vksyncvaltests.cpp
     vkrenderframework.cpp
     vktestbinding.cpp
-    vktestframework.cpp
-    test_environment.cpp)
-
-if(NOT TARGET vulkan)
-    set(
-        CMAKE_PREFIX_PATH
-        ${CMAKE_PREFIX_PATH};${VULKAN_HEADERS_INSTALL_DIR};$ENV{VULKAN_HEADERS_INSTALL_DIR}
-        )
-endif()
+    vktestframework.cpp)
 
 set_source_files_properties(${PROJECT_BINARY_DIR}/vk_safe_struct.cpp PROPERTIES GENERATED TRUE)
 add_executable(vk_layer_validation_tests
                layer_validation_tests.cpp
-               ../layers/vk_format_utils.cpp
+               ../layers/generated/vk_format_utils.cpp
                ../layers/convert_to_renderpass2.cpp
                ../layers/generated/vk_safe_struct.cpp
                ../layers/generated/lvt_function_pointers.cpp
                ${COMMON_CPP})
-add_test(NAME vk_layer_validation_tests COMMAND vk_layer_validation_tests)
-add_dependencies(vk_layer_validation_tests VkLayer_khronos_validation VkLayer_khronos_validation-json)
-if(NOT GTEST_IS_STATIC_LIB)
-    set_target_properties(vk_layer_validation_tests PROPERTIES COMPILE_DEFINITIONS "GTEST_LINKED_AS_SHARED_LIBRARY=1")
+
+# gtest_discover_tests has problem with cross-compiling, but it is faster and more robust
+if (CMAKE_CROSSCOMPILING)
+    gtest_add_tests(TARGET vk_layer_validation_tests)
+else()
+    gtest_discover_tests(vk_layer_validation_tests)
 endif()
-# Note that there is no need to add GTEST directories here due to googletest exporting them via the gtest target.
+
+add_dependencies(vk_layer_validation_tests VkLayer_khronos_validation VkLayer_khronos_validation-json)
 target_include_directories(vk_layer_validation_tests
                            PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                                   ${PROJECT_SOURCE_DIR}/layers
                                   ${PROJECT_SOURCE_DIR}/layers/generated
-                                  ${GLSLANG_INCLUDE_DIR}
-                                  ${SPIRV_TOOLS_INCLUDE_DIR}
-                                  ${SPIRV_HEADERS_INCLUDE_DIR}
                                   ${CMAKE_CURRENT_BINARY_DIR}
                                   ${CMAKE_BINARY_DIR}
                                   ${PROJECT_BINARY_DIR}
                                   ${VulkanHeaders_INCLUDE_DIR}
                                   ${PROJECT_BINARY_DIR}/layers)
-if (USE_ROBIN_HOOD_HASHING)
-    target_include_directories(vk_layer_validation_tests PUBLIC ${ROBIN_HOOD_HASHING_INCLUDE_DIR})
-endif()
-add_dependencies(vk_layer_validation_tests
-                 VkLayer_utils)
 
 option(PORTABILITY_TESTS_USE_DEVSIM "Automatically add the devsim layer for portability tests" OFF)
 if (PORTABILITY_TESTS_USE_DEVSIM)
@@ -153,30 +152,31 @@ if (NOT MSVC)
     target_compile_options(vk_layer_validation_tests PRIVATE "-Wno-sign-compare")
 endif()
 
-# Specify target_link_libraries
-target_link_libraries(vk_layer_validation_tests
-                      PRIVATE VkLayer_utils
-                              gtest
-                              gtest_main
-                              ${GLSLANG_LIBRARIES}
-                              ${SPIRV_TOOLS_LIBRARIES})
+target_include_directories(vk_layer_validation_tests PRIVATE ${SPIRV_HEADERS_INCLUDE_DIR})
+
+target_link_libraries(vk_layer_validation_tests PRIVATE
+    VkLayer_utils
+    glslang::glslang
+    glslang::OGLCompiler
+    glslang::OSDependent
+    glslang::MachineIndependent
+    glslang::GenericCodeGen
+    glslang::HLSL
+    glslang::SPIRV
+    glslang::SPVRemapper
+    ${SPIRV_TOOLS_TARGET}
+    SPIRV-Tools-opt
+    GTest::gtest
+    GTest::gtest_main
+)
 
 if(NOT WIN32)
-    target_link_libraries(vk_layer_validation_tests PRIVATE dl)
+    target_link_libraries(vk_layer_validation_tests PRIVATE ${CMAKE_DL_LIBS})
+
     if(BUILD_WSI_XCB_SUPPORT OR BUILD_WSI_XLIB_SUPPORT)
         target_link_libraries(vk_layer_validation_tests
                               PRIVATE ${XCB_LIBRARIES}
                                       ${X11_LIBRARIES})
-    endif()
-endif()
-
-if(WIN32)
-    # For Windows, copy necessary gtest DLLs to the right spot for the vk_layer_tests...
-    if(NOT GTEST_IS_STATIC_LIB)
-        file(TO_NATIVE_PATH ${CMAKE_BINARY_DIR}/googletest/googletest/$<CONFIG>/*.dll SRC_GTEST_DLLS)
-        file(TO_NATIVE_PATH ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG> DST_GTEST_DLLS)
-        add_custom_command(TARGET vk_layer_validation_tests POST_BUILD
-                           COMMAND xcopy /Y /I ${SRC_GTEST_DLLS} ${DST_GTEST_DLLS})
     endif()
 endif()
 
