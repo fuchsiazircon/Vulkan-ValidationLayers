@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2021 Valve Corporation
- * Copyright (c) 2015-2021 LunarG, Inc.
- * Copyright (C) 2015-2021 Google Inc.
+/* Copyright (c) 2015-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2022 Valve Corporation
+ * Copyright (c) 2015-2022 LunarG, Inc.
+ * Copyright (C) 2015-2022 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -58,6 +58,7 @@ void COMMAND_POOL_STATE::Free(uint32_t count, const VkCommandBuffer *command_buf
 
 void COMMAND_POOL_STATE::Reset() {
     for (auto &entry : commandBuffers) {
+        auto guard = entry.second->WriteLock();
         entry.second->Reset();
     }
 }
@@ -75,166 +76,14 @@ const char *CommandTypeString(CMD_TYPE type) {
     return kGeneratedCommandNameList[type];
 }
 
-VkDynamicState ConvertToDynamicState(CBStatusFlagBits flag) {
-    switch (flag) {
-        case CBSTATUS_LINE_WIDTH_SET:
-            return VK_DYNAMIC_STATE_LINE_WIDTH;
-        case CBSTATUS_DEPTH_BIAS_SET:
-            return VK_DYNAMIC_STATE_DEPTH_BIAS;
-        case CBSTATUS_BLEND_CONSTANTS_SET:
-            return VK_DYNAMIC_STATE_BLEND_CONSTANTS;
-        case CBSTATUS_DEPTH_BOUNDS_SET:
-            return VK_DYNAMIC_STATE_DEPTH_BOUNDS;
-        case CBSTATUS_STENCIL_READ_MASK_SET:
-            return VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
-        case CBSTATUS_STENCIL_WRITE_MASK_SET:
-            return VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
-        case CBSTATUS_STENCIL_REFERENCE_SET:
-            return VK_DYNAMIC_STATE_STENCIL_REFERENCE;
-        case CBSTATUS_VIEWPORT_SET:
-            return VK_DYNAMIC_STATE_VIEWPORT;
-        case CBSTATUS_SCISSOR_SET:
-            return VK_DYNAMIC_STATE_SCISSOR;
-        case CBSTATUS_EXCLUSIVE_SCISSOR_SET:
-            return VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV;
-        case CBSTATUS_SHADING_RATE_PALETTE_SET:
-            return VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV;
-        case CBSTATUS_LINE_STIPPLE_SET:
-            return VK_DYNAMIC_STATE_LINE_STIPPLE_EXT;
-        case CBSTATUS_VIEWPORT_W_SCALING_SET:
-            return VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV;
-        case CBSTATUS_CULL_MODE_SET:
-            return VK_DYNAMIC_STATE_CULL_MODE_EXT;
-        case CBSTATUS_FRONT_FACE_SET:
-            return VK_DYNAMIC_STATE_FRONT_FACE_EXT;
-        case CBSTATUS_PRIMITIVE_TOPOLOGY_SET:
-            return VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY_EXT;
-        case CBSTATUS_VIEWPORT_WITH_COUNT_SET:
-            return VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT;
-        case CBSTATUS_SCISSOR_WITH_COUNT_SET:
-            return VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT;
-        case CBSTATUS_VERTEX_INPUT_BINDING_STRIDE_SET:
-            return VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT;
-        case CBSTATUS_DEPTH_TEST_ENABLE_SET:
-            return VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE_EXT;
-        case CBSTATUS_DEPTH_WRITE_ENABLE_SET:
-            return VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE_EXT;
-        case CBSTATUS_DEPTH_COMPARE_OP_SET:
-            return VK_DYNAMIC_STATE_DEPTH_COMPARE_OP_EXT;
-        case CBSTATUS_DEPTH_BOUNDS_TEST_ENABLE_SET:
-            return VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE_EXT;
-        case CBSTATUS_STENCIL_TEST_ENABLE_SET:
-            return VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE_EXT;
-        case CBSTATUS_STENCIL_OP_SET:
-            return VK_DYNAMIC_STATE_STENCIL_OP_EXT;
-        case CBSTATUS_DISCARD_RECTANGLE_SET:
-            return VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT;
-        case CBSTATUS_SAMPLE_LOCATIONS_SET:
-            return VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT;
-        case CBSTATUS_COARSE_SAMPLE_ORDER_SET:
-            return VK_DYNAMIC_STATE_VIEWPORT_COARSE_SAMPLE_ORDER_NV;
-        case CBSTATUS_PATCH_CONTROL_POINTS_SET:
-            return VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT;
-        case CBSTATUS_RASTERIZER_DISCARD_ENABLE_SET:
-            return VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT;
-        case CBSTATUS_DEPTH_BIAS_ENABLE_SET:
-            return VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE_EXT;
-        case CBSTATUS_LOGIC_OP_SET:
-            return VK_DYNAMIC_STATE_LOGIC_OP_EXT;
-        case CBSTATUS_PRIMITIVE_RESTART_ENABLE_SET:
-            return VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE_EXT;
-        case CBSTATUS_VERTEX_INPUT_SET:
-            return VK_DYNAMIC_STATE_VERTEX_INPUT_EXT;
-        default:
-            // CBSTATUS_INDEX_BUFFER_BOUND is not in VkDynamicState
-            return VK_DYNAMIC_STATE_MAX_ENUM;
-    }
-    return VK_DYNAMIC_STATE_MAX_ENUM;
-}
-
-CBStatusFlagBits ConvertToCBStatusFlagBits(VkDynamicState state) {
-    switch (state) {
-        case VK_DYNAMIC_STATE_VIEWPORT:
-            return CBSTATUS_VIEWPORT_SET;
-        case VK_DYNAMIC_STATE_SCISSOR:
-            return CBSTATUS_SCISSOR_SET;
-        case VK_DYNAMIC_STATE_LINE_WIDTH:
-            return CBSTATUS_LINE_WIDTH_SET;
-        case VK_DYNAMIC_STATE_DEPTH_BIAS:
-            return CBSTATUS_DEPTH_BIAS_SET;
-        case VK_DYNAMIC_STATE_BLEND_CONSTANTS:
-            return CBSTATUS_BLEND_CONSTANTS_SET;
-        case VK_DYNAMIC_STATE_DEPTH_BOUNDS:
-            return CBSTATUS_DEPTH_BOUNDS_SET;
-        case VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK:
-            return CBSTATUS_STENCIL_READ_MASK_SET;
-        case VK_DYNAMIC_STATE_STENCIL_WRITE_MASK:
-            return CBSTATUS_STENCIL_WRITE_MASK_SET;
-        case VK_DYNAMIC_STATE_STENCIL_REFERENCE:
-            return CBSTATUS_STENCIL_REFERENCE_SET;
-        case VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV:
-            return CBSTATUS_VIEWPORT_W_SCALING_SET;
-        case VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT:
-            return CBSTATUS_DISCARD_RECTANGLE_SET;
-        case VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT:
-            return CBSTATUS_SAMPLE_LOCATIONS_SET;
-        case VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV:
-            return CBSTATUS_SHADING_RATE_PALETTE_SET;
-        case VK_DYNAMIC_STATE_VIEWPORT_COARSE_SAMPLE_ORDER_NV:
-            return CBSTATUS_COARSE_SAMPLE_ORDER_SET;
-        case VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV:
-            return CBSTATUS_EXCLUSIVE_SCISSOR_SET;
-        case VK_DYNAMIC_STATE_LINE_STIPPLE_EXT:
-            return CBSTATUS_LINE_STIPPLE_SET;
-        case VK_DYNAMIC_STATE_CULL_MODE_EXT:
-            return CBSTATUS_CULL_MODE_SET;
-        case VK_DYNAMIC_STATE_FRONT_FACE_EXT:
-            return CBSTATUS_FRONT_FACE_SET;
-        case VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY_EXT:
-            return CBSTATUS_PRIMITIVE_TOPOLOGY_SET;
-        case VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT:
-            return CBSTATUS_VIEWPORT_WITH_COUNT_SET;
-        case VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT:
-            return CBSTATUS_SCISSOR_WITH_COUNT_SET;
-        case VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT:
-            return CBSTATUS_VERTEX_INPUT_BINDING_STRIDE_SET;
-        case VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE_EXT:
-            return CBSTATUS_DEPTH_TEST_ENABLE_SET;
-        case VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE_EXT:
-            return CBSTATUS_DEPTH_WRITE_ENABLE_SET;
-        case VK_DYNAMIC_STATE_DEPTH_COMPARE_OP_EXT:
-            return CBSTATUS_DEPTH_COMPARE_OP_SET;
-        case VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE_EXT:
-            return CBSTATUS_DEPTH_BOUNDS_TEST_ENABLE_SET;
-        case VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE_EXT:
-            return CBSTATUS_STENCIL_TEST_ENABLE_SET;
-        case VK_DYNAMIC_STATE_STENCIL_OP_EXT:
-            return CBSTATUS_STENCIL_OP_SET;
-        case VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT:
-            return CBSTATUS_PATCH_CONTROL_POINTS_SET;
-        case VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT:
-            return CBSTATUS_RASTERIZER_DISCARD_ENABLE_SET;
-        case VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE_EXT:
-            return CBSTATUS_DEPTH_BIAS_ENABLE_SET;
-        case VK_DYNAMIC_STATE_LOGIC_OP_EXT:
-            return CBSTATUS_LOGIC_OP_SET;
-        case VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE_EXT:
-            return CBSTATUS_PRIMITIVE_RESTART_ENABLE_SET;
-        case VK_DYNAMIC_STATE_VERTEX_INPUT_EXT:
-            return CBSTATUS_VERTEX_INPUT_SET;
-        default:
-            return CBSTATUS_NONE;
-    }
-    return CBSTATUS_NONE;
-}
-
 CMD_BUFFER_STATE::CMD_BUFFER_STATE(ValidationStateTracker *dev, VkCommandBuffer cb, const VkCommandBufferAllocateInfo *pCreateInfo,
                                    const COMMAND_POOL_STATE *pool)
     : REFCOUNTED_NODE(cb, kVulkanObjectTypeCommandBuffer),
       createInfo(*pCreateInfo),
       command_pool(pool),
       dev_data(dev),
-      unprotected(pool->unprotected) {
+      unprotected(pool->unprotected),
+      lastBound({*this, *this, *this}) {
     Reset();
 }
 
@@ -252,14 +101,14 @@ const IMAGE_VIEW_STATE *CMD_BUFFER_STATE::GetActiveAttachmentImageViewState(uint
     return active_attachments->at(index);
 }
 
-void CMD_BUFFER_STATE::AddChild(BASE_NODE *child_node) {
+void CMD_BUFFER_STATE::AddChild(std::shared_ptr<BASE_NODE> &child_node) {
     assert(child_node);
     if (child_node->AddParent(this)) {
         object_bindings.insert(child_node);
     }
 }
 
-void CMD_BUFFER_STATE::RemoveChild(BASE_NODE *child_node) {
+void CMD_BUFFER_STATE::RemoveChild(std::shared_ptr<BASE_NODE> &child_node) {
     assert(child_node);
     child_node->RemoveParent(this);
     object_bindings.erase(child_node);
@@ -268,20 +117,24 @@ void CMD_BUFFER_STATE::RemoveChild(BASE_NODE *child_node) {
 // Reset the command buffer state
 //  Maintain the createInfo and set state to CB_NEW, but clear all other state
 void CMD_BUFFER_STATE::Reset() {
-    ResetUse();
+    assert(!InUse());
     // Reset CB state (note that createInfo is not cleared)
     memset(&beginInfo, 0, sizeof(VkCommandBufferBeginInfo));
     memset(&inheritanceInfo, 0, sizeof(VkCommandBufferInheritanceInfo));
-    hasDrawCmd = false;
-    hasTraceRaysCmd = false;
-    hasBuildAccelerationStructureCmd = false;
-    hasDispatchCmd = false;
+    has_draw_cmd = false;
+    has_draw_cmd_in_current_render_pass = false;
+    has_dispatch_cmd = false;
+    has_trace_rays_cmd = false;
+    has_build_as_cmd = false;
+    hasRenderPassInstance = false;
+    suspendsRenderPassInstance = false;
+    resumesRenderPassInstance = false;
     state = CB_NEW;
     commandCount = 0;
     submitCount = 0;
     image_layout_change_count = 1;  // Start at 1. 0 is insert value for validation cache versions, s.t. new == dirty
-    status = 0;
-    static_status = 0;
+    status.reset();
+    static_status.reset();
     inheritedViewportDepths.clear();
     usedViewportScissorCount = 0;
     pipelineStaticViewportCount = 0;
@@ -299,6 +152,7 @@ void CMD_BUFFER_STATE::Reset() {
     usedDynamicViewportCount = false;
     usedDynamicScissorCount = false;
     primitiveTopology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+    dynamicColorWriteEnableAttachmentCount = 0;
 
     activeRenderPassBeginInfo = safe_VkRenderPassBeginInfo();
     activeRenderPass = nullptr;
@@ -314,6 +168,8 @@ void CMD_BUFFER_STATE::Reset() {
     activeQueries.clear();
     startedQueries.clear();
     image_layout_map.clear();
+    aliased_image_layout_map.clear();
+    descriptorset_cache.clear();
     current_vertex_buffer_binding_info.vertex_buffer_bindings.clear();
     vertex_buffer_used = false;
     primaryCommandBuffer = VK_NULL_HANDLE;
@@ -357,18 +213,8 @@ void CMD_BUFFER_STATE::Reset() {
 
     transform_feedback_active = false;
 
-    // Remove object bindings
-    for (auto *base_obj : object_bindings) {
-        RemoveChild(base_obj);
-    }
-    object_bindings.clear();
-
     // Clean up the label data
     ResetCmdDebugUtilsLabel(dev_data->report_data, commandBuffer());
-
-    if (dev_data->command_buffer_reset_callback) {
-        (*dev_data->command_buffer_reset_callback)(commandBuffer());
-    }
 }
 
 // Track which resources are in-flight by atomically incrementing their "in_use" count
@@ -379,7 +225,7 @@ void CMD_BUFFER_STATE::IncrementResources() {
     //  all the corresponding cases are verified to cause CB_INVALID state and the CB_INVALID state
     //  should then be flagged prior to calling this function
     for (auto event : writeEventsBeforeWait) {
-        auto event_state = dev_data->GetEventState(event);
+        auto event_state = dev_data->Get<EVENT_STATE>(event);
         if (event_state) event_state->write_in_use++;
     }
 }
@@ -436,45 +282,43 @@ void CMD_BUFFER_STATE::ResetPushConstantDataIfIncompatible(const PIPELINE_LAYOUT
 }
 
 void CMD_BUFFER_STATE::Destroy() {
-    // Allow any derived class to clean up command buffer state
-    if (dev_data->command_buffer_reset_callback) {
-        (*dev_data->command_buffer_reset_callback)(commandBuffer());
-    }
-    if (dev_data->command_buffer_free_callback) {
-        (*dev_data->command_buffer_free_callback)(commandBuffer());
-    }
-
     // Remove the cb debug labels
     EraseCmdDebugUtilsLabel(dev_data->report_data, commandBuffer());
-    Reset();
+    {
+        auto guard = WriteLock();
+        Reset();
+    }
     BASE_NODE::Destroy();
 }
 
 void CMD_BUFFER_STATE::NotifyInvalidate(const BASE_NODE::NodeList &invalid_nodes, bool unlink) {
-    if (state == CB_RECORDING) {
-        state = CB_INVALID_INCOMPLETE;
-    } else if (state == CB_RECORDED) {
-        state = CB_INVALID_COMPLETE;
-    }
-    assert(!invalid_nodes.empty());
-    LogObjectList log_list;
-    for (auto *obj : invalid_nodes) {
-        log_list.object_list.emplace_back(obj->Handle());
-    }
-    broken_bindings.emplace(invalid_nodes[0]->Handle(), log_list);
+    {
+        auto guard = WriteLock();
+        if (state == CB_RECORDING) {
+            state = CB_INVALID_INCOMPLETE;
+        } else if (state == CB_RECORDED) {
+            state = CB_INVALID_COMPLETE;
+        }
+        assert(!invalid_nodes.empty());
+        LogObjectList log_list;
+        for (auto &obj : invalid_nodes) {
+            log_list.object_list.emplace_back(obj->Handle());
+        }
+        broken_bindings.emplace(invalid_nodes[0]->Handle(), log_list);
 
-    if (unlink) {
-        for (auto *obj : invalid_nodes) {
-            object_bindings.erase(obj);
-            switch (obj->Type()) {
-                case kVulkanObjectTypeCommandBuffer:
-                    linkedCommandBuffers.erase(static_cast<CMD_BUFFER_STATE *>(obj));
-                    break;
-                case kVulkanObjectTypeImage:
-                    image_layout_map.erase(static_cast<IMAGE_STATE *>(obj));
-                    break;
-                default:
-                    break;
+        if (unlink) {
+            for (auto &obj : invalid_nodes) {
+                object_bindings.erase(obj);
+                switch (obj->Type()) {
+                    case kVulkanObjectTypeCommandBuffer:
+                        linkedCommandBuffers.erase(static_cast<CMD_BUFFER_STATE *>(obj.get()));
+                        break;
+                    case kVulkanObjectTypeImage:
+                        image_layout_map.erase(static_cast<IMAGE_STATE *>(obj.get()));
+                        break;
+                    default:
+                        break;
+                }
             }
         }
     }
@@ -489,17 +333,40 @@ const ImageSubresourceLayoutMap *CMD_BUFFER_STATE::GetImageSubresourceLayoutMap(
     if (it == image_layout_map.cend()) {
         return nullptr;
     }
-    return &it->second;
+    return it->second.get();
 }
 
 // The non-const variant only needs the image state, as the factory requires it to construct a new entry
 ImageSubresourceLayoutMap *CMD_BUFFER_STATE::GetImageSubresourceLayoutMap(const IMAGE_STATE &image_state) {
     auto &layout_map = image_layout_map[&image_state];
     if (!layout_map) {
+        // Make sure we don't create a nullptr keyed entry for a zombie Image
+        if (image_state.Destroyed() || !image_state.layout_range_map) {
+            return nullptr;
+        }
         // Was an empty slot... fill it in.
-        layout_map.emplace(image_state);
+        if (image_state.CanAlias()) {
+            // Aliasing images need to share the same local layout map.
+            // Since they use the same global layout state, use it as a key
+            // for the local state. We don't need a lock on the global range
+            // map to do a lookup based on its pointer.
+            const auto *global_layout_map = image_state.layout_range_map.get();
+            auto iter = aliased_image_layout_map.find(global_layout_map);
+            if (iter != aliased_image_layout_map.end()) {
+                layout_map = iter->second;
+            } else {
+                layout_map = std::make_shared<ImageSubresourceLayoutMap>(image_state);
+                // Save the local layout map for the next aliased image.
+                // The global layout map pointer is only used as a key into the local lookup
+                // table so it doesn't need to be locked.
+                aliased_image_layout_map.emplace(global_layout_map, layout_map);
+            }
+
+        } else {
+            layout_map = std::make_shared<ImageSubresourceLayoutMap>(image_state);
+        }
     }
-    return &layout_map;
+    return layout_map.get();
 }
 
 static bool SetQueryState(QueryObject object, QueryState value, QueryMap *localQueryToStateMap) {
@@ -510,19 +377,34 @@ static bool SetQueryState(QueryObject object, QueryState value, QueryMap *localQ
 void CMD_BUFFER_STATE::BeginQuery(const QueryObject &query_obj) {
     activeQueries.insert(query_obj);
     startedQueries.insert(query_obj);
-    queryUpdates.emplace_back([query_obj](const ValidationStateTracker *device_data, bool do_validate,
-                                          VkQueryPool &firstPerfQueryPool, uint32_t perfQueryPass, QueryMap *localQueryToStateMap) {
+    queryUpdates.emplace_back([query_obj](CMD_BUFFER_STATE &cb_state_arg, bool do_validate, VkQueryPool &firstPerfQueryPool,
+                                          uint32_t perfQueryPass, QueryMap *localQueryToStateMap) {
         SetQueryState(QueryObject(query_obj, perfQueryPass), QUERYSTATE_RUNNING, localQueryToStateMap);
         return false;
     });
+    updatedQueries.insert(query_obj);
 }
 
 void CMD_BUFFER_STATE::EndQuery(const QueryObject &query_obj) {
     activeQueries.erase(query_obj);
-    queryUpdates.emplace_back([query_obj](const ValidationStateTracker *device_data, bool do_validate,
-                                          VkQueryPool &firstPerfQueryPool, uint32_t perfQueryPass, QueryMap *localQueryToStateMap) {
+    queryUpdates.emplace_back([query_obj](CMD_BUFFER_STATE &cb_state_arg, bool do_validate, VkQueryPool &firstPerfQueryPool,
+                                          uint32_t perfQueryPass, QueryMap *localQueryToStateMap) {
         return SetQueryState(QueryObject(query_obj, perfQueryPass), QUERYSTATE_ENDED, localQueryToStateMap);
     });
+    updatedQueries.insert(query_obj);
+}
+
+bool CMD_BUFFER_STATE::UpdatesQuery(const QueryObject &query_obj) const {
+    // Clear out the perf_pass from the caller because it isn't known when the command buffer is recorded.
+    auto key = query_obj;
+    key.perf_pass = 0;
+    for (auto *sub_cb : linkedCommandBuffers) {
+        auto guard = sub_cb->ReadLock();
+        if (sub_cb->updatedQueries.find(key) != sub_cb->updatedQueries.end()) {
+            return true;
+        }
+    }
+    return updatedQueries.find(key) != updatedQueries.end();
 }
 
 static bool SetQueryStateMulti(VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, uint32_t perfPass, QueryState value,
@@ -538,11 +420,12 @@ void CMD_BUFFER_STATE::EndQueries(VkQueryPool queryPool, uint32_t firstQuery, ui
     for (uint32_t slot = firstQuery; slot < (firstQuery + queryCount); slot++) {
         QueryObject query = {queryPool, slot};
         activeQueries.erase(query);
+        updatedQueries.insert(query);
     }
-    queryUpdates.emplace_back([queryPool, firstQuery, queryCount](const ValidationStateTracker *device_data, bool do_validate,
+    queryUpdates.emplace_back([queryPool, firstQuery, queryCount](CMD_BUFFER_STATE &cb_state_arg, bool do_validate,
                                                                   VkQueryPool &firstPerfQueryPool, uint32_t perfQueryPass,
                                                                   QueryMap *localQueryToStateMap) {
-        return SetQueryStateMulti(queryPool, firstQuery, queryCount, perfQueryPass, QUERYSTATE_RESET, localQueryToStateMap);
+        return SetQueryStateMulti(queryPool, firstQuery, queryCount, perfQueryPass, QUERYSTATE_ENDED, localQueryToStateMap);
     });
 }
 
@@ -550,9 +433,10 @@ void CMD_BUFFER_STATE::ResetQueryPool(VkQueryPool queryPool, uint32_t firstQuery
     for (uint32_t slot = firstQuery; slot < (firstQuery + queryCount); slot++) {
         QueryObject query = {queryPool, slot};
         resetQueries.insert(query);
+        updatedQueries.insert(query);
     }
 
-    queryUpdates.emplace_back([queryPool, firstQuery, queryCount](const ValidationStateTracker *device_data, bool do_validate,
+    queryUpdates.emplace_back([queryPool, firstQuery, queryCount](CMD_BUFFER_STATE &cb_state_arg, bool do_validate,
                                                                   VkQueryPool &firstPerfQueryPool, uint32_t perfQueryPass,
                                                                   QueryMap *localQueryToStateMap) {
         return SetQueryStateMulti(queryPool, firstQuery, queryCount, perfQueryPass, QUERYSTATE_RESET, localQueryToStateMap);
@@ -605,8 +489,7 @@ void CMD_BUFFER_STATE::UpdateAttachmentsView(const VkRenderPassBeginInfo *pRende
     for (uint32_t i = 0; i < attachments.size(); ++i) {
         if (imageless) {
             if (attachment_info_struct && i < attachment_info_struct->attachmentCount) {
-                auto res =
-                    attachments_view_states.insert(dev_data->GetShared<IMAGE_VIEW_STATE>(attachment_info_struct->pAttachments[i]));
+                auto res = attachments_view_states.insert(dev_data->Get<IMAGE_VIEW_STATE>(attachment_info_struct->pAttachments[i]));
                 attachments[i] = res.first->get();
             }
         } else {
@@ -619,15 +502,22 @@ void CMD_BUFFER_STATE::UpdateAttachmentsView(const VkRenderPassBeginInfo *pRende
 void CMD_BUFFER_STATE::BeginRenderPass(CMD_TYPE cmd_type, const VkRenderPassBeginInfo *pRenderPassBegin,
                                        const VkSubpassContents contents) {
     RecordCmd(cmd_type);
-    activeFramebuffer = dev_data->GetShared<FRAMEBUFFER_STATE>(pRenderPassBegin->framebuffer);
-    activeRenderPass = dev_data->GetShared<RENDER_PASS_STATE>(pRenderPassBegin->renderPass);
+    activeFramebuffer = dev_data->Get<FRAMEBUFFER_STATE>(pRenderPassBegin->framebuffer);
+    activeRenderPass = dev_data->Get<RENDER_PASS_STATE>(pRenderPassBegin->renderPass);
     activeRenderPassBeginInfo = safe_VkRenderPassBeginInfo(pRenderPassBegin);
     activeSubpass = 0;
     activeSubpassContents = contents;
 
-    // Connect this RP to cmdBuffer
-    if (!dev_data->disabled[command_buffer_state] && activeRenderPass) {
-        AddChild(activeRenderPass.get());
+    if (activeRenderPass) {
+        // Connect this RP to cmdBuffer
+        if (!dev_data->disabled[command_buffer_state]) {
+            AddChild(activeRenderPass);
+        }
+
+        // Spec states that after BeginRenderPass all resources should be rebound
+        if (activeRenderPass->has_multiview_enabled) {
+            UnbindResources();
+        }
     }
 
     auto chained_device_group_struct = LvlFindInChain<VkDeviceGroupRenderPassBeginInfo>(pRenderPassBegin->pNext);
@@ -639,6 +529,7 @@ void CMD_BUFFER_STATE::BeginRenderPass(CMD_TYPE cmd_type, const VkRenderPassBegi
 
     active_subpasses = nullptr;
     active_attachments = nullptr;
+    has_draw_cmd_in_current_render_pass = false;
 
     if (activeFramebuffer) {
         framebuffers.insert(activeFramebuffer);
@@ -653,7 +544,7 @@ void CMD_BUFFER_STATE::BeginRenderPass(CMD_TYPE cmd_type, const VkRenderPassBegi
         UpdateAttachmentsView(pRenderPassBegin);
 
         // Connect this framebuffer and its children to this cmdBuffer
-        AddChild(activeFramebuffer.get());
+        AddChild(activeFramebuffer);
     }
 }
 
@@ -663,12 +554,21 @@ void CMD_BUFFER_STATE::NextSubpass(CMD_TYPE cmd_type, VkSubpassContents contents
     activeSubpassContents = contents;
 
     // Update cb_state->active_subpasses
-    if (activeRenderPass && activeFramebuffer) {
-        active_subpasses = nullptr;
-        active_subpasses = std::make_shared<std::vector<SUBPASS_INFO>>(activeFramebuffer->createInfo.attachmentCount);
+    if (activeRenderPass) {
+        if (activeFramebuffer) {
+            active_subpasses = nullptr;
+            active_subpasses = std::make_shared<std::vector<SUBPASS_INFO>>(activeFramebuffer->createInfo.attachmentCount);
 
-        const auto &subpass = activeRenderPass->createInfo.pSubpasses[activeSubpass];
-        UpdateSubpassAttachments(subpass, *active_subpasses);
+            if (activeSubpass < activeRenderPass->createInfo.subpassCount) {
+                const auto &subpass = activeRenderPass->createInfo.pSubpasses[activeSubpass];
+                UpdateSubpassAttachments(subpass, *active_subpasses);
+            }
+        }
+
+        // Spec states that after NextSubpass all resources should be rebound
+        if (activeRenderPass->has_multiview_enabled) {
+            UnbindResources();
+        }
     }
 }
 
@@ -681,8 +581,9 @@ void CMD_BUFFER_STATE::EndRenderPass(CMD_TYPE cmd_type) {
     activeFramebuffer = VK_NULL_HANDLE;
 }
 
-void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfoKHR *pRenderingInfo) {
+void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfo *pRenderingInfo) {
     RecordCmd(cmd_type);
+    begin_rendering_func_name = CommandTypeString(cmd_type);
     activeRenderPass = std::make_shared<RENDER_PASS_STATE>(pRenderingInfo);
 
     auto chained_device_group_struct = LvlFindInChain<VkDeviceGroupRenderPassBeginInfo>(pRenderingInfo->pNext);
@@ -693,8 +594,14 @@ void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfoKH
     }
 
     activeSubpassContents = ((pRenderingInfo->flags & VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT_KHR) ? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS : VK_SUBPASS_CONTENTS_INLINE);
+    if (!hasRenderPassInstance && pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT) {
+        resumesRenderPassInstance = true;
+    }
+    suspendsRenderPassInstance = (pRenderingInfo->flags & VK_RENDERING_SUSPENDING_BIT) > 0;
+    hasRenderPassInstance = true;
 
     active_attachments = nullptr;
+    has_draw_cmd_in_current_render_pass = false;
     uint32_t attachment_count = (pRenderingInfo->colorAttachmentCount + 2) * 2;
 
     // Set cb_state->active_attachments & cb_state->attachments_view_states
@@ -708,8 +615,8 @@ void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfoKH
         colorResolveAttachment = nullptr;
 
         if (pRenderingInfo->pColorAttachments[i].imageView != VK_NULL_HANDLE) {
-            auto res = attachments_view_states.insert(
-                dev_data->GetShared<IMAGE_VIEW_STATE>(pRenderingInfo->pColorAttachments[i].imageView));
+            auto res =
+                attachments_view_states.insert(dev_data->Get<IMAGE_VIEW_STATE>(pRenderingInfo->pColorAttachments[i].imageView));
             colorAttachment = res.first->get();
             if (pRenderingInfo->pColorAttachments[i].resolveMode != VK_RESOLVE_MODE_NONE &&
                 pRenderingInfo->pColorAttachments[i].resolveImageView != VK_NULL_HANDLE) {
@@ -724,14 +631,13 @@ void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfoKH
         depthAttachment = nullptr;
         depthResolveAttachment = nullptr;
 
-        auto res =
-            attachments_view_states.insert(dev_data->GetShared<IMAGE_VIEW_STATE>(pRenderingInfo->pDepthAttachment->imageView));
+        auto res = attachments_view_states.insert(dev_data->Get<IMAGE_VIEW_STATE>(pRenderingInfo->pDepthAttachment->imageView));
         depthAttachment = res.first->get();
         if (pRenderingInfo->pDepthAttachment->resolveMode != VK_RESOLVE_MODE_NONE &&
             pRenderingInfo->pDepthAttachment->resolveImageView != VK_NULL_HANDLE) {
             depthResolveAttachment = res.first->get();
         }
-    } 
+    }
 
     if (pRenderingInfo->pStencilAttachment && pRenderingInfo->pStencilAttachment->imageView != VK_NULL_HANDLE) {
         auto& stencilAttachment = attachments[GetDynamicStencilAttachmentImageIndex()];
@@ -739,8 +645,7 @@ void CMD_BUFFER_STATE::BeginRendering(CMD_TYPE cmd_type, const VkRenderingInfoKH
         stencilAttachment = nullptr;
         stencilResolveAttachment = nullptr;
 
-        auto res =
-            attachments_view_states.insert(dev_data->GetShared<IMAGE_VIEW_STATE>(pRenderingInfo->pStencilAttachment->imageView));
+        auto res = attachments_view_states.insert(dev_data->Get<IMAGE_VIEW_STATE>(pRenderingInfo->pStencilAttachment->imageView));
         stencilAttachment = res.first->get();
         if (pRenderingInfo->pStencilAttachment->resolveMode != VK_RESOLVE_MODE_NONE &&
             pRenderingInfo->pStencilAttachment->resolveImageView != VK_NULL_HANDLE) {
@@ -753,6 +658,9 @@ void CMD_BUFFER_STATE::Begin(const VkCommandBufferBeginInfo *pBeginInfo) {
     if (CB_RECORDED == state || CB_INVALID_COMPLETE == state) {
         Reset();
     }
+
+    descriptorset_cache.clear();
+
     // Set updated state here in case implicit reset occurs above
     state = CB_RECORDING;
     beginInfo = *pBeginInfo;
@@ -763,11 +671,11 @@ void CMD_BUFFER_STATE::Begin(const VkCommandBufferBeginInfo *pBeginInfo) {
         if ((createInfo.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY) &&
             (beginInfo.flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
             if (beginInfo.pInheritanceInfo->renderPass) {
-                activeRenderPass = dev_data->GetShared<RENDER_PASS_STATE>(beginInfo.pInheritanceInfo->renderPass);
+                activeRenderPass = dev_data->Get<RENDER_PASS_STATE>(beginInfo.pInheritanceInfo->renderPass);
                 activeSubpass = beginInfo.pInheritanceInfo->subpass;
 
                 if (beginInfo.pInheritanceInfo->framebuffer) {
-                    activeFramebuffer = dev_data->GetShared<FRAMEBUFFER_STATE>(beginInfo.pInheritanceInfo->framebuffer);
+                    activeFramebuffer = dev_data->Get<FRAMEBUFFER_STATE>(beginInfo.pInheritanceInfo->framebuffer);
                     active_subpasses = nullptr;
                     active_attachments = nullptr;
 
@@ -786,14 +694,14 @@ void CMD_BUFFER_STATE::Begin(const VkCommandBufferBeginInfo *pBeginInfo) {
 
                         // Connect this framebuffer and its children to this cmdBuffer
                         if (!dev_data->disabled[command_buffer_state]) {
-                            AddChild(activeFramebuffer.get());
+                            AddChild(activeFramebuffer);
                         }
                     }
                 }
             }
             else
             {
-                auto inheritance_rendering_info = lvl_find_in_chain<VkCommandBufferInheritanceRenderingInfoKHR>(beginInfo.pInheritanceInfo->pNext);
+                auto inheritance_rendering_info = lvl_find_in_chain<VkCommandBufferInheritanceRenderingInfo>(beginInfo.pInheritanceInfo->pNext);
                 if (inheritance_rendering_info) {
                     activeRenderPass = std::make_shared<RENDER_PASS_STATE>(inheritance_rendering_info);
                 }
@@ -817,12 +725,12 @@ void CMD_BUFFER_STATE::Begin(const VkCommandBufferBeginInfo *pBeginInfo) {
         initial_device_mask = (1 << dev_data->physical_device_count) - 1;
     }
     performance_lock_acquired = dev_data->performance_lock_acquired;
+    updatedQueries.clear();
 }
 
 void CMD_BUFFER_STATE::End(VkResult result) {
     // Cached validation is specific to a specific recording of a specific command buffer.
     descriptorset_cache.clear();
-    validated_descriptor_sets.clear();
     if (VK_SUCCESS == result) {
         state = CB_RECORDED;
     }
@@ -830,9 +738,9 @@ void CMD_BUFFER_STATE::End(VkResult result) {
 
 void CMD_BUFFER_STATE::ExecuteCommands(uint32_t commandBuffersCount, const VkCommandBuffer *pCommandBuffers) {
     RecordCmd(CMD_EXECUTECOMMANDS);
-    CMD_BUFFER_STATE *sub_cb_state = NULL;
     for (uint32_t i = 0; i < commandBuffersCount; i++) {
-        sub_cb_state = dev_data->Get<CMD_BUFFER_STATE>(pCommandBuffers[i]);
+        auto sub_command_buffer = pCommandBuffers[i];
+        auto sub_cb_state = dev_data->GetWrite<CMD_BUFFER_STATE>(sub_command_buffer);
         assert(sub_cb_state);
         if (!(sub_cb_state->beginInfo.flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT)) {
             if (beginInfo.flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT) {
@@ -850,16 +758,30 @@ void CMD_BUFFER_STATE::ExecuteCommands(uint32_t commandBuffersCount, const VkCom
             const auto *image_state = sub_layout_map_entry.first;
 
             auto *cb_subres_map = GetImageSubresourceLayoutMap(*image_state);
-            const auto *sub_cb_subres_map = &sub_layout_map_entry.second;
-            assert(cb_subres_map && sub_cb_subres_map);  // Non const get and map traversal should never be null
-            cb_subres_map->UpdateFrom(*sub_cb_subres_map);
+            if (cb_subres_map) {
+                const auto &sub_cb_subres_map = sub_layout_map_entry.second;
+                cb_subres_map->UpdateFrom(*sub_cb_subres_map);
+            }
         }
 
         sub_cb_state->primaryCommandBuffer = commandBuffer();
-        linkedCommandBuffers.insert(sub_cb_state);
+        linkedCommandBuffers.insert(sub_cb_state.get());
         AddChild(sub_cb_state);
-        for (auto &function : sub_cb_state->queryUpdates) {
-            queryUpdates.push_back(function);
+        // Add a query update that runs all the query updates that happen in the sub command buffer.
+        // This avoids locking ambiguity because primary command buffers are locked when these
+        // callbacks run, but secondary command buffers are not.
+        queryUpdates.push_back([sub_command_buffer](CMD_BUFFER_STATE &cb_state_arg, bool do_validate,
+                                                    VkQueryPool &firstPerfQueryPool, uint32_t perfQueryPass,
+                                                    QueryMap *localQueryToStateMap) {
+            bool skip = false;
+            auto sub_cb_state_arg = cb_state_arg.dev_data->GetWrite<CMD_BUFFER_STATE>(sub_command_buffer);
+            for (auto &function : sub_cb_state_arg->queryUpdates) {
+                skip |= function(*sub_cb_state_arg, do_validate, firstPerfQueryPool, perfQueryPass, localQueryToStateMap);
+            }
+            return skip;
+        });
+        for (auto &function : sub_cb_state->eventUpdates) {
+            eventUpdates.push_back(function);
         }
         for (auto &function : sub_cb_state->queue_submit_functions) {
             queue_submit_functions.push_back(function);
@@ -871,6 +793,20 @@ void CMD_BUFFER_STATE::ExecuteCommands(uint32_t commandBuffersCount, const VkCom
         trashedScissorMask = ~uint32_t(0);
         trashedViewportCount = true;
         trashedScissorCount = true;
+
+        // Pass along if any commands are used in the secondary command buffer
+        if (sub_cb_state->has_draw_cmd) {
+            has_draw_cmd = true;
+        }
+        if (sub_cb_state->has_dispatch_cmd) {
+            has_dispatch_cmd = true;
+        }
+        if (sub_cb_state->has_trace_rays_cmd) {
+            has_trace_rays_cmd = true;
+        }
+        if (sub_cb_state->has_build_as_cmd) {
+            has_build_as_cmd = true;
+        }
     }
 }
 
@@ -890,36 +826,45 @@ void CMD_BUFFER_STATE::PushDescriptorSetState(VkPipelineBindPoint pipelineBindPo
     auto &push_descriptor_set = last_bound.push_descriptor_set;
     // If we are disturbing the current push_desriptor_set clear it
     if (!push_descriptor_set || !CompatForSet(set, last_bound, pipeline_layout->compat_for_set)) {
-        last_bound.UnbindAndResetPushDescriptorSet(this, new cvdescriptorset::DescriptorSet(0, nullptr, dsl, 0, dev_data));
+        last_bound.UnbindAndResetPushDescriptorSet(
+            std::make_shared<cvdescriptorset::DescriptorSet>(VK_NULL_HANDLE, nullptr, dsl, 0, dev_data));
     }
 
-    UpdateLastBoundDescriptorSets(pipelineBindPoint, pipeline_layout, set, 1, nullptr, push_descriptor_set.get(), 0, nullptr);
+    UpdateLastBoundDescriptorSets(pipelineBindPoint, pipeline_layout, set, 1, nullptr, push_descriptor_set, 0, nullptr);
     last_bound.pipeline_layout = pipeline_layout->layout();
 
     // Now that we have either the new or extant push_descriptor set ... do the write updates against it
     push_descriptor_set->PerformPushDescriptorsUpdate(dev_data, descriptorWriteCount, pDescriptorWrites);
 }
 
-// Generic function to handle state update for all CmdDraw* and CmdDispatch* type functions
-void CMD_BUFFER_STATE::UpdateStateCmdDrawDispatchType(CMD_TYPE cmd_type, VkPipelineBindPoint bind_point) {
-    UpdateDrawState(cmd_type, bind_point);
-    hasDispatchCmd = true;
-}
-
 // Generic function to handle state update for all CmdDraw* type functions
-void CMD_BUFFER_STATE::UpdateStateCmdDrawType(CMD_TYPE cmd_type, VkPipelineBindPoint bind_point) {
-    UpdateStateCmdDrawDispatchType(cmd_type, bind_point);
-    hasDrawCmd = true;
+void CMD_BUFFER_STATE::UpdateDrawCmd(CMD_TYPE cmd_type) {
+    has_draw_cmd = true;
+    has_draw_cmd_in_current_render_pass = true;
+    UpdatePipelineState(cmd_type, VK_PIPELINE_BIND_POINT_GRAPHICS);
 
     // Update the consumed viewport/scissor count.
     uint32_t &used = usedViewportScissorCount;
     used = std::max(used, pipelineStaticViewportCount);
     used = std::max(used, pipelineStaticScissorCount);
-    usedDynamicViewportCount |= !!(dynamic_status & CBSTATUS_VIEWPORT_WITH_COUNT_SET);  // !! silences MSVC warn
-    usedDynamicScissorCount |= !!(dynamic_status & CBSTATUS_SCISSOR_WITH_COUNT_SET);
+    usedDynamicViewportCount |= dynamic_status[CB_DYNAMIC_VIEWPORT_WITH_COUNT_SET];
+    usedDynamicScissorCount |= dynamic_status[CB_DYNAMIC_SCISSOR_WITH_COUNT_SET];
 }
 
-void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPoint bind_point) {
+// Generic function to handle state update for all CmdDispatch* type functions
+void CMD_BUFFER_STATE::UpdateDispatchCmd(CMD_TYPE cmd_type) {
+    has_dispatch_cmd = true;
+    UpdatePipelineState(cmd_type, VK_PIPELINE_BIND_POINT_COMPUTE);
+}
+
+// Generic function to handle state update for all CmdTraceRay* type functions
+void CMD_BUFFER_STATE::UpdateTraceRayCmd(CMD_TYPE cmd_type) {
+    has_trace_rays_cmd = true;
+    UpdatePipelineState(cmd_type, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
+}
+
+// Generic function to handle state update for all Provoking functions calls (draw/dispatch/traceray/etc)
+void CMD_BUFFER_STATE::UpdatePipelineState(CMD_TYPE cmd_type, const VkPipelineBindPoint bind_point) {
     RecordCmd(cmd_type);
 
     const auto lv_bind_point = ConvertToLvlBindPoint(bind_point);
@@ -928,8 +873,14 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
     if (VK_NULL_HANDLE != state.pipeline_layout) {
         for (const auto &set_binding_pair : pipe->active_slots) {
             uint32_t set_index = set_binding_pair.first;
+            if (set_index >= state.per_set.size()) {
+                continue;
+            }
             // Pull the set node
-            cvdescriptorset::DescriptorSet *descriptor_set = state.per_set[set_index].bound_descriptor_set;
+            auto &descriptor_set = state.per_set[set_index].bound_descriptor_set;
+            if (!descriptor_set) {
+                continue;
+            }
 
             // For the "bindless" style resource usage with many descriptors, need to optimize command <-> descriptor binding
 
@@ -948,7 +899,7 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
             bool descriptor_set_changed =
                 !reduced_map.IsManyDescriptors() ||
                 // Update if descriptor set (or contents) has changed
-                state.per_set[set_index].validated_set != descriptor_set ||
+                state.per_set[set_index].validated_set != descriptor_set.get() ||
                 state.per_set[set_index].validated_set_change_count != descriptor_set->GetChangeCount() ||
                 (!dev_data->disabled[image_layout_validation] &&
                  state.per_set[set_index].validated_set_image_layout_change_count != image_layout_change_count);
@@ -959,6 +910,10 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
                                               binding_req_map.end());
 
             if (need_update) {
+                if (!dev_data->disabled[command_buffer_state] && !descriptor_set->IsPushDescriptor()) {
+                    AddChild(descriptor_set);
+                }
+
                 // Bind this set and its active descriptor resources to the command buffer
                 if (!descriptor_set_changed && reduced_map.IsManyDescriptors()) {
                     // Only record the bindings that haven't already been recorded
@@ -972,7 +927,7 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
                     descriptor_set->UpdateDrawState(dev_data, this, cmd_type, pipe, binding_req_map);
                 }
 
-                state.per_set[set_index].validated_set = descriptor_set;
+                state.per_set[set_index].validated_set = descriptor_set.get();
                 state.per_set[set_index].validated_set_change_count = descriptor_set->GetChangeCount();
                 state.per_set[set_index].validated_set_image_layout_change_count = image_layout_change_count;
                 if (reduced_map.IsManyDescriptors()) {
@@ -987,7 +942,7 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
             }
         }
     }
-    if (pipe && !pipe->vertex_binding_descriptions_.empty()) {
+    if (pipe && pipe->vertex_input_state && !pipe->vertex_input_state->binding_descriptions.empty()) {
         vertex_buffer_used = true;
     }
 }
@@ -998,7 +953,7 @@ void CMD_BUFFER_STATE::UpdateDrawState(CMD_TYPE cmd_type, const VkPipelineBindPo
 void CMD_BUFFER_STATE::UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipeline_bind_point,
                                                      const PIPELINE_LAYOUT_STATE *pipeline_layout, uint32_t first_set,
                                                      uint32_t set_count, const VkDescriptorSet *pDescriptorSets,
-                                                     cvdescriptorset::DescriptorSet *push_descriptor_set,
+                                                     std::shared_ptr<cvdescriptorset::DescriptorSet> &push_descriptor_set,
                                                      uint32_t dynamic_offset_count, const uint32_t *p_dynamic_offsets) {
     assert((pDescriptorSets == nullptr) ^ (push_descriptor_set == nullptr));
     // Defensive
@@ -1012,13 +967,19 @@ void CMD_BUFFER_STATE::UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipelin
     // Some useful shorthand
     const auto lv_bind_point = ConvertToLvlBindPoint(pipeline_bind_point);
     auto &last_bound = lastBound[lv_bind_point];
+    last_bound.pipeline_layout = pipeline_layout->layout();
     auto &pipe_compat_ids = pipeline_layout->compat_for_set;
+    // Resize binding arrays
+    uint32_t last_set_index = first_set + set_count - 1;
+    if (last_set_index >= last_bound.per_set.size()) {
+        last_bound.per_set.resize(last_set_index + 1);
+    }
     const uint32_t current_size = static_cast<uint32_t>(last_bound.per_set.size());
 
     // We need this three times in this function, but nowhere else
-    auto push_descriptor_cleanup = [&last_bound](const cvdescriptorset::DescriptorSet *ds) -> bool {
+    auto push_descriptor_cleanup = [&last_bound](const std::shared_ptr<cvdescriptorset::DescriptorSet> &ds) -> bool {
         if (ds && ds->IsPushDescriptor()) {
-            assert(ds == last_bound.push_descriptor_set.get());
+            assert(ds == last_bound.push_descriptor_set);
             last_bound.push_descriptor_set = nullptr;
             return true;
         }
@@ -1057,11 +1018,11 @@ void CMD_BUFFER_STATE::UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipelin
     const uint32_t *input_dynamic_offsets = p_dynamic_offsets;  // "read" pointer for dynamic offset data
     for (uint32_t input_idx = 0; input_idx < set_count; input_idx++) {
         auto set_idx = input_idx + first_set;  // set_idx is index within layout, input_idx is index within input descriptor sets
-        cvdescriptorset::DescriptorSet *descriptor_set =
-            push_descriptor_set ? push_descriptor_set : dev_data->GetSetNode(pDescriptorSets[input_idx]);
+        auto descriptor_set =
+            push_descriptor_set ? push_descriptor_set : dev_data->Get<cvdescriptorset::DescriptorSet>(pDescriptorSets[input_idx]);
 
         // Record binding (or push)
-        if (descriptor_set != last_bound.push_descriptor_set.get()) {
+        if (descriptor_set != last_bound.push_descriptor_set) {
             // Only cleanup the push descriptors if they aren't the currently used set.
             push_descriptor_cleanup(last_bound.per_set[set_idx].bound_descriptor_set);
         }
@@ -1079,10 +1040,6 @@ void CMD_BUFFER_STATE::UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipelin
             } else {
                 last_bound.per_set[set_idx].dynamicOffsets.clear();
             }
-            if (!descriptor_set->IsPushDescriptor()) {
-                // Can't cache validation of push_descriptors
-                validated_descriptor_sets.insert(descriptor_set);
-            }
         }
     }
 }
@@ -1091,16 +1048,8 @@ void CMD_BUFFER_STATE::UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipelin
 void CMD_BUFFER_STATE::SetImageLayout(const IMAGE_STATE &image_state, const VkImageSubresourceRange &image_subresource_range,
                                       VkImageLayout layout, VkImageLayout expected_layout) {
     auto *subresource_map = GetImageSubresourceLayoutMap(image_state);
-    assert(subresource_map);  // the non-const getter must return a valid pointer
-    if (subresource_map->SetSubresourceRangeLayout(*this, image_subresource_range, layout, expected_layout)) {
+    if (subresource_map && subresource_map->SetSubresourceRangeLayout(*this, image_subresource_range, layout, expected_layout)) {
         image_layout_change_count++;  // Change the version of this data to force revalidation
-    }
-    for (const auto *alias_state : image_state.aliasing_images) {
-        assert(alias_state);
-        // The map state of the aliases should all be in sync, so no need to check the return value
-        subresource_map = GetImageSubresourceLayoutMap(*alias_state);
-        assert(subresource_map);
-        subresource_map->SetSubresourceRangeLayout(*this, image_subresource_range, layout, expected_layout);
     }
 }
 
@@ -1111,10 +1060,7 @@ void CMD_BUFFER_STATE::SetImageViewInitialLayout(const IMAGE_VIEW_STATE &view_st
     }
     IMAGE_STATE *image_state = view_state.image_state.get();
     auto *subresource_map = GetImageSubresourceLayoutMap(*image_state);
-    subresource_map->SetSubresourceRangeInitialLayout(*this, layout, view_state);
-    for (const auto *alias_state : image_state->aliasing_images) {
-        assert(alias_state);
-        subresource_map = GetImageSubresourceLayoutMap(*alias_state);
+    if (subresource_map) {
         subresource_map->SetSubresourceRangeInitialLayout(*this, layout, view_state);
     }
 }
@@ -1123,18 +1069,13 @@ void CMD_BUFFER_STATE::SetImageViewInitialLayout(const IMAGE_VIEW_STATE &view_st
 void CMD_BUFFER_STATE::SetImageInitialLayout(const IMAGE_STATE &image_state, const VkImageSubresourceRange &range,
                                              VkImageLayout layout) {
     auto *subresource_map = GetImageSubresourceLayoutMap(image_state);
-    assert(subresource_map);
-    subresource_map->SetSubresourceRangeInitialLayout(*this, image_state.NormalizeSubresourceRange(range), layout);
-    for (const auto *alias_state : image_state.aliasing_images) {
-        assert(alias_state);
-        subresource_map = GetImageSubresourceLayoutMap(*alias_state);
-        assert(subresource_map);
-        subresource_map->SetSubresourceRangeInitialLayout(*this, alias_state->NormalizeSubresourceRange(range), layout);
+    if (subresource_map) {
+        subresource_map->SetSubresourceRangeInitialLayout(*this, image_state.NormalizeSubresourceRange(range), layout);
     }
 }
 
 void CMD_BUFFER_STATE::SetImageInitialLayout(VkImage image, const VkImageSubresourceRange &range, VkImageLayout layout) {
-    const IMAGE_STATE *image_state = dev_data->GetImageState(image);
+    auto image_state = dev_data->Get<IMAGE_STATE>(image);
     if (!image_state) return;
     SetImageInitialLayout(*image_state, range, layout);
 }
@@ -1162,13 +1103,24 @@ void CMD_BUFFER_STATE::SetImageViewLayout(const IMAGE_VIEW_STATE &view_state, Vk
 
 void CMD_BUFFER_STATE::RecordCmd(CMD_TYPE cmd_type) { commandCount++; }
 
-void CMD_BUFFER_STATE::RecordStateCmd(CMD_TYPE cmd_type, CBStatusFlags state_bits) {
+void CMD_BUFFER_STATE::RecordStateCmd(CMD_TYPE cmd_type, CB_DYNAMIC_STATUS state) {
+    CBDynamicFlags state_bits;
+    state_bits.set(state);
+    RecordStateCmd(cmd_type, state_bits);
+}
+
+void CMD_BUFFER_STATE::RecordStateCmd(CMD_TYPE cmd_type, CBDynamicFlags const &state_bits) {
     RecordCmd(cmd_type);
     status |= state_bits;
     static_status &= ~state_bits;
 }
 
-void CMD_BUFFER_STATE::RecordTransferCmd(CMD_TYPE cmd_type, BINDABLE *buf1, BINDABLE *buf2) {
+void CMD_BUFFER_STATE::RecordColorWriteEnableStateCmd(CMD_TYPE cmd_type, CB_DYNAMIC_STATUS state, uint32_t attachment_count) {
+    RecordStateCmd(cmd_type, state);
+    dynamicColorWriteEnableAttachmentCount = std::max(dynamicColorWriteEnableAttachmentCount, attachment_count);
+}
+
+void CMD_BUFFER_STATE::RecordTransferCmd(CMD_TYPE cmd_type, std::shared_ptr<BINDABLE> &&buf1, std::shared_ptr<BINDABLE> &&buf2) {
     RecordCmd(cmd_type);
     if (buf1) {
         AddChild(buf1);
@@ -1186,7 +1138,7 @@ static bool SetEventStageMask(VkEvent event, VkPipelineStageFlags2KHR stageMask,
 void CMD_BUFFER_STATE::RecordSetEvent(CMD_TYPE cmd_type, VkEvent event, VkPipelineStageFlags2KHR stageMask) {
     RecordCmd(cmd_type);
     if (!dev_data->disabled[command_buffer_state]) {
-        auto event_state = dev_data->GetEventState(event);
+        auto event_state = dev_data->Get<EVENT_STATE>(event);
         if (event_state) {
             AddChild(event_state);
         }
@@ -1195,16 +1147,15 @@ void CMD_BUFFER_STATE::RecordSetEvent(CMD_TYPE cmd_type, VkEvent event, VkPipeli
     if (!waitedEvents.count(event)) {
         writeEventsBeforeWait.push_back(event);
     }
-    eventUpdates.emplace_back(
-        [event, stageMask](const ValidationStateTracker *device_data, bool do_validate, EventToStageMap *localEventToStageMap) {
-            return SetEventStageMask(event, stageMask, localEventToStageMap);
-        });
+    eventUpdates.emplace_back([event, stageMask](CMD_BUFFER_STATE &, bool do_validate, EventToStageMap *localEventToStageMap) {
+        return SetEventStageMask(event, stageMask, localEventToStageMap);
+    });
 }
 
 void CMD_BUFFER_STATE::RecordResetEvent(CMD_TYPE cmd_type, VkEvent event, VkPipelineStageFlags2KHR stageMask) {
     RecordCmd(cmd_type);
     if (!dev_data->disabled[command_buffer_state]) {
-        auto event_state = dev_data->GetEventState(event);
+        auto event_state = dev_data->Get<EVENT_STATE>(event);
         if (event_state) {
             AddChild(event_state);
         }
@@ -1214,16 +1165,17 @@ void CMD_BUFFER_STATE::RecordResetEvent(CMD_TYPE cmd_type, VkEvent event, VkPipe
         writeEventsBeforeWait.push_back(event);
     }
 
-    eventUpdates.emplace_back([event](const ValidationStateTracker *, bool do_validate, EventToStageMap *localEventToStageMap) {
+    eventUpdates.emplace_back([event](CMD_BUFFER_STATE &, bool do_validate, EventToStageMap *localEventToStageMap) {
         return SetEventStageMask(event, VkPipelineStageFlags2KHR(0), localEventToStageMap);
     });
 }
 
-void CMD_BUFFER_STATE::RecordWaitEvents(CMD_TYPE cmd_type, uint32_t eventCount, const VkEvent *pEvents) {
+void CMD_BUFFER_STATE::RecordWaitEvents(CMD_TYPE cmd_type, uint32_t eventCount, const VkEvent *pEvents,
+                                        VkPipelineStageFlags2KHR src_stage_mask) {
     RecordCmd(cmd_type);
     for (uint32_t i = 0; i < eventCount; ++i) {
         if (!dev_data->disabled[command_buffer_state]) {
-            auto event_state = dev_data->GetEventState(pEvents[i]);
+            auto event_state = dev_data->Get<EVENT_STATE>(pEvents[i]);
             if (event_state) {
                 AddChild(event_state);
             }
@@ -1239,13 +1191,13 @@ void CMD_BUFFER_STATE::RecordBarriers(uint32_t memoryBarrierCount, const VkMemor
     if (dev_data->disabled[command_buffer_state]) return;
 
     for (uint32_t i = 0; i < bufferMemoryBarrierCount; i++) {
-        auto buffer_state = dev_data->GetBufferState(pBufferMemoryBarriers[i].buffer);
+        auto buffer_state = dev_data->Get<BUFFER_STATE>(pBufferMemoryBarriers[i].buffer);
         if (buffer_state) {
             AddChild(buffer_state);
         }
     }
     for (uint32_t i = 0; i < imageMemoryBarrierCount; i++) {
-        auto image_state = dev_data->GetImageState(pImageMemoryBarriers[i].image);
+        auto image_state = dev_data->Get<IMAGE_STATE>(pImageMemoryBarriers[i].image);
         if (image_state) {
             AddChild(image_state);
         }
@@ -1256,13 +1208,13 @@ void CMD_BUFFER_STATE::RecordBarriers(const VkDependencyInfoKHR &dep_info) {
     if (dev_data->disabled[command_buffer_state]) return;
 
     for (uint32_t i = 0; i < dep_info.bufferMemoryBarrierCount; i++) {
-        auto buffer_state = dev_data->GetBufferState(dep_info.pBufferMemoryBarriers[i].buffer);
+        auto buffer_state = dev_data->Get<BUFFER_STATE>(dep_info.pBufferMemoryBarriers[i].buffer);
         if (buffer_state) {
             AddChild(buffer_state);
         }
     }
     for (uint32_t i = 0; i < dep_info.imageMemoryBarrierCount; i++) {
-        auto image_state = dev_data->GetImageState(dep_info.pImageMemoryBarriers[i].image);
+        auto image_state = dev_data->Get<IMAGE_STATE>(dep_info.pImageMemoryBarriers[i].image);
         if (image_state) {
             AddChild(image_state);
         }
@@ -1275,7 +1227,7 @@ void CMD_BUFFER_STATE::RecordWriteTimestamp(CMD_TYPE cmd_type, VkPipelineStageFl
     if (dev_data->disabled[query_validation]) return;
 
     if (!dev_data->disabled[command_buffer_state]) {
-        auto pool_state = dev_data->GetQueryPoolState(queryPool);
+        auto pool_state = dev_data->Get<QUERY_POOL_STATE>(queryPool);
         AddChild(pool_state);
     }
     QueryObject query = {queryPool, slot};
@@ -1287,23 +1239,25 @@ void CMD_BUFFER_STATE::Submit(uint32_t perf_submit_pass) {
     EventToStageMap local_event_to_stage_map;
     QueryMap local_query_to_state_map;
     for (auto &function : queryUpdates) {
-        function(nullptr, /*do_validate*/ false, first_pool, perf_submit_pass, &local_query_to_state_map);
+        function(*this, /*do_validate*/ false, first_pool, perf_submit_pass, &local_query_to_state_map);
     }
 
     for (const auto &query_state_pair : local_query_to_state_map) {
-        dev_data->queryToStateMap[query_state_pair.first] = query_state_pair.second;
+        auto query_pool_state = dev_data->Get<QUERY_POOL_STATE>(query_state_pair.first.pool);
+        query_pool_state->SetQueryState(query_state_pair.first.query, query_state_pair.first.perf_pass, query_state_pair.second);
     }
 
     for (const auto &function : eventUpdates) {
-        function(nullptr, /*do_validate*/ false, &local_event_to_stage_map);
+        function(*this, /*do_validate*/ false, &local_event_to_stage_map);
     }
 
     for (const auto &eventStagePair : local_event_to_stage_map) {
-        dev_data->Get<EVENT_STATE>(eventStagePair.first)->stageMask = eventStagePair.second;
+        auto event_state = dev_data->Get<EVENT_STATE>(eventStagePair.first);
+        event_state->stageMask = eventStagePair.second;
     }
 }
 
-void CMD_BUFFER_STATE::Retire(uint32_t perf_submit_pass) {
+void CMD_BUFFER_STATE::Retire(uint32_t perf_submit_pass, const std::function<bool(const QueryObject &)>& is_query_updated_after) {
     // First perform decrement on general case bound objects
     for (auto event : writeEventsBeforeWait) {
         auto event_state = dev_data->Get<EVENT_STATE>(event);
@@ -1314,12 +1268,46 @@ void CMD_BUFFER_STATE::Retire(uint32_t perf_submit_pass) {
     QueryMap local_query_to_state_map;
     VkQueryPool first_pool = VK_NULL_HANDLE;
     for (auto &function : queryUpdates) {
-        function(nullptr, /*do_validate*/ false, first_pool, perf_submit_pass, &local_query_to_state_map);
+        function(*this, /*do_validate*/ false, first_pool, perf_submit_pass, &local_query_to_state_map);
     }
 
     for (const auto &query_state_pair : local_query_to_state_map) {
-        if (query_state_pair.second == QUERYSTATE_ENDED) {
-            dev_data->queryToStateMap[query_state_pair.first] = QUERYSTATE_AVAILABLE;
+        if (query_state_pair.second == QUERYSTATE_ENDED && !is_query_updated_after(query_state_pair.first)) {
+            auto query_pool_state = dev_data->Get<QUERY_POOL_STATE>(query_state_pair.first.pool);
+            query_pool_state->SetQueryState(query_state_pair.first.query, query_state_pair.first.perf_pass, QUERYSTATE_AVAILABLE);
         }
     }
+}
+
+void CMD_BUFFER_STATE::UnbindResources() {
+    // Vertex and index buffers
+    index_buffer_binding.reset();
+    vertex_buffer_used = false;
+    current_vertex_buffer_binding_info.vertex_buffer_bindings.clear();
+
+    // Push constants
+    push_constant_data.clear();
+    push_constant_data_ranges.reset();
+    push_constant_data_update.clear();
+    push_constant_pipeline_layout_set = VK_NULL_HANDLE;
+
+    // Reset status of cb to force rebinding of all resources
+    // Index buffer included
+    status.reset();
+
+    // Pipeline and descriptor sets
+    lastBound[BindPoint_Graphics].Reset();
+}
+
+bool CMD_BUFFER_STATE::RasterizationDisabled() const {
+    auto pipeline = lastBound[BindPoint_Graphics].pipeline_state;
+    if (pipeline) {
+        if (pipeline->IsDynamic(VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT)) {
+            return rasterization_disabled;
+        } else {
+            return pipeline->RasterizationDisabled();
+        }
+    }
+
+    return false;
 }

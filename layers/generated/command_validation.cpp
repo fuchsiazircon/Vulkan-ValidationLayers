@@ -4,7 +4,7 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2021 The Khronos Group Inc.
+ * Copyright (c) 2021-2022 The Khronos Group Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,7 +34,8 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdBeginRenderPass-commandBuffer-recording",
     "VUID-vkCmdBeginRenderPass2-commandBuffer-recording",
     "VUID-vkCmdBeginRenderPass2-commandBuffer-recording",
-    "VUID-vkCmdBeginRenderingKHR-commandBuffer-recording",
+    "VUID-vkCmdBeginRendering-commandBuffer-recording",
+    "VUID-vkCmdBeginRendering-commandBuffer-recording",
     "VUID-vkCmdBeginTransformFeedbackEXT-commandBuffer-recording",
     "VUID-vkCmdBeginVideoCodingKHR-commandBuffer-recording",
     "VUID-vkCmdBindDescriptorSets-commandBuffer-recording",
@@ -45,12 +46,15 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdBindShadingRateImageNV-commandBuffer-recording",
     "VUID-vkCmdBindTransformFeedbackBuffersEXT-commandBuffer-recording",
     "VUID-vkCmdBindVertexBuffers-commandBuffer-recording",
-    "VUID-vkCmdBindVertexBuffers2EXT-commandBuffer-recording",
+    "VUID-vkCmdBindVertexBuffers2-commandBuffer-recording",
+    "VUID-vkCmdBindVertexBuffers2-commandBuffer-recording",
     "VUID-vkCmdBlitImage-commandBuffer-recording",
-    "VUID-vkCmdBlitImage2KHR-commandBuffer-recording",
+    "VUID-vkCmdBlitImage2-commandBuffer-recording",
+    "VUID-vkCmdBlitImage2-commandBuffer-recording",
     "VUID-vkCmdBuildAccelerationStructureNV-commandBuffer-recording",
     "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-commandBuffer-recording",
     "VUID-vkCmdBuildAccelerationStructuresKHR-commandBuffer-recording",
+    "VUID-vkCmdBuildMicromapsEXT-commandBuffer-recording",
     "VUID-vkCmdClearAttachments-commandBuffer-recording",
     "VUID-vkCmdClearColorImage-commandBuffer-recording",
     "VUID-vkCmdClearDepthStencilImage-commandBuffer-recording",
@@ -59,16 +63,23 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdCopyAccelerationStructureNV-commandBuffer-recording",
     "VUID-vkCmdCopyAccelerationStructureToMemoryKHR-commandBuffer-recording",
     "VUID-vkCmdCopyBuffer-commandBuffer-recording",
-    "VUID-vkCmdCopyBuffer2KHR-commandBuffer-recording",
+    "VUID-vkCmdCopyBuffer2-commandBuffer-recording",
+    "VUID-vkCmdCopyBuffer2-commandBuffer-recording",
     "VUID-vkCmdCopyBufferToImage-commandBuffer-recording",
-    "VUID-vkCmdCopyBufferToImage2KHR-commandBuffer-recording",
+    "VUID-vkCmdCopyBufferToImage2-commandBuffer-recording",
+    "VUID-vkCmdCopyBufferToImage2-commandBuffer-recording",
     "VUID-vkCmdCopyImage-commandBuffer-recording",
-    "VUID-vkCmdCopyImage2KHR-commandBuffer-recording",
+    "VUID-vkCmdCopyImage2-commandBuffer-recording",
+    "VUID-vkCmdCopyImage2-commandBuffer-recording",
     "VUID-vkCmdCopyImageToBuffer-commandBuffer-recording",
-    "VUID-vkCmdCopyImageToBuffer2KHR-commandBuffer-recording",
+    "VUID-vkCmdCopyImageToBuffer2-commandBuffer-recording",
+    "VUID-vkCmdCopyImageToBuffer2-commandBuffer-recording",
     "VUID-vkCmdCopyMemoryToAccelerationStructureKHR-commandBuffer-recording",
+    "VUID-vkCmdCopyMemoryToMicromapEXT-commandBuffer-recording",
+    "VUID-vkCmdCopyMicromapEXT-commandBuffer-recording",
+    "VUID-vkCmdCopyMicromapToMemoryEXT-commandBuffer-recording",
     "VUID-vkCmdCopyQueryPoolResults-commandBuffer-recording",
-    "UNASSIGNED-vkCmdCuLaunchKernelNVX-commandBuffer-recording",
+    "VUID-vkCmdCuLaunchKernelNVX-commandBuffer-recording",
     "VUID-vkCmdDebugMarkerBeginEXT-commandBuffer-recording",
     "VUID-vkCmdDebugMarkerEndEXT-commandBuffer-recording",
     "VUID-vkCmdDebugMarkerInsertEXT-commandBuffer-recording",
@@ -88,7 +99,10 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdDrawIndirectCount-commandBuffer-recording",
     "VUID-vkCmdDrawIndirectCount-commandBuffer-recording",
     "VUID-vkCmdDrawIndirectCount-commandBuffer-recording",
+    "VUID-vkCmdDrawMeshTasksEXT-commandBuffer-recording",
+    "VUID-vkCmdDrawMeshTasksIndirectCountEXT-commandBuffer-recording",
     "VUID-vkCmdDrawMeshTasksIndirectCountNV-commandBuffer-recording",
+    "VUID-vkCmdDrawMeshTasksIndirectEXT-commandBuffer-recording",
     "VUID-vkCmdDrawMeshTasksIndirectNV-commandBuffer-recording",
     "VUID-vkCmdDrawMeshTasksNV-commandBuffer-recording",
     "VUID-vkCmdDrawMultiEXT-commandBuffer-recording",
@@ -101,7 +115,8 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdEndRenderPass-commandBuffer-recording",
     "VUID-vkCmdEndRenderPass2-commandBuffer-recording",
     "VUID-vkCmdEndRenderPass2-commandBuffer-recording",
-    "VUID-vkCmdEndRenderingKHR-commandBuffer-recording",
+    "VUID-vkCmdEndRendering-commandBuffer-recording",
+    "VUID-vkCmdEndRendering-commandBuffer-recording",
     "VUID-vkCmdEndTransformFeedbackEXT-commandBuffer-recording",
     "VUID-vkCmdEndVideoCodingKHR-commandBuffer-recording",
     "VUID-vkCmdExecuteCommands-commandBuffer-recording",
@@ -111,75 +126,129 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedMustBeRecordingL
     "VUID-vkCmdNextSubpass-commandBuffer-recording",
     "VUID-vkCmdNextSubpass2-commandBuffer-recording",
     "VUID-vkCmdNextSubpass2-commandBuffer-recording",
+    "VUID-vkCmdOpticalFlowExecuteNV-commandBuffer-recording",
     "VUID-vkCmdPipelineBarrier-commandBuffer-recording",
-    "VUID-vkCmdPipelineBarrier2KHR-commandBuffer-recording",
+    "VUID-vkCmdPipelineBarrier2-commandBuffer-recording",
+    "VUID-vkCmdPipelineBarrier2-commandBuffer-recording",
     "VUID-vkCmdPreprocessGeneratedCommandsNV-commandBuffer-recording",
     "VUID-vkCmdPushConstants-commandBuffer-recording",
     "VUID-vkCmdPushDescriptorSetKHR-commandBuffer-recording",
     "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-recording",
     "VUID-vkCmdResetEvent-commandBuffer-recording",
-    "VUID-vkCmdResetEvent2KHR-commandBuffer-recording",
+    "VUID-vkCmdResetEvent2-commandBuffer-recording",
+    "VUID-vkCmdResetEvent2-commandBuffer-recording",
     "VUID-vkCmdResetQueryPool-commandBuffer-recording",
     "VUID-vkCmdResolveImage-commandBuffer-recording",
-    "VUID-vkCmdResolveImage2KHR-commandBuffer-recording",
+    "VUID-vkCmdResolveImage2-commandBuffer-recording",
+    "VUID-vkCmdResolveImage2-commandBuffer-recording",
+    "VUID-vkCmdSetAlphaToCoverageEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetAlphaToOneEnableEXT-commandBuffer-recording",
     "VUID-vkCmdSetBlendConstants-commandBuffer-recording",
     "VUID-vkCmdSetCheckpointNV-commandBuffer-recording",
     "VUID-vkCmdSetCoarseSampleOrderNV-commandBuffer-recording",
+    "VUID-vkCmdSetColorBlendAdvancedEXT-commandBuffer-recording",
+    "VUID-vkCmdSetColorBlendEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetColorBlendEquationEXT-commandBuffer-recording",
     "VUID-vkCmdSetColorWriteEnableEXT-commandBuffer-recording",
-    "VUID-vkCmdSetCullModeEXT-commandBuffer-recording",
+    "VUID-vkCmdSetColorWriteMaskEXT-commandBuffer-recording",
+    "VUID-vkCmdSetConservativeRasterizationModeEXT-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageModulationModeNV-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageModulationTableEnableNV-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageModulationTableNV-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageReductionModeNV-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageToColorEnableNV-commandBuffer-recording",
+    "VUID-vkCmdSetCoverageToColorLocationNV-commandBuffer-recording",
+    "VUID-vkCmdSetCullMode-commandBuffer-recording",
+    "VUID-vkCmdSetCullMode-commandBuffer-recording",
     "VUID-vkCmdSetDepthBias-commandBuffer-recording",
-    "VUID-vkCmdSetDepthBiasEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetDepthBiasEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthBiasEnable-commandBuffer-recording",
     "VUID-vkCmdSetDepthBounds-commandBuffer-recording",
-    "VUID-vkCmdSetDepthBoundsTestEnableEXT-commandBuffer-recording",
-    "VUID-vkCmdSetDepthCompareOpEXT-commandBuffer-recording",
-    "VUID-vkCmdSetDepthTestEnableEXT-commandBuffer-recording",
-    "VUID-vkCmdSetDepthWriteEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetDepthBoundsTestEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthBoundsTestEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthClampEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetDepthClipEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetDepthClipNegativeOneToOneEXT-commandBuffer-recording",
+    "VUID-vkCmdSetDepthCompareOp-commandBuffer-recording",
+    "VUID-vkCmdSetDepthCompareOp-commandBuffer-recording",
+    "VUID-vkCmdSetDepthTestEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthTestEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthWriteEnable-commandBuffer-recording",
+    "VUID-vkCmdSetDepthWriteEnable-commandBuffer-recording",
     "VUID-vkCmdSetDeviceMask-commandBuffer-recording",
     "VUID-vkCmdSetDeviceMask-commandBuffer-recording",
     "VUID-vkCmdSetDiscardRectangleEXT-commandBuffer-recording",
     "VUID-vkCmdSetEvent-commandBuffer-recording",
-    "VUID-vkCmdSetEvent2KHR-commandBuffer-recording",
+    "VUID-vkCmdSetEvent2-commandBuffer-recording",
+    "VUID-vkCmdSetEvent2-commandBuffer-recording",
     "VUID-vkCmdSetExclusiveScissorNV-commandBuffer-recording",
+    "VUID-vkCmdSetExtraPrimitiveOverestimationSizeEXT-commandBuffer-recording",
     "VUID-vkCmdSetFragmentShadingRateEnumNV-commandBuffer-recording",
     "VUID-vkCmdSetFragmentShadingRateKHR-commandBuffer-recording",
-    "VUID-vkCmdSetFrontFaceEXT-commandBuffer-recording",
+    "VUID-vkCmdSetFrontFace-commandBuffer-recording",
+    "VUID-vkCmdSetFrontFace-commandBuffer-recording",
+    "VUID-vkCmdSetLineRasterizationModeEXT-commandBuffer-recording",
     "VUID-vkCmdSetLineStippleEXT-commandBuffer-recording",
+    "VUID-vkCmdSetLineStippleEnableEXT-commandBuffer-recording",
     "VUID-vkCmdSetLineWidth-commandBuffer-recording",
     "VUID-vkCmdSetLogicOpEXT-commandBuffer-recording",
+    "VUID-vkCmdSetLogicOpEnableEXT-commandBuffer-recording",
     "VUID-vkCmdSetPatchControlPointsEXT-commandBuffer-recording",
     "VUID-vkCmdSetPerformanceMarkerINTEL-commandBuffer-recording",
     "VUID-vkCmdSetPerformanceOverrideINTEL-commandBuffer-recording",
     "VUID-vkCmdSetPerformanceStreamMarkerINTEL-commandBuffer-recording",
-    "VUID-vkCmdSetPrimitiveRestartEnableEXT-commandBuffer-recording",
-    "VUID-vkCmdSetPrimitiveTopologyEXT-commandBuffer-recording",
-    "VUID-vkCmdSetRasterizerDiscardEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetPolygonModeEXT-commandBuffer-recording",
+    "VUID-vkCmdSetPrimitiveRestartEnable-commandBuffer-recording",
+    "VUID-vkCmdSetPrimitiveRestartEnable-commandBuffer-recording",
+    "VUID-vkCmdSetPrimitiveTopology-commandBuffer-recording",
+    "VUID-vkCmdSetPrimitiveTopology-commandBuffer-recording",
+    "VUID-vkCmdSetProvokingVertexModeEXT-commandBuffer-recording",
+    "VUID-vkCmdSetRasterizationSamplesEXT-commandBuffer-recording",
+    "VUID-vkCmdSetRasterizationStreamEXT-commandBuffer-recording",
+    "VUID-vkCmdSetRasterizerDiscardEnable-commandBuffer-recording",
+    "VUID-vkCmdSetRasterizerDiscardEnable-commandBuffer-recording",
     "VUID-vkCmdSetRayTracingPipelineStackSizeKHR-commandBuffer-recording",
+    "VUID-vkCmdSetRepresentativeFragmentTestEnableNV-commandBuffer-recording",
     "VUID-vkCmdSetSampleLocationsEXT-commandBuffer-recording",
+    "VUID-vkCmdSetSampleLocationsEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetSampleMaskEXT-commandBuffer-recording",
     "VUID-vkCmdSetScissor-commandBuffer-recording",
-    "VUID-vkCmdSetScissorWithCountEXT-commandBuffer-recording",
+    "VUID-vkCmdSetScissorWithCount-commandBuffer-recording",
+    "VUID-vkCmdSetScissorWithCount-commandBuffer-recording",
+    "VUID-vkCmdSetShadingRateImageEnableNV-commandBuffer-recording",
     "VUID-vkCmdSetStencilCompareMask-commandBuffer-recording",
-    "VUID-vkCmdSetStencilOpEXT-commandBuffer-recording",
+    "VUID-vkCmdSetStencilOp-commandBuffer-recording",
+    "VUID-vkCmdSetStencilOp-commandBuffer-recording",
     "VUID-vkCmdSetStencilReference-commandBuffer-recording",
-    "VUID-vkCmdSetStencilTestEnableEXT-commandBuffer-recording",
+    "VUID-vkCmdSetStencilTestEnable-commandBuffer-recording",
+    "VUID-vkCmdSetStencilTestEnable-commandBuffer-recording",
     "VUID-vkCmdSetStencilWriteMask-commandBuffer-recording",
+    "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-recording",
     "VUID-vkCmdSetVertexInputEXT-commandBuffer-recording",
     "VUID-vkCmdSetViewport-commandBuffer-recording",
     "VUID-vkCmdSetViewportShadingRatePaletteNV-commandBuffer-recording",
+    "VUID-vkCmdSetViewportSwizzleNV-commandBuffer-recording",
+    "VUID-vkCmdSetViewportWScalingEnableNV-commandBuffer-recording",
     "VUID-vkCmdSetViewportWScalingNV-commandBuffer-recording",
-    "VUID-vkCmdSetViewportWithCountEXT-commandBuffer-recording",
+    "VUID-vkCmdSetViewportWithCount-commandBuffer-recording",
+    "VUID-vkCmdSetViewportWithCount-commandBuffer-recording",
     "VUID-vkCmdSubpassShadingHUAWEI-commandBuffer-recording",
+    "VUID-vkCmdTraceRaysIndirect2KHR-commandBuffer-recording",
     "VUID-vkCmdTraceRaysIndirectKHR-commandBuffer-recording",
     "VUID-vkCmdTraceRaysKHR-commandBuffer-recording",
     "VUID-vkCmdTraceRaysNV-commandBuffer-recording",
     "VUID-vkCmdUpdateBuffer-commandBuffer-recording",
     "VUID-vkCmdWaitEvents-commandBuffer-recording",
-    "VUID-vkCmdWaitEvents2KHR-commandBuffer-recording",
+    "VUID-vkCmdWaitEvents2-commandBuffer-recording",
+    "VUID-vkCmdWaitEvents2-commandBuffer-recording",
     "VUID-vkCmdWriteAccelerationStructuresPropertiesKHR-commandBuffer-recording",
     "VUID-vkCmdWriteAccelerationStructuresPropertiesNV-commandBuffer-recording",
     "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-recording",
     "VUID-vkCmdWriteBufferMarkerAMD-commandBuffer-recording",
+    "VUID-vkCmdWriteMicromapsPropertiesEXT-commandBuffer-recording",
     "VUID-vkCmdWriteTimestamp-commandBuffer-recording",
-    "VUID-vkCmdWriteTimestamp2KHR-commandBuffer-recording",
+    "VUID-vkCmdWriteTimestamp2-commandBuffer-recording",
+    "VUID-vkCmdWriteTimestamp2-commandBuffer-recording",
 }};
 
 struct CommandSupportedQueueType {
@@ -190,12 +259,13 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_FLAG_BITS_MAX_ENUM, kVUIDUndefined},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBeginConditionalRenderingEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBeginDebugUtilsLabelEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBeginQuery-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBeginQueryIndexedEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdBeginQuery-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdBeginQueryIndexedEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRenderPass-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRenderPass2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRenderPass2-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRenderingKHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRendering-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginRendering-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBeginTransformFeedbackEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdBeginVideoCodingKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBindDescriptorSets-commandBuffer-cmdpool"},
@@ -206,12 +276,15 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindShadingRateImageNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindTransformFeedbackBuffersEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindVertexBuffers-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindVertexBuffers2EXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindVertexBuffers2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindVertexBuffers2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBlitImage-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBlitImage2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBlitImage2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBlitImage2-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBuildAccelerationStructureNV-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBuildAccelerationStructuresKHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBuildMicromapsEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdClearAttachments-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdClearColorImage-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdClearDepthStencilImage-commandBuffer-cmdpool"},
@@ -220,16 +293,23 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyAccelerationStructureNV-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyAccelerationStructureToMemoryKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBuffer-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBuffer2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBuffer2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBuffer2-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBufferToImage-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBufferToImage2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBufferToImage2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyBufferToImage2-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImage-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImage2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImage2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImage2-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImageToBuffer-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImageToBuffer2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImageToBuffer2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyImageToBuffer2-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyMemoryToAccelerationStructureKHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyMemoryToMicromapEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyMicromapEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyMicromapToMemoryEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCopyQueryPoolResults-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "UNASSIGNED-vkCmdCuLaunchKernelNVX-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCuLaunchKernelNVX-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDebugMarkerBeginEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDebugMarkerEndEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDebugMarkerInsertEXT-commandBuffer-cmdpool"},
@@ -249,7 +329,10 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawIndirectCount-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawIndirectCount-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawIndirectCount-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksIndirectCountEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksIndirectCountNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksIndirectEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksIndirectNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMeshTasksNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdDrawMultiEXT-commandBuffer-cmdpool"},
@@ -257,12 +340,13 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdEncodeVideoKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdEndConditionalRenderingEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdEndDebugUtilsLabelEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdEndQuery-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdEndQueryIndexedEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdEndQuery-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdEndQueryIndexedEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRenderPass-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRenderPass2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRenderPass2-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRenderingKHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRendering-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndRendering-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdEndTransformFeedbackEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdEndVideoCodingKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdExecuteCommands-commandBuffer-cmdpool"},
@@ -272,75 +356,129 @@ static const std::array<CommandSupportedQueueType, CMD_RANGE_SIZE> kGeneratedQue
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdNextSubpass-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdNextSubpass2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdNextSubpass2-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPipelineBarrier-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPipelineBarrier2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_OPTICAL_FLOW_BIT_NV, "VUID-vkCmdOpticalFlowExecuteNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdPipelineBarrier-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdPipelineBarrier2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdPipelineBarrier2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPreprocessGeneratedCommandsNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushConstants-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdResetEvent-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdResetEvent2KHR-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdResetQueryPool-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdResetEvent-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdResetEvent2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdResetEvent2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdResetQueryPool-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdResolveImage-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdResolveImage2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdResolveImage2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdResolveImage2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetAlphaToCoverageEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetAlphaToOneEnableEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetBlendConstants-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetCheckpointNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoarseSampleOrderNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorBlendAdvancedEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorBlendEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorBlendEquationEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorWriteEnableEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCullModeEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorWriteMaskEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetConservativeRasterizationModeEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageModulationModeNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageModulationTableEnableNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageModulationTableNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageReductionModeNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageToColorEnableNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCoverageToColorLocationNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCullMode-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetCullMode-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBias-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBiasEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBiasEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBiasEnable-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBounds-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBoundsTestEnableEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthCompareOpEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthTestEnableEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthWriteEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBoundsTestEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBoundsTestEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthClampEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthClipEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthClipNegativeOneToOneEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthCompareOp-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthCompareOp-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthTestEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthTestEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthWriteEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthWriteEnable-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetDeviceMask-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetDeviceMask-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDiscardRectangleEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdSetEvent-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdSetEvent2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdSetEvent-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdSetEvent2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdSetEvent2-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetExclusiveScissorNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetExtraPrimitiveOverestimationSizeEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetFragmentShadingRateEnumNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetFragmentShadingRateKHR-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetFrontFaceEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetFrontFace-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetFrontFace-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineRasterizationModeEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStippleEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStippleEnableEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineWidth-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLogicOpEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLogicOpEnableEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPatchControlPointsEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetPerformanceMarkerINTEL-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetPerformanceOverrideINTEL-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdSetPerformanceStreamMarkerINTEL-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveRestartEnableEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveTopologyEXT-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRasterizerDiscardEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPolygonModeEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveRestartEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveRestartEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveTopology-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetPrimitiveTopology-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetProvokingVertexModeEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRasterizationSamplesEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRasterizationStreamEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRasterizerDiscardEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRasterizerDiscardEnable-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdSetRayTracingPipelineStackSizeKHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRepresentativeFragmentTestEnableNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetSampleLocationsEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetSampleLocationsEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetSampleMaskEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetScissor-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetScissorWithCountEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetScissorWithCount-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetScissorWithCount-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetShadingRateImageEnableNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilCompareMask-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilOpEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilOp-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilOp-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilReference-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilTestEnableEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilTestEnable-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilTestEnable-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetStencilWriteMask-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetVertexInputEXT-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewport-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportShadingRatePaletteNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportSwizzleNV-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportWScalingEnableNV-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportWScalingNV-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportWithCountEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportWithCount-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetViewportWithCount-commandBuffer-cmdpool"},
     {VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSubpassShadingHUAWEI-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdTraceRaysIndirect2KHR-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdTraceRaysIndirectKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdTraceRaysKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdTraceRaysNV-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdUpdateBuffer-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWaitEvents-commandBuffer-cmdpool"},
-    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWaitEvents2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWaitEvents-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWaitEvents2-commandBuffer-cmdpool"},
+    {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWaitEvents2-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteAccelerationStructuresPropertiesKHR-commandBuffer-cmdpool"},
     {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteAccelerationStructuresPropertiesNV-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-cmdpool"},
     {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteBufferMarkerAMD-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteTimestamp-commandBuffer-cmdpool"},
-    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteTimestamp2KHR-commandBuffer-cmdpool"},
+    {VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdWriteMicromapsPropertiesEXT-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWriteTimestamp-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWriteTimestamp2-commandBuffer-cmdpool"},
+    {VK_QUEUE_TRANSFER_BIT | VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWriteTimestamp2-commandBuffer-cmdpool"},
 }};
 
 enum CMD_RENDER_PASS_TYPE {
@@ -361,7 +499,8 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRenderPass-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRenderPass2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRenderPass2-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRenderingKHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRendering-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginRendering-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdBeginTransformFeedbackEXT-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBeginVideoCodingKHR-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -373,11 +512,14 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBlitImage-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBlitImage2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBlitImage2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBlitImage2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBuildAccelerationStructureNV-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBuildAccelerationStructuresIndirectKHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBuildAccelerationStructuresKHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdBuildMicromapsEXT-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdClearAttachments-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdClearColorImage-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdClearDepthStencilImage-renderpass"},
@@ -386,14 +528,21 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyAccelerationStructureNV-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyAccelerationStructureToMemoryKHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBuffer-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBuffer2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBuffer2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBuffer2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBufferToImage-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBufferToImage2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBufferToImage2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyBufferToImage2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImage-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImage2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImage2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImage2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImageToBuffer-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImageToBuffer2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImageToBuffer2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyImageToBuffer2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyMemoryToAccelerationStructureKHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyMemoryToMicromapEXT-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyMicromapEXT-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyMicromapToMemoryEXT-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdCopyQueryPoolResults-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -415,7 +564,10 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawIndirectCount-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawIndirectCount-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawIndirectCount-renderpass"},
+    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksEXT-renderpass"},
+    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksIndirectCountEXT-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksIndirectCountNV-renderpass"},
+    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksIndirectEXT-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksIndirectNV-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMeshTasksNV-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdDrawMultiEXT-renderpass"},
@@ -428,7 +580,8 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRenderPass-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRenderPass2-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRenderPass2-renderpass"},
-    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRenderingKHR-renderpass"},
+    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRendering-renderpass"},
+    {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndRendering-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdEndTransformFeedbackEXT-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdEndVideoCodingKHR-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -438,6 +591,8 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdNextSubpass-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdNextSubpass2-renderpass"},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdNextSubpass2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdOpticalFlowExecuteNV-renderpass"},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdPreprocessGeneratedCommandsNV-renderpass"},
@@ -445,10 +600,34 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResetEvent-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResetEvent2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResetEvent2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResetEvent2-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResetQueryPool-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResolveImage-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResolveImage2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResolveImage2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdResolveImage2-renderpass"},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -465,7 +644,20 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdSetEvent-renderpass"},
-    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdSetEvent2KHR-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdSetEvent2-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdSetEvent2-renderpass"},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -494,16 +686,31 @@ static const std::array<CommandSupportedRenderPass, CMD_RANGE_SIZE> kGeneratedRe
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_INSIDE, "VUID-vkCmdSubpassShadingHUAWEI-renderpass"},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdTraceRaysIndirect2KHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdTraceRaysIndirectKHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdTraceRaysKHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdTraceRaysNV-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdUpdateBuffer-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdWriteAccelerationStructuresPropertiesKHR-renderpass"},
     {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdWriteAccelerationStructuresPropertiesNV-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
+    {CMD_RENDER_PASS_OUTSIDE, "VUID-vkCmdWriteMicromapsPropertiesEXT-renderpass"},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
     {CMD_RENDER_PASS_BOTH, kVUIDUndefined},
@@ -518,6 +725,7 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedBufferLevelList 
     "VUID-vkCmdBeginRenderPass-bufferlevel",
     "VUID-vkCmdBeginRenderPass2-bufferlevel",
     "VUID-vkCmdBeginRenderPass2-bufferlevel",
+    nullptr,
     nullptr,
     nullptr,
     "VUID-vkCmdBeginVideoCodingKHR-bufferlevel",
@@ -538,7 +746,17 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedBufferLevelList 
     nullptr,
     nullptr,
     nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
     "VUID-vkCmdControlVideoCodingKHR-bufferlevel",
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
     nullptr,
     nullptr,
     nullptr,
@@ -577,6 +795,9 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedBufferLevelList 
     nullptr,
     nullptr,
     nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
     "VUID-vkCmdEncodeVideoKHR-bufferlevel",
     nullptr,
     nullptr,
@@ -587,6 +808,7 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedBufferLevelList 
     "VUID-vkCmdEndRenderPass2-bufferlevel",
     nullptr,
     nullptr,
+    nullptr,
     "VUID-vkCmdEndVideoCodingKHR-bufferlevel",
     "VUID-vkCmdExecuteCommands-bufferlevel",
     nullptr,
@@ -595,6 +817,60 @@ static const std::array<const char *, CMD_RANGE_SIZE> kGeneratedBufferLevelList 
     "VUID-vkCmdNextSubpass-bufferlevel",
     "VUID-vkCmdNextSubpass2-bufferlevel",
     "VUID-vkCmdNextSubpass2-bufferlevel",
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
     nullptr,
     nullptr,
     nullptr,
@@ -710,3 +986,315 @@ bool CoreChecks::ValidateCmd(const CMD_BUFFER_STATE *cb_state, const CMD_TYPE cm
 
     return skip;
 }
+
+static VkDynamicState ConvertToDynamicState(CB_DYNAMIC_STATUS flag) {
+    switch (flag) {
+        case CB_DYNAMIC_VIEWPORT_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT;
+        case CB_DYNAMIC_SCISSOR_SET:
+            return VK_DYNAMIC_STATE_SCISSOR;
+        case CB_DYNAMIC_LINE_WIDTH_SET:
+            return VK_DYNAMIC_STATE_LINE_WIDTH;
+        case CB_DYNAMIC_DEPTH_BIAS_SET:
+            return VK_DYNAMIC_STATE_DEPTH_BIAS;
+        case CB_DYNAMIC_BLEND_CONSTANTS_SET:
+            return VK_DYNAMIC_STATE_BLEND_CONSTANTS;
+        case CB_DYNAMIC_DEPTH_BOUNDS_SET:
+            return VK_DYNAMIC_STATE_DEPTH_BOUNDS;
+        case CB_DYNAMIC_STENCIL_COMPARE_MASK_SET:
+            return VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
+        case CB_DYNAMIC_STENCIL_WRITE_MASK_SET:
+            return VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
+        case CB_DYNAMIC_STENCIL_REFERENCE_SET:
+            return VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+        case CB_DYNAMIC_CULL_MODE_SET:
+            return VK_DYNAMIC_STATE_CULL_MODE;
+        case CB_DYNAMIC_FRONT_FACE_SET:
+            return VK_DYNAMIC_STATE_FRONT_FACE;
+        case CB_DYNAMIC_PRIMITIVE_TOPOLOGY_SET:
+            return VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY;
+        case CB_DYNAMIC_VIEWPORT_WITH_COUNT_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
+        case CB_DYNAMIC_SCISSOR_WITH_COUNT_SET:
+            return VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
+        case CB_DYNAMIC_VERTEX_INPUT_BINDING_STRIDE_SET:
+            return VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE;
+        case CB_DYNAMIC_DEPTH_TEST_ENABLE_SET:
+            return VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE;
+        case CB_DYNAMIC_DEPTH_WRITE_ENABLE_SET:
+            return VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE;
+        case CB_DYNAMIC_DEPTH_COMPARE_OP_SET:
+            return VK_DYNAMIC_STATE_DEPTH_COMPARE_OP;
+        case CB_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE_SET:
+            return VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE;
+        case CB_DYNAMIC_STENCIL_TEST_ENABLE_SET:
+            return VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE;
+        case CB_DYNAMIC_STENCIL_OP_SET:
+            return VK_DYNAMIC_STATE_STENCIL_OP;
+        case CB_DYNAMIC_RASTERIZER_DISCARD_ENABLE_SET:
+            return VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE;
+        case CB_DYNAMIC_DEPTH_BIAS_ENABLE_SET:
+            return VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE;
+        case CB_DYNAMIC_PRIMITIVE_RESTART_ENABLE_SET:
+            return VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE;
+        case CB_DYNAMIC_VIEWPORT_W_SCALING_NV_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV;
+        case CB_DYNAMIC_DISCARD_RECTANGLE_EXT_SET:
+            return VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT;
+        case CB_DYNAMIC_SAMPLE_LOCATIONS_EXT_SET:
+            return VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT;
+        case CB_DYNAMIC_RAY_TRACING_PIPELINE_STACK_SIZE_KHR_SET:
+            return VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR;
+        case CB_DYNAMIC_VIEWPORT_SHADING_RATE_PALETTE_NV_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV;
+        case CB_DYNAMIC_VIEWPORT_COARSE_SAMPLE_ORDER_NV_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_COARSE_SAMPLE_ORDER_NV;
+        case CB_DYNAMIC_EXCLUSIVE_SCISSOR_NV_SET:
+            return VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV;
+        case CB_DYNAMIC_FRAGMENT_SHADING_RATE_KHR_SET:
+            return VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
+        case CB_DYNAMIC_LINE_STIPPLE_EXT_SET:
+            return VK_DYNAMIC_STATE_LINE_STIPPLE_EXT;
+        case CB_DYNAMIC_VERTEX_INPUT_EXT_SET:
+            return VK_DYNAMIC_STATE_VERTEX_INPUT_EXT;
+        case CB_DYNAMIC_PATCH_CONTROL_POINTS_EXT_SET:
+            return VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT;
+        case CB_DYNAMIC_LOGIC_OP_EXT_SET:
+            return VK_DYNAMIC_STATE_LOGIC_OP_EXT;
+        case CB_DYNAMIC_COLOR_WRITE_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_COLOR_WRITE_ENABLE_EXT;
+        case CB_DYNAMIC_TESSELLATION_DOMAIN_ORIGIN_EXT_SET:
+            return VK_DYNAMIC_STATE_TESSELLATION_DOMAIN_ORIGIN_EXT;
+        case CB_DYNAMIC_DEPTH_CLAMP_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
+        case CB_DYNAMIC_POLYGON_MODE_EXT_SET:
+            return VK_DYNAMIC_STATE_POLYGON_MODE_EXT;
+        case CB_DYNAMIC_RASTERIZATION_SAMPLES_EXT_SET:
+            return VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT;
+        case CB_DYNAMIC_SAMPLE_MASK_EXT_SET:
+            return VK_DYNAMIC_STATE_SAMPLE_MASK_EXT;
+        case CB_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
+        case CB_DYNAMIC_ALPHA_TO_ONE_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_ALPHA_TO_ONE_ENABLE_EXT;
+        case CB_DYNAMIC_LOGIC_OP_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT;
+        case CB_DYNAMIC_COLOR_BLEND_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT;
+        case CB_DYNAMIC_COLOR_BLEND_EQUATION_EXT_SET:
+            return VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT;
+        case CB_DYNAMIC_COLOR_WRITE_MASK_EXT_SET:
+            return VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
+        case CB_DYNAMIC_RASTERIZATION_STREAM_EXT_SET:
+            return VK_DYNAMIC_STATE_RASTERIZATION_STREAM_EXT;
+        case CB_DYNAMIC_CONSERVATIVE_RASTERIZATION_MODE_EXT_SET:
+            return VK_DYNAMIC_STATE_CONSERVATIVE_RASTERIZATION_MODE_EXT;
+        case CB_DYNAMIC_EXTRA_PRIMITIVE_OVERESTIMATION_SIZE_EXT_SET:
+            return VK_DYNAMIC_STATE_EXTRA_PRIMITIVE_OVERESTIMATION_SIZE_EXT;
+        case CB_DYNAMIC_DEPTH_CLIP_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_DEPTH_CLIP_ENABLE_EXT;
+        case CB_DYNAMIC_SAMPLE_LOCATIONS_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_ENABLE_EXT;
+        case CB_DYNAMIC_COLOR_BLEND_ADVANCED_EXT_SET:
+            return VK_DYNAMIC_STATE_COLOR_BLEND_ADVANCED_EXT;
+        case CB_DYNAMIC_PROVOKING_VERTEX_MODE_EXT_SET:
+            return VK_DYNAMIC_STATE_PROVOKING_VERTEX_MODE_EXT;
+        case CB_DYNAMIC_LINE_RASTERIZATION_MODE_EXT_SET:
+            return VK_DYNAMIC_STATE_LINE_RASTERIZATION_MODE_EXT;
+        case CB_DYNAMIC_LINE_STIPPLE_ENABLE_EXT_SET:
+            return VK_DYNAMIC_STATE_LINE_STIPPLE_ENABLE_EXT;
+        case CB_DYNAMIC_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE_EXT_SET:
+            return VK_DYNAMIC_STATE_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE_EXT;
+        case CB_DYNAMIC_VIEWPORT_W_SCALING_ENABLE_NV_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_ENABLE_NV;
+        case CB_DYNAMIC_VIEWPORT_SWIZZLE_NV_SET:
+            return VK_DYNAMIC_STATE_VIEWPORT_SWIZZLE_NV;
+        case CB_DYNAMIC_COVERAGE_TO_COLOR_ENABLE_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_ENABLE_NV;
+        case CB_DYNAMIC_COVERAGE_TO_COLOR_LOCATION_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_LOCATION_NV;
+        case CB_DYNAMIC_COVERAGE_MODULATION_MODE_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_MODULATION_MODE_NV;
+        case CB_DYNAMIC_COVERAGE_MODULATION_TABLE_ENABLE_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_MODULATION_TABLE_ENABLE_NV;
+        case CB_DYNAMIC_COVERAGE_MODULATION_TABLE_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_MODULATION_TABLE_NV;
+        case CB_DYNAMIC_SHADING_RATE_IMAGE_ENABLE_NV_SET:
+            return VK_DYNAMIC_STATE_SHADING_RATE_IMAGE_ENABLE_NV;
+        case CB_DYNAMIC_REPRESENTATIVE_FRAGMENT_TEST_ENABLE_NV_SET:
+            return VK_DYNAMIC_STATE_REPRESENTATIVE_FRAGMENT_TEST_ENABLE_NV;
+        case CB_DYNAMIC_COVERAGE_REDUCTION_MODE_NV_SET:
+            return VK_DYNAMIC_STATE_COVERAGE_REDUCTION_MODE_NV;
+        default:
+            return VK_DYNAMIC_STATE_MAX_ENUM;
+    }
+}
+
+static CB_DYNAMIC_STATUS ConvertToCBDynamicStatus(VkDynamicState state) {
+    switch (state) {
+        case VK_DYNAMIC_STATE_VIEWPORT:
+            return CB_DYNAMIC_VIEWPORT_SET;
+        case VK_DYNAMIC_STATE_SCISSOR:
+            return CB_DYNAMIC_SCISSOR_SET;
+        case VK_DYNAMIC_STATE_LINE_WIDTH:
+            return CB_DYNAMIC_LINE_WIDTH_SET;
+        case VK_DYNAMIC_STATE_DEPTH_BIAS:
+            return CB_DYNAMIC_DEPTH_BIAS_SET;
+        case VK_DYNAMIC_STATE_BLEND_CONSTANTS:
+            return CB_DYNAMIC_BLEND_CONSTANTS_SET;
+        case VK_DYNAMIC_STATE_DEPTH_BOUNDS:
+            return CB_DYNAMIC_DEPTH_BOUNDS_SET;
+        case VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK:
+            return CB_DYNAMIC_STENCIL_COMPARE_MASK_SET;
+        case VK_DYNAMIC_STATE_STENCIL_WRITE_MASK:
+            return CB_DYNAMIC_STENCIL_WRITE_MASK_SET;
+        case VK_DYNAMIC_STATE_STENCIL_REFERENCE:
+            return CB_DYNAMIC_STENCIL_REFERENCE_SET;
+        case VK_DYNAMIC_STATE_CULL_MODE:
+            return CB_DYNAMIC_CULL_MODE_SET;
+        case VK_DYNAMIC_STATE_FRONT_FACE:
+            return CB_DYNAMIC_FRONT_FACE_SET;
+        case VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY:
+            return CB_DYNAMIC_PRIMITIVE_TOPOLOGY_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT:
+            return CB_DYNAMIC_VIEWPORT_WITH_COUNT_SET;
+        case VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT:
+            return CB_DYNAMIC_SCISSOR_WITH_COUNT_SET;
+        case VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE:
+            return CB_DYNAMIC_VERTEX_INPUT_BINDING_STRIDE_SET;
+        case VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE:
+            return CB_DYNAMIC_DEPTH_TEST_ENABLE_SET;
+        case VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE:
+            return CB_DYNAMIC_DEPTH_WRITE_ENABLE_SET;
+        case VK_DYNAMIC_STATE_DEPTH_COMPARE_OP:
+            return CB_DYNAMIC_DEPTH_COMPARE_OP_SET;
+        case VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE:
+            return CB_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE_SET;
+        case VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE:
+            return CB_DYNAMIC_STENCIL_TEST_ENABLE_SET;
+        case VK_DYNAMIC_STATE_STENCIL_OP:
+            return CB_DYNAMIC_STENCIL_OP_SET;
+        case VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE:
+            return CB_DYNAMIC_RASTERIZER_DISCARD_ENABLE_SET;
+        case VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE:
+            return CB_DYNAMIC_DEPTH_BIAS_ENABLE_SET;
+        case VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE:
+            return CB_DYNAMIC_PRIMITIVE_RESTART_ENABLE_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV:
+            return CB_DYNAMIC_VIEWPORT_W_SCALING_NV_SET;
+        case VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT:
+            return CB_DYNAMIC_DISCARD_RECTANGLE_EXT_SET;
+        case VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT:
+            return CB_DYNAMIC_SAMPLE_LOCATIONS_EXT_SET;
+        case VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR:
+            return CB_DYNAMIC_RAY_TRACING_PIPELINE_STACK_SIZE_KHR_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV:
+            return CB_DYNAMIC_VIEWPORT_SHADING_RATE_PALETTE_NV_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_COARSE_SAMPLE_ORDER_NV:
+            return CB_DYNAMIC_VIEWPORT_COARSE_SAMPLE_ORDER_NV_SET;
+        case VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV:
+            return CB_DYNAMIC_EXCLUSIVE_SCISSOR_NV_SET;
+        case VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR:
+            return CB_DYNAMIC_FRAGMENT_SHADING_RATE_KHR_SET;
+        case VK_DYNAMIC_STATE_LINE_STIPPLE_EXT:
+            return CB_DYNAMIC_LINE_STIPPLE_EXT_SET;
+        case VK_DYNAMIC_STATE_VERTEX_INPUT_EXT:
+            return CB_DYNAMIC_VERTEX_INPUT_EXT_SET;
+        case VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT:
+            return CB_DYNAMIC_PATCH_CONTROL_POINTS_EXT_SET;
+        case VK_DYNAMIC_STATE_LOGIC_OP_EXT:
+            return CB_DYNAMIC_LOGIC_OP_EXT_SET;
+        case VK_DYNAMIC_STATE_COLOR_WRITE_ENABLE_EXT:
+            return CB_DYNAMIC_COLOR_WRITE_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_TESSELLATION_DOMAIN_ORIGIN_EXT:
+            return CB_DYNAMIC_TESSELLATION_DOMAIN_ORIGIN_EXT_SET;
+        case VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT:
+            return CB_DYNAMIC_DEPTH_CLAMP_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_POLYGON_MODE_EXT:
+            return CB_DYNAMIC_POLYGON_MODE_EXT_SET;
+        case VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT:
+            return CB_DYNAMIC_RASTERIZATION_SAMPLES_EXT_SET;
+        case VK_DYNAMIC_STATE_SAMPLE_MASK_EXT:
+            return CB_DYNAMIC_SAMPLE_MASK_EXT_SET;
+        case VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT:
+            return CB_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_ALPHA_TO_ONE_ENABLE_EXT:
+            return CB_DYNAMIC_ALPHA_TO_ONE_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT:
+            return CB_DYNAMIC_LOGIC_OP_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT:
+            return CB_DYNAMIC_COLOR_BLEND_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT:
+            return CB_DYNAMIC_COLOR_BLEND_EQUATION_EXT_SET;
+        case VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT:
+            return CB_DYNAMIC_COLOR_WRITE_MASK_EXT_SET;
+        case VK_DYNAMIC_STATE_RASTERIZATION_STREAM_EXT:
+            return CB_DYNAMIC_RASTERIZATION_STREAM_EXT_SET;
+        case VK_DYNAMIC_STATE_CONSERVATIVE_RASTERIZATION_MODE_EXT:
+            return CB_DYNAMIC_CONSERVATIVE_RASTERIZATION_MODE_EXT_SET;
+        case VK_DYNAMIC_STATE_EXTRA_PRIMITIVE_OVERESTIMATION_SIZE_EXT:
+            return CB_DYNAMIC_EXTRA_PRIMITIVE_OVERESTIMATION_SIZE_EXT_SET;
+        case VK_DYNAMIC_STATE_DEPTH_CLIP_ENABLE_EXT:
+            return CB_DYNAMIC_DEPTH_CLIP_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_ENABLE_EXT:
+            return CB_DYNAMIC_SAMPLE_LOCATIONS_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_COLOR_BLEND_ADVANCED_EXT:
+            return CB_DYNAMIC_COLOR_BLEND_ADVANCED_EXT_SET;
+        case VK_DYNAMIC_STATE_PROVOKING_VERTEX_MODE_EXT:
+            return CB_DYNAMIC_PROVOKING_VERTEX_MODE_EXT_SET;
+        case VK_DYNAMIC_STATE_LINE_RASTERIZATION_MODE_EXT:
+            return CB_DYNAMIC_LINE_RASTERIZATION_MODE_EXT_SET;
+        case VK_DYNAMIC_STATE_LINE_STIPPLE_ENABLE_EXT:
+            return CB_DYNAMIC_LINE_STIPPLE_ENABLE_EXT_SET;
+        case VK_DYNAMIC_STATE_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE_EXT:
+            return CB_DYNAMIC_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE_EXT_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_ENABLE_NV:
+            return CB_DYNAMIC_VIEWPORT_W_SCALING_ENABLE_NV_SET;
+        case VK_DYNAMIC_STATE_VIEWPORT_SWIZZLE_NV:
+            return CB_DYNAMIC_VIEWPORT_SWIZZLE_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_ENABLE_NV:
+            return CB_DYNAMIC_COVERAGE_TO_COLOR_ENABLE_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_LOCATION_NV:
+            return CB_DYNAMIC_COVERAGE_TO_COLOR_LOCATION_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_MODULATION_MODE_NV:
+            return CB_DYNAMIC_COVERAGE_MODULATION_MODE_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_MODULATION_TABLE_ENABLE_NV:
+            return CB_DYNAMIC_COVERAGE_MODULATION_TABLE_ENABLE_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_MODULATION_TABLE_NV:
+            return CB_DYNAMIC_COVERAGE_MODULATION_TABLE_NV_SET;
+        case VK_DYNAMIC_STATE_SHADING_RATE_IMAGE_ENABLE_NV:
+            return CB_DYNAMIC_SHADING_RATE_IMAGE_ENABLE_NV_SET;
+        case VK_DYNAMIC_STATE_REPRESENTATIVE_FRAGMENT_TEST_ENABLE_NV:
+            return CB_DYNAMIC_REPRESENTATIVE_FRAGMENT_TEST_ENABLE_NV_SET;
+        case VK_DYNAMIC_STATE_COVERAGE_REDUCTION_MODE_NV:
+            return CB_DYNAMIC_COVERAGE_REDUCTION_MODE_NV_SET;
+        default:
+            return CB_DYNAMIC_STATUS_NUM;
+    }
+}
+
+std::string DynamicStateString(CBDynamicFlags const &dynamic_state) {
+    std::string ret;
+    for (int index = 0; index < CB_DYNAMIC_STATUS_NUM; ++index) {
+        CB_DYNAMIC_STATUS status = static_cast<CB_DYNAMIC_STATUS>(index);
+        if (dynamic_state[status]) {
+            if (!ret.empty()) ret.append("|");
+            ret.append(string_VkDynamicState(ConvertToDynamicState(status)));
+        }
+    }
+    if (ret.empty()) ret.append(string_VkDynamicState(ConvertToDynamicState(CB_DYNAMIC_STATUS_NUM)));
+    return ret;
+}
+
+CBDynamicFlags MakeStaticStateMask(VkPipelineDynamicStateCreateInfo const *info) {
+    // initially assume everything is static state
+    CBDynamicFlags flags(~CBDynamicFlags(0));
+
+    if (info) {
+        for (uint32_t i = 0; i < info->dynamicStateCount; i++) {
+            flags.reset(ConvertToCBDynamicStatus(info->pDynamicStates[i]));
+        }
+    }
+    return flags;
+}
+
