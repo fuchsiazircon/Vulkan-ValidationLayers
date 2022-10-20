@@ -129,7 +129,11 @@ def main():
             for line in infile:
                 line = line.replace('@RELATIVE_LAYER_BINARY@',
                                     relative_path_prefix + layer_lib_name)
+<<<<<<< HEAD   (95d9f4 Reduce BUILD.gn divergence from upstream)
                 line = line.replace('@VK_VERSION@', '1.2.' + vk_version)
+=======
+                line = line.replace('@VK_VERSION@', '1.3.' + vk_version)
+>>>>>>> BRANCH (fa8db0 layers: Fix state tracking of VkCopyDescriptorSet)
                 json_out_file.write(line)
 
 if __name__ == '__main__':

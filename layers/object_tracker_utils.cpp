@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2021 Valve Corporation
- * Copyright (c) 2015-2021 LunarG, Inc.
- * Copyright (C) 2015-2021 Google Inc.
+/* Copyright (c) 2015-2022 The Khronos Group Inc.
+ * Copyright (c) 2015-2022 Valve Corporation
+ * Copyright (c) 2015-2022 LunarG, Inc.
+ * Copyright (C) 2015-2022 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,7 @@
 #include "chassis.h"
 
 #include "object_lifetime_validation.h"
+#include "layer_chassis_dispatch.h"
 
 uint64_t object_track_index = 0;
 
@@ -1084,3 +1085,134 @@ bool ObjectLifetimes::PreCallValidateBuildAccelerationStructuresKHR(
         ValidateAccelerationStructures("VUID-vkBuildAccelerationStructuresKHR-dstAccelerationStructure-03800", infoCount, pInfos);
     return skip;
 }
+
+bool ObjectLifetimes::PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR deferredOperation,
+                                                                  VkPipelineCache pipelineCache, uint32_t createInfoCount,
+                                                                  const VkRayTracingPipelineCreateInfoKHR *pCreateInfos,
+                                                                  const VkAllocationCallbacks *pAllocator,
+                                                                  VkPipeline *pPipelines) const {
+    bool skip = false;
+    skip |= ValidateObject(device, kVulkanObjectTypeDevice, false, "VUID-vkCreateRayTracingPipelinesKHR-device-parameter",
+                           kVUIDUndefined);
+    skip |= ValidateObject(deferredOperation, kVulkanObjectTypeDeferredOperationKHR, true,
+                           "VUID-vkCreateRayTracingPipelinesKHR-deferredOperation-parameter",
+                           "VUID-vkCreateRayTracingPipelinesKHR-deferredOperation-parent");
+    skip |= ValidateObject(pipelineCache, kVulkanObjectTypePipelineCache, true,
+                           "VUID-vkCreateRayTracingPipelinesKHR-pipelineCache-parameter",
+                           "VUID-vkCreateRayTracingPipelinesKHR-pipelineCache-parent");
+    if (pCreateInfos) {
+        for (uint32_t index0 = 0; index0 < createInfoCount; ++index0) {
+            if (pCreateInfos[index0].pStages) {
+                for (uint32_t index1 = 0; index1 < pCreateInfos[index0].stageCount; ++index1) {
+                    skip |= ValidateObject(pCreateInfos[index0].pStages[index1].module, kVulkanObjectTypeShaderModule, false,
+                                           "VUID-VkPipelineShaderStageCreateInfo-module-parameter", kVUIDUndefined);
+                }
+            }
+            if (pCreateInfos[index0].pLibraryInfo) {
+                if (pCreateInfos[index0].pLibraryInfo->pLibraries) {
+                    for (uint32_t index2 = 0; index2 < pCreateInfos[index0].pLibraryInfo->libraryCount; ++index2) {
+                        skip |= ValidateObject(pCreateInfos[index0].pLibraryInfo->pLibraries[index2], kVulkanObjectTypePipeline,
+                                               false, "VUID-VkPipelineLibraryCreateInfoKHR-pLibraries-parameter", kVUIDUndefined);
+                    }
+                }
+            }
+            skip |= ValidateObject(pCreateInfos[index0].layout, kVulkanObjectTypePipelineLayout, false,
+                                   "VUID-VkRayTracingPipelineCreateInfoKHR-layout-parameter",
+                                   "VUID-VkRayTracingPipelineCreateInfoKHR-commonparent");
+            if ((pCreateInfos[index0].flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) && (pCreateInfos[index0].basePipelineIndex == -1))
+                skip |= ValidateObject(pCreateInfos[index0].basePipelineHandle, kVulkanObjectTypePipeline, false,
+                                       "VUID-VkRayTracingPipelineCreateInfoKHR-flags-03421",
+                                       "VUID-VkRayTracingPipelineCreateInfoKHR-commonparent");
+        }
+    }
+
+    return skip;
+}
+
+void ObjectLifetimes::PostCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR deferredOperation,
+                                                                 VkPipelineCache pipelineCache, uint32_t createInfoCount,
+                                                                 const VkRayTracingPipelineCreateInfoKHR *pCreateInfos,
+                                                                 const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines,
+                                                                 VkResult result) {
+    if (VK_ERROR_VALIDATION_FAILED_EXT == result) return;
+    if (pPipelines) {
+        if (deferredOperation != VK_NULL_HANDLE && result == VK_OPERATION_DEFERRED_KHR) {
+            auto register_fn = [this, pAllocator](const std::vector<VkPipeline> &pipelines) {
+                for (auto pipe : pipelines) {
+                    if (!pipe) continue;
+                    this->CreateObject(pipe, kVulkanObjectTypePipeline, pAllocator);
+                }
+            };
+
+            auto layer_data = GetLayerDataPtr(get_dispatch_key(device), layer_data_map);
+            if (wrap_handles) {
+                deferredOperation = layer_data->Unwrap(deferredOperation);
+            }
+            std::vector<std::function<void(const std::vector<VkPipeline> &)>> cleanup_fn;
+            auto find_res = layer_data->deferred_operation_post_check.pop(deferredOperation);
+            if (find_res->first) {
+                cleanup_fn = std::move(find_res->second);
+            }
+            cleanup_fn.emplace_back(register_fn);
+            layer_data->deferred_operation_post_check.insert(deferredOperation, cleanup_fn);
+        } else {
+            for (uint32_t index = 0; index < createInfoCount; index++) {
+                if (!pPipelines[index]) continue;
+                CreateObject(pPipelines[index], kVulkanObjectTypePipeline, pAllocator);
+            }
+        }
+    }
+}
+#ifdef VK_USE_PLATFORM_METAL_EXT
+bool ObjectLifetimes::PreCallValidateExportMetalObjectsEXT(VkDevice device, VkExportMetalObjectsInfoEXT *pMetalObjectsInfo) const {
+    bool skip = false;
+    skip |= ValidateObject(device, kVulkanObjectTypeDevice, false, "VUID-vkExportMetalObjectsEXT-device-parameter", kVUIDUndefined);
+
+    const VkBaseOutStructure *metal_objects_info_ptr = reinterpret_cast<const VkBaseOutStructure *>(pMetalObjectsInfo->pNext);
+    while (metal_objects_info_ptr) {
+        switch (metal_objects_info_ptr->sType) {
+            case VK_STRUCTURE_TYPE_EXPORT_METAL_COMMAND_QUEUE_INFO_EXT: {
+                auto metal_command_queue_ptr = reinterpret_cast<const VkExportMetalCommandQueueInfoEXT *>(metal_objects_info_ptr);
+                skip |= ValidateObject(metal_command_queue_ptr->queue, kVulkanObjectTypeQueue, false,
+                                       "VUID-VkExportMetalCommandQueueInfoEXT-queue-parameter", kVUIDUndefined);
+            } break;
+            case VK_STRUCTURE_TYPE_EXPORT_METAL_BUFFER_INFO_EXT: {
+                auto metal_buffer_ptr = reinterpret_cast<const VkExportMetalBufferInfoEXT *>(metal_objects_info_ptr);
+                skip |= ValidateObject(metal_buffer_ptr->memory, kVulkanObjectTypeDeviceMemory, false,
+                                       "VUID-VkExportMetalBufferInfoEXT-memory-parameter", kVUIDUndefined);
+            } break;
+            case VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT: {
+                auto metal_texture_ptr = reinterpret_cast<const VkExportMetalTextureInfoEXT *>(metal_objects_info_ptr);
+                skip |= ValidateObject(metal_texture_ptr->image, kVulkanObjectTypeImage, true,
+                                       "VUID-VkExportMetalTextureInfoEXT-image-parameter",
+                                       "VUID-VkExportMetalTextureInfoEXT-commonparent");
+                skip |= ValidateObject(metal_texture_ptr->imageView, kVulkanObjectTypeImageView, true,
+                                       "VUID-VkExportMetalTextureInfoEXT-imageView-parameter",
+                                       "VUID-VkExportMetalTextureInfoEXT-commonparent");
+                skip |= ValidateObject(metal_texture_ptr->bufferView, kVulkanObjectTypeBufferView, true,
+                                       "VUID-VkExportMetalTextureInfoEXT-bufferView-parameter",
+                                       "VUID-VkExportMetalTextureInfoEXT-commonparent");
+            } break;
+            case VK_STRUCTURE_TYPE_EXPORT_METAL_IO_SURFACE_INFO_EXT: {
+                auto metal_iosurface_ptr = reinterpret_cast<const VkExportMetalIOSurfaceInfoEXT *>(metal_objects_info_ptr);
+                skip |= ValidateObject(metal_iosurface_ptr->image, kVulkanObjectTypeImage, false,
+                                       "VUID-VkExportMetalIOSurfaceInfoEXT-image-parameter", kVUIDUndefined);
+            } break;
+            case VK_STRUCTURE_TYPE_EXPORT_METAL_SHARED_EVENT_INFO_EXT: {
+                auto metal_shared_event_ptr = reinterpret_cast<const VkExportMetalSharedEventInfoEXT *>(metal_objects_info_ptr);
+                skip |= ValidateObject(metal_shared_event_ptr->semaphore, kVulkanObjectTypeSemaphore, true,
+                                       "VUID-VkExportMetalSharedEventInfoEXT-semaphore-parameter",
+                                       "VUID-VkExportMetalSharedEventInfoEXT-commonparent");
+                skip |= ValidateObject(metal_shared_event_ptr->event, kVulkanObjectTypeEvent, true,
+                                       "VUID-VkExportMetalSharedEventInfoEXT-event-parameter",
+                                       "VUID-VkExportMetalSharedEventInfoEXT-commonparent");
+
+            } break;
+            default:
+                break;
+        }
+        metal_objects_info_ptr = metal_objects_info_ptr->pNext;
+    }
+    return skip;
+}
+#endif  //  VK_USE_PLATFORM_METAL_EXT

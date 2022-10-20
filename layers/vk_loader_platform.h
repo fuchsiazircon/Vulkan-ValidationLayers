@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (95d9f4 Reduce BUILD.gn divergence from upstream)
 /*
  *
  * Copyright (c) 2015-2021 The Khronos Group Inc.
@@ -372,3 +373,5 @@ static void loader_platform_thread_cond_broadcast(loader_platform_thread_cond *p
 // returns true if the given string appears to be a relative or absolute
 // path, as opposed to a bare filename.
 static inline bool loader_platform_is_path(const char *path) { return strchr(path, DIRECTORY_SYMBOL) != NULL; }
+=======
+>>>>>>> BRANCH (fa8db0 layers: Fix state tracking of VkCopyDescriptorSet)
