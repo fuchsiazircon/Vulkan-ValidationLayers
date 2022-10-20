@@ -135,7 +135,7 @@ class ViewportInheritanceTestData {
 
     void CreatePipelineLayout() {
         assert(!m_pipelineLayout);
-        VkPipelineLayoutCreateInfo info = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        VkPipelineLayoutCreateInfo info = LvlInitStruct<VkPipelineLayoutCreateInfo>();
         VkResult result = vk::CreatePipelineLayout(m_device, &info, nullptr, &m_pipelineLayout);
         if (result != VK_SUCCESS) m_failureReason = "Could not create pipeline layout";
     }
@@ -143,8 +143,7 @@ class ViewportInheritanceTestData {
     void CreateShaderStages() {
         VkShaderModuleCreateInfo vertex_info = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, sizeof kVertexSpirV,
                                                 kVertexSpirV};
-        m_shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        m_shaderStages[0].pNext = nullptr;
+        m_shaderStages[0] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         m_shaderStages[0].flags = 0;
         m_shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
         VkResult result = vk::CreateShaderModule(m_device, &vertex_info, nullptr, &m_shaderStages[0].module);
@@ -157,8 +156,7 @@ class ViewportInheritanceTestData {
 
         VkShaderModuleCreateInfo fragment_info = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, sizeof kFragmentSpirV,
                                                   kFragmentSpirV};
-        m_shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        m_shaderStages[1].pNext = nullptr;
+        m_shaderStages[1] = LvlInitStruct<VkPipelineShaderStageCreateInfo>();
         m_shaderStages[1].flags = 0;
         m_shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
         result = vk::CreateShaderModule(m_device, &fragment_info, nullptr, &m_shaderStages[1].module);
@@ -200,11 +198,10 @@ class ViewportInheritanceTestData {
     static bool InitState(VkRenderFramework* p_framework, AddDeviceExtension add_device_extension, const char** pp_reason,
                           bool inheritedViewportScissor2D, bool extended_dynamic_state_multi_viewport,
                           bool disable_multi_viewport = false) {
-        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT ext = {
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, nullptr};
-        VkPhysicalDeviceInheritedViewportScissorFeaturesNV nv = {
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INHERITED_VIEWPORT_SCISSOR_FEATURES_NV, &ext};
-        VkPhysicalDeviceFeatures2 features2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &nv};
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT ext = LvlInitStruct<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT>();
+        VkPhysicalDeviceInheritedViewportScissorFeaturesNV nv =
+            LvlInitStruct<VkPhysicalDeviceInheritedViewportScissorFeaturesNV>(&ext);
+        VkPhysicalDeviceFeatures2 features2 = LvlInitStruct<VkPhysicalDeviceFeatures2>(&nv);
         VkPhysicalDevice gpu = p_framework->gpu();
 
         // Enable extended dynamic state if requested.
@@ -350,7 +347,7 @@ class ViewportInheritanceTestData {
 
     // Begin recording the primary command buffer.
     VkResult BeginPrimaryCommandBuffer(VkCommandBuffer cmd) const {
-        VkCommandBufferBeginInfo info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, 0, nullptr};
+        VkCommandBufferBeginInfo info = LvlInitStruct<VkCommandBufferBeginInfo>();
         return vk::BeginCommandBuffer(cmd, &info);
     }
 
@@ -423,7 +420,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         return;
     }
 
-    m_errorMonitor->ExpectSuccess();
     ViewportInheritanceTestData test_data(m_device, gpu());
     if (test_data.FailureReason()) {
         printf("%s Test internal failure: %s\n", kSkipPrefix, test_data.FailureReason());
@@ -444,7 +440,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
     vk::CmdExecuteCommands(primary_cmd, 1, &subpass_cmd);
     vk::CmdEndRenderPass(primary_cmd);
     vk::EndCommandBuffer(primary_cmd);
-    m_errorMonitor->VerifyNotFound();
 
     // Viewport with incorrect depth range.
     m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701");
@@ -484,9 +479,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // scissor
             test_data.BeginSubpassCommandBuffer(subpass_cmd, 0, nullptr);
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
             test_data.BeginSubpassCommandBuffer(subpass_cmd, 1, test_data.kViewportDepthOnlyArray);
         }
         test_data.BindGraphicsPipeline(subpass_cmd, true, 1);
@@ -502,7 +495,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Secondary that binds a static viewport/scissor pipeline.
@@ -518,9 +510,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         if (should_fail) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // scissor
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
         std::array<VkCommandBuffer, 2> secondaries = {should_fail ? static_state_cmd : subpass_cmd,
                                                       should_fail ? subpass_cmd : static_state_cmd};
@@ -534,7 +524,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Check that the validation layers don't count the primary
@@ -544,9 +533,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         if (should_fail) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // scissor
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
 
         test_data.BeginPrimaryCommandBuffer(primary_cmd);
@@ -559,7 +546,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Check that the validation layers DON'T report mismatched viewport depth when the secondary command buffer does not actually
@@ -571,9 +557,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
     for (int should_fail = 0; should_fail < 2; ++should_fail) {
         if (should_fail) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
 
         test_data.BeginPrimaryCommandBuffer(primary_cmd);
@@ -585,14 +569,11 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Check that the validation layers are not okay with binding static viewport/scissor pipelines when inheritance enabled, or
     // setting viewport/scissor explicitly, but are okay if inheritance is not enabled (no regression).
     for (int should_fail = 0; should_fail < 2; ++should_fail) {
-        if (!should_fail) m_errorMonitor->ExpectSuccess();
-
         if (should_fail) m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdBindPipeline-commandBuffer-04808");
         test_data.BeginSubpassCommandBuffer(no_draw_cmd, should_fail, test_data.kViewportDepthOnlyArray);
         test_data.BindGraphicsPipeline(no_draw_cmd, false, 1);
@@ -607,7 +588,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         if (should_fail) m_errorMonitor->VerifyFound();
 
         vk::EndCommandBuffer(no_draw_cmd);
-        if (!should_fail) m_errorMonitor->VerifyNotFound();
     }
 
     // Check for at least 1 viewport depth given when enabling inheritance.
@@ -615,9 +595,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         if (should_fail) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit,
                                                  "VUID-VkCommandBufferInheritanceViewportScissorInfoNV-viewportScissor2D-04784");
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
         VkCommandBufferInheritanceViewportScissorInfoNV viewport_scissor = {
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_VIEWPORT_SCISSOR_INFO_NV, nullptr, should_fail ? VK_TRUE : VK_FALSE,
@@ -628,7 +606,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         (void)cmd;
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Check for VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT
@@ -655,9 +632,7 @@ TEST_F(VkLayerTest, ViewportInheritance) {
             vk::CmdExecuteCommands(primary_cmd, 1, &set_viewport_cmd);
             VkCommandBuffer secondaries[2] = {set_scissor_cmd, subpass_cmd};
             vk::CmdExecuteCommands(primary_cmd, 2, secondaries);
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
             VkCommandBuffer secondaries[3] = {set_viewport_cmd, set_scissor_cmd, subpass_cmd};
             vk::CmdExecuteCommands(primary_cmd, 3, secondaries);
         }
@@ -665,7 +640,6 @@ TEST_F(VkLayerTest, ViewportInheritance) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 }
 
@@ -691,9 +665,7 @@ TEST_F(VkLayerTest, ViewportInheritanceMissingFeature) {
     }
     VkCommandPool pool = m_commandPool->handle();
 
-    m_errorMonitor->ExpectSuccess();
     test_data.MakeBeginSubpassCommandBuffer(pool, 0, nullptr);
-    m_errorMonitor->VerifyNotFound();
 
     m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-VkCommandBufferInheritanceViewportScissorInfoNV-viewportScissor2D-04782");
     test_data.MakeBeginSubpassCommandBuffer(pool, 1, test_data.kViewportArray);
@@ -742,8 +714,7 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
     // Test drawing with pipeline that uses more viewports than have been inherited.
     for (int i = 0; i < 4; ++i) {
         auto should_fail = i & 1;
-        if (should_fail) m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport
-        else m_errorMonitor->ExpectSuccess();
+        if (should_fail) m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701");  // viewport
 
         test_data.BeginSubpassCommandBuffer(draw_cmd, should_fail ? 1 : 2, test_data.kViewportDepthOnlyArray);
         test_data.BindGraphicsPipeline(draw_cmd, true, 2); // Uses 2 viewports
@@ -764,7 +735,6 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Test providing needed viewports in secondary command buffer, and trashing it by binding static state pipeline in another
@@ -801,9 +771,7 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
                 m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport 1
                 m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // scissor 1
             }
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
 
         test_data.BeginSubpassCommandBuffer(draw_cmd, 2, test_data.kViewportDepthOnlyArray);
@@ -847,7 +815,6 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Test mismatched depth count detection, but allow it if the mismatched viewport is not actually used.
@@ -858,9 +825,7 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         auto should_fail = i & 1;
         if (should_fail) {
             m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701"); // viewport 1
-        }
-        else {
-            m_errorMonitor->ExpectSuccess();
+        } else {
         }
 
         test_data.BeginSubpassCommandBuffer(draw_cmd, 2, test_data.kViewportDepthOnlyArray);
@@ -883,7 +848,6 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 
     // Test dynamic viewport count failing due to either exceeding the viewport inheritance limit, or inheriting a viewport with
@@ -894,7 +858,6 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         auto inherited_incorrect_depth = i & 4;
 
         if (should_fail) m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "VUID-vkCmdDraw-commandBuffer-02701");
-        else m_errorMonitor->ExpectSuccess();
 
         VkViewport viewports[3];
         viewports[0] = test_data.kViewportArray[0];
@@ -945,7 +908,6 @@ TEST_F(VkLayerTest, ViewportInheritanceMultiViewport) {
         vk::EndCommandBuffer(primary_cmd);
 
         if (should_fail) m_errorMonitor->VerifyFound();
-        else m_errorMonitor->VerifyNotFound();
     }
 }
 
@@ -979,12 +941,20 @@ TEST_F(VkLayerTest, ViewportInheritanceScissorMissingFeature) {
 TEST_F(VkLayerTest, PipelineMissingDynamicStateDiscardRectangle) {
     TEST_DESCRIPTION("Bind pipeline with missing dynamic state discard rectangle.");
 
+    AddRequiredExtensions(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    AddRequiredExtensions(VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME);
     ASSERT_NO_FATAL_FAILURE(InitFramework(m_errorMonitor));
-    if (!DeviceExtensionSupported(gpu(), nullptr, VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME)) {
-        printf("%s Extension %s is not supported.\n", kSkipPrefix, VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME);
-        return;
+
+    if (!AreRequiredExtensionsEnabled()) {
+        GTEST_SKIP() << RequiredExtensionsNotSupported() << " not supported";
     }
-    m_device_extension_names.push_back(VK_EXT_DISCARD_RECTANGLES_EXTENSION_NAME);
+
+    auto discard_rect_props = LvlInitStruct<VkPhysicalDeviceDiscardRectanglePropertiesEXT>();
+    GetPhysicalDeviceProperties2(discard_rect_props);
+    if (discard_rect_props.maxDiscardRectangles < 1) {
+        GTEST_SKIP() << "maxDiscardRectangles property is less than 1.";
+    }
+
     bool has_features = false;
     const char* missing_feature_string = nullptr;
     auto self = this;
@@ -992,9 +962,9 @@ TEST_F(VkLayerTest, PipelineMissingDynamicStateDiscardRectangle) {
                                 this, [self](const char* extension) { self->m_device_extension_names.push_back(extension); },
                                 &missing_feature_string, true, false, true));
     if (!has_features) {
-        printf("%s\n", missing_feature_string);
-        return;
+        GTEST_SKIP() << missing_feature_string;
     }
+
     ASSERT_NO_FATAL_FAILURE(InitRenderTarget());
 
     VkCommandPoolObj pool(m_device, m_device->graphics_queue_node_index_, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
@@ -1106,8 +1076,8 @@ const VkPipelineMultisampleStateCreateInfo ViewportInheritanceTestData::kMultisa
     VK_SAMPLE_COUNT_1_BIT,
 };
 
-const VkPipelineDepthStencilStateCreateInfo ViewportInheritanceTestData::kDepthStencilState = {
-    VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, NULL};
+const VkPipelineDepthStencilStateCreateInfo ViewportInheritanceTestData::kDepthStencilState =
+    LvlInitStruct<VkPipelineDepthStencilStateCreateInfo>();
 
 const VkPipelineColorBlendAttachmentState ViewportInheritanceTestData::kBlendAttachmentState = {
     VK_FALSE,
