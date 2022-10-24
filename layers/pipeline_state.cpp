@@ -81,6 +81,12 @@ PIPELINE_STATE::StageStateVec PIPELINE_STATE::GetStageStates(const ValidationSta
 
     for (uint32_t stage_idx = 0; stage_idx < 32; ++stage_idx) {
         bool stage_found = false;
+        // Only cast to a VkShaderStageFlagBits if the result could fit in that enum; otherwise
+        // that's undefined behavior. See
+        // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/4689
+        if (!((1 << stage_idx) & VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM)) {
+            continue;
+        }
         const auto stage = static_cast<VkShaderStageFlagBits>(1 << stage_idx);
         for (const auto &shader_stage : stages) {
             if (shader_stage.stage == stage) {
