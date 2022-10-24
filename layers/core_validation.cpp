@@ -18152,7 +18152,9 @@ bool CoreChecks::ValidateCreateSwapchain(const char *func_name, VkSwapchainCreat
         const bool is_required_ext_enabled = IsExtEnabled(instance_extensions.vk_khr_surface_protected_capabilities);
 
         // Assume that the "protected" flag is not supported if VK_KHR_surface_protected_capabilities is not enabled
-        bool log_error = !is_required_ext_enabled;
+        // Fuchsia change: don't warn unless the extension is supported. See fxbug.dev/112839 and
+        // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/4692
+        bool log_error = instance_extensions.vk_khr_surface_protected_capabilities && !is_required_ext_enabled;
 
         if (is_required_ext_enabled) {
             VkPhysicalDeviceSurfaceInfo2KHR surface_info = LvlInitStruct<VkPhysicalDeviceSurfaceInfo2KHR>();
