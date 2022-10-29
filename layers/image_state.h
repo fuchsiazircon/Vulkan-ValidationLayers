@@ -375,3 +375,12 @@ class SURFACE_STATE : public BASE_NODE {
     mutable layer_data::unordered_map<VkPhysicalDevice, std::vector<VkSurfaceFormatKHR>> formats_;
     mutable layer_data::unordered_map<VkPhysicalDevice, VkSurfaceCapabilitiesKHR> capabilities_;
 };
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+class BUFFER_COLLECTION_STATE : public BASE_NODE {
+  public:
+    BUFFER_COLLECTION_STATE(VkBufferCollectionFUCHSIA s) : BASE_NODE(s, kVulkanObjectTypeBufferCollectionFUCHSIA) {}
+
+    bool has_constraints_set_ = false;
+};
+#endif  // VK_USE_PLATFORM_FUCHSIA
