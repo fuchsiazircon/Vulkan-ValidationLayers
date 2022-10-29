@@ -375,3 +375,15 @@ class SURFACE_STATE : public BASE_NODE {
     mutable layer_data::unordered_map<VkPhysicalDevice, std::vector<VkSurfaceFormatKHR>> formats_;
     mutable layer_data::unordered_map<VkPhysicalDevice, VkSurfaceCapabilitiesKHR> capabilities_;
 };
+
+class BUFFER_COLLECTION_STATE : public BASE_NODE {
+  public:
+    BUFFER_COLLECTION_STATE(VkBufferCollectionFUCHSIA s) : BASE_NODE(s, kVulkanObjectTypeBufferCollectionFUCHSIA) {}
+
+    mutable bool has_constraints_set_ = false;
+
+    std::unique_lock<std::mutex> Lock() const { return std::unique_lock<std::mutex>(lock_); }
+    mutable std::mutex lock_;
+
+  private:
+};

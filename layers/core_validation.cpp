@@ -22062,3 +22062,65 @@ bool CoreChecks::PreCallValidateExportMetalObjectsEXT(VkDevice device, VkExportM
     return skip;
 }
 #endif  // VK_USE_PLATFORM_METAL_EXT
+
+bool CoreChecks::PreCallValidateSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice device, VkBufferCollectionFUCHSIA collection, const VkImageConstraintsInfoFUCHSIA *pImageConstraintsInfo) const {
+    auto buffer_collection_state = Get<BUFFER_COLLECTION_STATE>(collection);
+    bool skip = false;
+    auto lock = buffer_collection_state->Lock();
+    if (buffer_collection_state->has_constraints_set_) {
+        skip |= LogError(device, "VUID-vkSetBufferCollectionImageConstraintsFUCHSIA-collection-06394",
+                         "vkSetBufferCollectionImageConstraintsFUCHSIA or vkSetBufferCollectionBufferConstraintsFUCHSIA must not "
+                         "have already been called on collection");
+    }
+    buffer_collection_state->has_constraints_set_ = true;
+
+    for (size_t i = 0; i < pImageConstraintsInfo->formatConstraintsCount; ++i) {
+        auto &format_constraints = pImageConstraintsInfo->pFormatConstraints[i];
+        auto &image_create_info = format_constraints.imageCreateInfo;
+        auto &required_format_features = format_constraints.requiredFormatFeatures;
+        if ((image_create_info.usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06396",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_SAMPLED_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06397",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_STORAGE_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06398",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            skip |=
+                LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06399",
+                         "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, then "
+                         "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) &&
+            !(required_format_features &
+              (VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06400",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain at least one of "
+                             "VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT or VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT");
+        }
+        if (enabled_features.fragment_shading_rate_features.attachmentFragmentShadingRate &&
+            (image_create_info.usage & VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) &&
+            !(required_format_features & VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR)) {
+            skip |= LogError(
+                device, "VUID-VkImageConstraintsInfoFUCHSIA-attachmentFragmentShadingRate-06401",
+                "If the attachmentFragmentShadingRate feature is enabled, and pFormatConstraints::imageCreateInfo::usage contains "
+                "VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR, then pFormatConstraints::requiredFormatFeatures must "
+                "contain VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR");
+        }
+    }
+    return skip;
+}
