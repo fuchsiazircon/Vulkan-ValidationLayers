@@ -63,6 +63,11 @@
 #include <sys/types.h>
 #endif
 
+#if defined(__Fuchsia__)
+#include <zircon/status.h>
+#include <zircon/syscalls.h>
+#endif
+
 #include "vk_enum_string_helper.h"
 #include "chassis.h"
 #include "convert_to_renderpass2.h"
@@ -22062,3 +22067,102 @@ bool CoreChecks::PreCallValidateExportMetalObjectsEXT(VkDevice device, VkExportM
     return skip;
 }
 #endif  // VK_USE_PLATFORM_METAL_EXT
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+bool CoreChecks::PreCallValidateCreateBufferCollectionFUCHSIA(VkDevice device,
+                                                              const VkBufferCollectionCreateInfoFUCHSIA *pCreateInfo,
+                                                              const VkAllocationCallbacks *pAllocator,
+                                                              VkBufferCollectionFUCHSIA *pCollection) const {
+    bool skip = false;
+    zx_info_handle_basic_t info;
+    zx_status_t status =
+        zx_object_get_info(pCreateInfo->collectionToken, ZX_INFO_HANDLE_BASIC, &info, sizeof(info), nullptr, nullptr);
+    if (status != ZX_OK) {
+        skip |= LogError(
+            device, "VUID-VkBufferCollectionCreateInfoFUCHSIA-collectionToken-06393",
+            "CreateBufferCollectionFUCHSIA: collectionToken %u is not a valid zircon handle. zx_object_get_info returned %s",
+            pCreateInfo->collectionToken, zx_status_get_string(status));
+    } else {
+        if (info.type != ZX_OBJ_TYPE_CHANNEL) {
+            skip |= LogError(device, "VUID-VkBufferCollectionCreateInfoFUCHSIA-collectionToken-06393",
+                             "CreateBufferCollectionFUCHSIA: collectionToken %u is not a channel. Object type is %d",
+                             pCreateInfo->collectionToken, info.type);
+        }
+        zx_rights_t missing_rights = ZX_DEFAULT_CHANNEL_RIGHTS & ~info.rights;
+        if (missing_rights) {
+            skip |= LogError(
+                device, "VUID-VkBufferCollectionCreateInfoFUCHSIA-collectionToken-06393",
+                "CreateBufferCollectionFUCHSIA: collectionToken %u does not have ZX_DEFAULT_CHANNEL_RIGHTS. Missing rights %d",
+                pCreateInfo->collectionToken, missing_rights);
+        }
+    }
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice device, VkBufferCollectionFUCHSIA collection, const VkImageConstraintsInfoFUCHSIA *pImageConstraintsInfo) const {
+    auto buffer_collection_state = Get<BUFFER_COLLECTION_STATE>(collection);
+    bool skip = false;
+    if (buffer_collection_state->has_constraints_set_) {
+        skip |= LogError(device, "VUID-vkSetBufferCollectionImageConstraintsFUCHSIA-collection-06394",
+                         "vkSetBufferCollectionImageConstraintsFUCHSIA or vkSetBufferCollectionBufferConstraintsFUCHSIA must not "
+                         "have already been called on collection");
+    }
+
+    for (size_t i = 0; i < pImageConstraintsInfo->formatConstraintsCount; ++i) {
+        auto &format_constraints = pImageConstraintsInfo->pFormatConstraints[i];
+        auto &image_create_info = format_constraints.imageCreateInfo;
+        auto &required_format_features = format_constraints.requiredFormatFeatures;
+        if ((image_create_info.usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06396",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_SAMPLED_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06397",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_STORAGE_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06398",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
+            !(required_format_features & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            skip |=
+                LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06399",
+                         "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, then "
+                         "pFormatConstraints::requiredFormatFeatures must contain VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT");
+        }
+        if ((image_create_info.usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) &&
+            !(required_format_features &
+              (VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+            skip |= LogError(device, "VUID-VkImageConstraintsInfoFUCHSIA-pFormatConstraints-06400",
+                             "If pFormatConstraints::imageCreateInfo::usage contains VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, then "
+                             "pFormatConstraints::requiredFormatFeatures must contain at least one of "
+                             "VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT or VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT");
+        }
+        if (enabled_features.fragment_shading_rate_features.attachmentFragmentShadingRate &&
+            (image_create_info.usage & VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) &&
+            !(required_format_features & VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR)) {
+            skip |= LogError(
+                device, "VUID-VkImageConstraintsInfoFUCHSIA-attachmentFragmentShadingRate-06401",
+                "If the attachmentFragmentShadingRate feature is enabled, and pFormatConstraints::imageCreateInfo::usage contains "
+                "VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR, then pFormatConstraints::requiredFormatFeatures must "
+                "contain VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR");
+        }
+    }
+    return skip;
+}
+
+void CoreChecks::PostCallRecordSetBufferCollectionImageConstraintsFUCHSIA(
+    VkDevice device, VkBufferCollectionFUCHSIA collection, const VkImageConstraintsInfoFUCHSIA *pImageConstraintsInfo,
+    VkResult result) {
+    std::shared_ptr<BUFFER_COLLECTION_STATE> buffer_collection_state = Get<BUFFER_COLLECTION_STATE>(collection);
+    buffer_collection_state->has_constraints_set_ = true;
+}
+#endif  // VK_USE_PLATFORM_FUCHSIA

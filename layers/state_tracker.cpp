@@ -5201,3 +5201,19 @@ std::shared_ptr<DEVICE_MEMORY_STATE> ValidationStateTracker::CreateDeviceMemoryS
     return std::make_shared<DEVICE_MEMORY_STATE>(mem, p_alloc_info, fake_address, memory_type, memory_heap,
                                                  std::move(dedicated_binding), physical_device_count);
 }
+
+#ifdef VK_USE_PLATFORM_FUCHSIA
+void ValidationStateTracker::PostCallRecordCreateBufferCollectionFUCHSIA(VkDevice device,
+                                                                         const VkBufferCollectionCreateInfoFUCHSIA *pCreateInfo,
+                                                                         const VkAllocationCallbacks *pAllocator,
+                                                                         VkBufferCollectionFUCHSIA *pCollection, VkResult result) {
+    if (VK_SUCCESS != result) return;
+
+    Add(std::make_shared<BUFFER_COLLECTION_STATE>(*pCollection));
+}
+
+void ValidationStateTracker::PostCallRecordDestroyBufferCollectionFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection,
+                                                                          const VkAllocationCallbacks *pAllocator) {
+    Destroy<BUFFER_COLLECTION_STATE>(collection);
+}
+#endif
