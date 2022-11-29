@@ -1225,15 +1225,16 @@ static std::vector<bp_state::AttachmentInfo> GetAttachmentAccess(const safe_VkGr
 
 bp_state::Pipeline::Pipeline(const ValidationStateTracker* state_data, const VkGraphicsPipelineCreateInfo* pCreateInfo,
                              std::shared_ptr<const RENDER_PASS_STATE>&& rpstate,
-                             std::shared_ptr<const PIPELINE_LAYOUT_STATE>&& layout)
-    : PIPELINE_STATE(state_data, pCreateInfo, std::move(rpstate), std::move(layout)),
+                             std::shared_ptr<const PIPELINE_LAYOUT_STATE>&& layout, CreateShaderModuleStates* csm_states)
+    : PIPELINE_STATE(state_data, pCreateInfo, std::move(rpstate), std::move(layout), csm_states),
       access_framebuffer_attachments(GetAttachmentAccess(create_info.graphics, rp_state)) {}
 
-std::shared_ptr<PIPELINE_STATE> BestPractices::CreateGraphicsPipelineState(
-    const VkGraphicsPipelineCreateInfo* pCreateInfo, std::shared_ptr<const RENDER_PASS_STATE>&& render_pass,
-    std::shared_ptr<const PIPELINE_LAYOUT_STATE>&& layout) const {
+std::shared_ptr<PIPELINE_STATE> BestPractices::CreateGraphicsPipelineState(const VkGraphicsPipelineCreateInfo* pCreateInfo,
+                                                                           std::shared_ptr<const RENDER_PASS_STATE>&& render_pass,
+                                                                           std::shared_ptr<const PIPELINE_LAYOUT_STATE>&& layout,
+                                                                           CreateShaderModuleStates* csm_states) const {
     return std::static_pointer_cast<PIPELINE_STATE>(
-        std::make_shared<bp_state::Pipeline>(this, pCreateInfo, std::move(render_pass), std::move(layout)));
+        std::make_shared<bp_state::Pipeline>(this, pCreateInfo, std::move(render_pass), std::move(layout), csm_states));
 }
 
 void BestPractices::ManualPostCallRecordCreateGraphicsPipelines(VkDevice device, VkPipelineCache pipelineCache, uint32_t count,
@@ -1328,8 +1329,7 @@ bool BestPractices::ValidateCreateComputePipelineArm(const VkComputePipelineCrea
                                       kThreadGroupDispatchCountAlignmentArm);
     }
 
-    auto accessible_ids = module_state->MarkAccessibleIds(entrypoint_optional);
-    auto descriptor_uses = module_state->CollectInterfaceByDescriptorSlot(accessible_ids);
+    auto descriptor_uses = module_state->CollectInterfaceByDescriptorSlot(entrypoint_optional);
 
     unsigned dimensions = 0;
     if (x > 1) dimensions++;
@@ -1615,15 +1615,13 @@ bool BestPractices::ValidateAccessLayoutCombination(const std::string& api_name,
                                                     VkImageAspectFlags aspect) const {
     bool skip = false;
 
-    const VkAccessFlags all = VK_ACCESS_FLAG_BITS_MAX_ENUM;
-    bool none_allowed = false;
-    VkAccessFlags allowed = 0;
+    const VkAccessFlags2 all = UINT64_MAX;  // core validation is responsible for detecting undefined flags.
+    VkAccessFlags2 allowed = 0;
 
     // Combinations taken from https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/2918
     switch (layout) {
         case VK_IMAGE_LAYOUT_UNDEFINED:
             allowed = all;
-            none_allowed = true;
             break;
         case VK_IMAGE_LAYOUT_GENERAL:
             allowed = all;
@@ -1679,14 +1677,15 @@ bool BestPractices::ValidateAccessLayoutCombination(const std::string& api_name,
             allowed = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
             break;
         case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-            allowed = VK_ACCESS_NONE;
+            allowed = VK_ACCESS_NONE;  // PR table says "Must be 0"
             break;
         case VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR:
             allowed = all;
-            none_allowed = true;
             break;
-        case VK_IMAGE_LAYOUT_SHADING_RATE_OPTIMAL_NV:
-            allowed = VK_ACCESS_SHADING_RATE_IMAGE_READ_BIT_NV;
+        // alias VK_IMAGE_LAYOUT_SHADING_RATE_OPTIMAL_NV
+        case VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR:
+            // alias VK_ACCESS_SHADING_RATE_IMAGE_READ_BIT_NV
+            allowed = VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR;
             break;
         case VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT:
             allowed = VK_ACCESS_FRAGMENT_DENSITY_MAP_READ_BIT_EXT;
@@ -1696,11 +1695,7 @@ bool BestPractices::ValidateAccessLayoutCombination(const std::string& api_name,
             return false;
     }
 
-    if (access == 0 && !none_allowed) {
-        skip |= LogWarning(device, kVUID_BestPractices_ImageBarrierAccessLayout,
-                           "%s: accessMask is VK_ACCESS_NONE, but for layout %s expected accessMask are %s.", api_name.c_str(),
-                           string_VkImageLayout(layout), string_VkAccessFlags2(allowed).c_str());
-    } else if ((allowed | access) != allowed) {
+    if ((allowed | access) != allowed) {
         skip |=
             LogWarning(device, kVUID_BestPractices_ImageBarrierAccessLayout,
                        "%s: accessMask is %s, but for layout %s expected accessMask are %s.", string_VkAccessFlags2(access).c_str(),
@@ -3244,8 +3239,8 @@ bool BestPractices::ValidateIndexBufferArm(const bp_state::CommandBuffer& cmd_st
     bool primitive_restart_enable = false;
 
     const auto lv_bind_point = ConvertToLvlBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS);
-    const auto& pipeline_binding_iter = cmd_state.lastBound[lv_bind_point];
-    const auto* pipeline_state = pipeline_binding_iter.pipeline_state;
+    const auto& last_bound = cmd_state.lastBound[lv_bind_point];
+    const auto* pipeline_state = last_bound.pipeline_state;
 
     const auto* ia_state = pipeline_state ? pipeline_state->InputAssemblyState() : nullptr;
     if (ia_state) {
@@ -3253,7 +3248,7 @@ bool BestPractices::ValidateIndexBufferArm(const bp_state::CommandBuffer& cmd_st
     }
 
     // no point checking index buffer if the memory is nonexistant/unmapped, or if there is no graphics pipeline bound to this CB
-    if (ib_mem && pipeline_binding_iter.IsUsing()) {
+    if (ib_mem && last_bound.IsUsing()) {
         const uint32_t scan_stride = GetIndexAlignment(ib_type);
         const uint8_t* scan_begin = static_cast<const uint8_t*>(ib_mem) + ib_mem_offset + firstIndex * scan_stride;
         const uint8_t* scan_end = scan_begin + indexCount * scan_stride;
@@ -3886,9 +3881,9 @@ void BestPractices::PostCallRecordCmdDrawMultiEXT(VkCommandBuffer commandBuffer,
 void BestPractices::ValidateBoundDescriptorSets(bp_state::CommandBuffer& cb_state, VkPipelineBindPoint bind_point,
                                                 const char* function_name) {
     auto lvl_bind_point = ConvertToLvlBindPoint(bind_point);
-    auto& state = cb_state.lastBound[lvl_bind_point];
+    auto& last_bound = cb_state.lastBound[lvl_bind_point];
 
-    for (auto descriptor_set : state.per_set) {
+    for (const auto& descriptor_set : last_bound.per_set) {
         if (!descriptor_set.bound_descriptor_set) continue;
         for (const auto& binding : *descriptor_set.bound_descriptor_set) {
             // For bindless scenarios, we should not attempt to track descriptor set state.
@@ -4209,14 +4204,14 @@ bool BestPractices::ValidateCommonGetPhysicalDeviceQueueFamilyProperties(const P
     // Verify that for each physical device, this command is called first with NULL pQueueFamilyProperties in order to get count
     if (UNCALLED == call_state) {
         skip |= LogWarning(
-            bp_pd_state->Handle(), kVUID_Core_DevLimit_MissingQueryCount,
+            bp_pd_state->Handle(), kVUID_BestPractices_DevLimit_MissingQueryCount,
             "%s is called with non-NULL pQueueFamilyProperties before obtaining pQueueFamilyPropertyCount. It is "
             "recommended "
             "to first call %s with NULL pQueueFamilyProperties in order to obtain the maximal pQueueFamilyPropertyCount.",
             caller_name, caller_name);
         // Then verify that pCount that is passed in on second call matches what was returned
     } else if (bp_pd_state->queue_family_known_count != requested_queue_family_property_count) {
-        skip |= LogWarning(bp_pd_state->Handle(), kVUID_Core_DevLimit_CountMismatch,
+        skip |= LogWarning(bp_pd_state->Handle(), kVUID_BestPractices_DevLimit_CountMismatch,
                            "%s is called with non-NULL pQueueFamilyProperties and pQueueFamilyPropertyCount value %" PRIu32
                            ", but the largest previously returned pQueueFamilyPropertyCount for this physicalDevice is %" PRIu32
                            ". It is recommended to instead receive all the properties by calling %s with "
@@ -4295,12 +4290,12 @@ bool BestPractices::PreCallValidateGetPhysicalDeviceSurfaceFormatsKHR(VkPhysical
     if (call_state == UNCALLED) {
         // Since we haven't recorded a preliminary value of *pSurfaceFormatCount, that likely means that the application didn't
         // previously call this function with a NULL value of pSurfaceFormats:
-        skip |= LogWarning(physicalDevice, kVUID_Core_DevLimit_MustQueryCount,
+        skip |= LogWarning(physicalDevice, kVUID_BestPractices_DevLimit_MustQueryCount,
                            "vkGetPhysicalDeviceSurfaceFormatsKHR() called with non-NULL pSurfaceFormatCount; but no prior "
                            "positive value has been seen for pSurfaceFormats.");
     } else {
         if (*pSurfaceFormatCount > bp_pd_state->surface_formats_count) {
-            skip |= LogWarning(physicalDevice, kVUID_Core_DevLimit_CountMismatch,
+            skip |= LogWarning(physicalDevice, kVUID_BestPractices_DevLimit_CountMismatch,
                                "vkGetPhysicalDeviceSurfaceFormatsKHR() called with non-NULL pSurfaceFormatCount, and with "
                                "pSurfaceFormats set to a value (%u) that is greater than the value (%u) that was returned "
                                "when pSurfaceFormatCount was NULL.",
@@ -4332,7 +4327,7 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
             if (image_state->createInfo.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
                 if (!image_state->get_sparse_reqs_called || image_state->sparse_requirements.empty()) {
                     // For now just warning if sparse image binding occurs without calling to get reqs first
-                    skip |= LogWarning(image_state->image(), kVUID_Core_MemTrack_InvalidState,
+                    skip |= LogWarning(image_state->image(), kVUID_BestPractices_MemTrack_InvalidState,
                                        "vkQueueBindSparse(): Binding sparse memory to %s without first calling "
                                        "vkGetImageSparseMemoryRequirements[2KHR]() to retrieve requirements.",
                                        report_data->FormatHandle(image_state->image()).c_str());
@@ -4340,7 +4335,7 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
             }
             if (!image_state->memory_requirements_checked[0]) {
                 // For now just warning if sparse image binding occurs without calling to get reqs first
-                skip |= LogWarning(image_state->image(), kVUID_Core_MemTrack_InvalidState,
+                skip |= LogWarning(image_state->image(), kVUID_BestPractices_MemTrack_InvalidState,
                                    "vkQueueBindSparse(): Binding sparse memory to %s without first calling "
                                    "vkGetImageMemoryRequirements() to retrieve requirements.",
                                    report_data->FormatHandle(image_state->image()).c_str());
@@ -4356,7 +4351,7 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
             if (image_state->createInfo.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
                 if (!image_state->get_sparse_reqs_called || image_state->sparse_requirements.empty()) {
                     // For now just warning if sparse image binding occurs without calling to get reqs first
-                    skip |= LogWarning(image_state->image(), kVUID_Core_MemTrack_InvalidState,
+                    skip |= LogWarning(image_state->image(), kVUID_BestPractices_MemTrack_InvalidState,
                                        "vkQueueBindSparse(): Binding opaque sparse memory to %s without first calling "
                                        "vkGetImageSparseMemoryRequirements[2KHR]() to retrieve requirements.",
                                        report_data->FormatHandle(image_state->image()).c_str());
@@ -4364,7 +4359,7 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
             }
             if (!image_state->memory_requirements_checked[0]) {
                 // For now just warning if sparse image binding occurs without calling to get reqs first
-                skip |= LogWarning(image_state->image(), kVUID_Core_MemTrack_InvalidState,
+                skip |= LogWarning(image_state->image(), kVUID_BestPractices_MemTrack_InvalidState,
                                    "vkQueueBindSparse(): Binding opaque sparse memory to %s without first calling "
                                    "vkGetImageMemoryRequirements() to retrieve requirements.",
                                    report_data->FormatHandle(image_state->image()).c_str());
@@ -4379,7 +4374,7 @@ bool BestPractices::PreCallValidateQueueBindSparse(VkQueue queue, uint32_t bindI
             if (sparse_image_state->sparse_metadata_required && !sparse_image_state->sparse_metadata_bound &&
                 sparse_images_with_metadata.find(sparse_image_state) == sparse_images_with_metadata.end()) {
                 // Warn if sparse image binding metadata required for image with sparse binding, but metadata not bound
-                skip |= LogWarning(sparse_image_state->image(), kVUID_Core_MemTrack_InvalidState,
+                skip |= LogWarning(sparse_image_state->image(), kVUID_BestPractices_MemTrack_InvalidState,
                                    "vkQueueBindSparse(): Binding sparse memory to %s which requires a metadata aspect but no "
                                    "binding with VK_SPARSE_MEMORY_BIND_METADATA_BIT set was made.",
                                    report_data->FormatHandle(sparse_image_state->image()).c_str());
@@ -4638,46 +4633,47 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
     return skip;
 }
 
+bool BestPractices::ValidateCmdResolveImage(VkCommandBuffer command_buffer, VkImage src_image, VkImage dst_image,
+                                            CMD_TYPE cmd_type) const {
+    bool skip = false;
+    const char* func_name = CommandTypeString(cmd_type);
+    auto src_image_type = Get<IMAGE_STATE>(src_image)->createInfo.imageType;
+    auto dst_image_type = Get<IMAGE_STATE>(dst_image)->createInfo.imageType;
+
+    if (src_image_type != dst_image_type) {
+        skip |= LogPerformanceWarning(command_buffer, kVUID_BestPractices_DrawState_MismatchedImageType,
+                                      "%s: srcImage type (%s) and dstImage type (%s) are not the same.", func_name,
+                                      string_VkImageType(src_image_type), string_VkImageType(dst_image_type));
+    }
+
+    skip |= VendorCheckEnabled(kBPVendorArm) &&
+            LogPerformanceWarning(command_buffer, kVUID_BestPractices_CmdResolveImage_ResolvingImage,
+                                  "%s Attempting to use %s to resolve a multisampled image. "
+                                  "This is a very slow and extremely bandwidth intensive path. "
+                                  "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
+                                  VendorSpecificTag(kBPVendorArm), func_name);
+    return skip;
+}
+
 bool BestPractices::PreCallValidateCmdResolveImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
                                                    VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
                                                    const VkImageResolve* pRegions) const {
     bool skip = false;
-
-    skip |= VendorCheckEnabled(kBPVendorArm) &&
-            LogPerformanceWarning(device, kVUID_BestPractices_CmdResolveImage_ResolvingImage,
-                                  "%s Attempting to use vkCmdResolveImage to resolve a multisampled image. "
-                                  "This is a very slow and extremely bandwidth intensive path. "
-                                  "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
-                                  VendorSpecificTag(kBPVendorArm));
-
+    skip |= ValidateCmdResolveImage(commandBuffer, srcImage, dstImage, CMD_RESOLVEIMAGE);
     return skip;
 }
 
 bool BestPractices::PreCallValidateCmdResolveImage2KHR(VkCommandBuffer commandBuffer,
                                                        const VkResolveImageInfo2KHR* pResolveImageInfo) const {
     bool skip = false;
-
-    skip |= VendorCheckEnabled(kBPVendorArm) &&
-            LogPerformanceWarning(device, kVUID_BestPractices_CmdResolveImage2KHR_ResolvingImage,
-                                  "%s Attempting to use vkCmdResolveImage2KHR to resolve a multisampled image. "
-                                  "This is a very slow and extremely bandwidth intensive path. "
-                                  "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
-                                  VendorSpecificTag(kBPVendorArm));
-
+    skip |= ValidateCmdResolveImage(commandBuffer, pResolveImageInfo->srcImage, pResolveImageInfo->dstImage, CMD_RESOLVEIMAGE2KHR);
     return skip;
 }
 
 bool BestPractices::PreCallValidateCmdResolveImage2(VkCommandBuffer commandBuffer,
                                                     const VkResolveImageInfo2* pResolveImageInfo) const {
     bool skip = false;
-
-    skip |= VendorCheckEnabled(kBPVendorArm) &&
-            LogPerformanceWarning(device, kVUID_BestPractices_CmdResolveImage2_ResolvingImage,
-                                  "%s Attempting to use vkCmdResolveImage2 to resolve a multisampled image. "
-                                  "This is a very slow and extremely bandwidth intensive path. "
-                                  "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
-                                  VendorSpecificTag(kBPVendorArm));
-
+    skip |= ValidateCmdResolveImage(commandBuffer, pResolveImageInfo->srcImage, pResolveImageInfo->dstImage, CMD_RESOLVEIMAGE2);
     return skip;
 }
 
@@ -4813,6 +4809,42 @@ void BestPractices::PreCallRecordCmdBlitImage(VkCommandBuffer commandBuffer, VkI
         QueueValidateImage(funcs, "vkCmdBlitImage()", src, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_READ, pRegions[i].srcSubresource);
         QueueValidateImage(funcs, "vkCmdBlitImage()", dst, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_WRITE, pRegions[i].dstSubresource);
     }
+}
+
+template <typename RegionType>
+bool BestPractices::ValidateCmdBlitImage(VkCommandBuffer command_buffer, uint32_t region_count, const RegionType* regions,
+                                         CMD_TYPE cmd_type) const {
+    bool skip = false;
+    const char* func_name = CommandTypeString(cmd_type);
+    for (uint32_t i = 0; i < region_count; i++) {
+        const RegionType region = regions[i];
+        if ((region.srcOffsets[0].x == region.srcOffsets[1].x) || (region.srcOffsets[0].y == region.srcOffsets[1].y) ||
+            (region.srcOffsets[0].z == region.srcOffsets[1].z)) {
+            skip |= LogWarning(command_buffer, kVUID_BestPractices_DrawState_InvalidExtents,
+                               "%s: pRegions[%" PRIu32 "].srcOffsets specify a zero-volume area", func_name, i);
+        }
+        if ((region.dstOffsets[0].x == region.dstOffsets[1].x) || (region.dstOffsets[0].y == region.dstOffsets[1].y) ||
+            (region.dstOffsets[0].z == region.dstOffsets[1].z)) {
+            skip |= LogWarning(command_buffer, kVUID_BestPractices_DrawState_InvalidExtents,
+                               "%s: pRegions[%" PRIu32 "].dstOffsets specify a zero-volume area", func_name, i);
+        }
+    }
+    return skip;
+}
+
+bool BestPractices::PreCallValidateCmdBlitImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
+                                                VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
+                                                const VkImageBlit* pRegions, VkFilter filter) const {
+    return ValidateCmdBlitImage(commandBuffer, regionCount, pRegions, CMD_BLITIMAGE);
+}
+
+bool BestPractices::PreCallValidateCmdBlitImage2KHR(VkCommandBuffer commandBuffer,
+                                                    const VkBlitImageInfo2KHR* pBlitImageInfo) const {
+    return ValidateCmdBlitImage(commandBuffer, pBlitImageInfo->regionCount, pBlitImageInfo->pRegions, CMD_BLITIMAGE2KHR);
+}
+
+bool BestPractices::PreCallValidateCmdBlitImage2(VkCommandBuffer commandBuffer, const VkBlitImageInfo2* pBlitImageInfo) const {
+    return ValidateCmdBlitImage(commandBuffer, pBlitImageInfo->regionCount, pBlitImageInfo->pRegions, CMD_BLITIMAGE2);
 }
 
 bool BestPractices::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCreateInfo* pCreateInfo,
@@ -5268,7 +5300,7 @@ bool BestPractices::PreCallValidateAcquireNextImageKHR(VkDevice device, VkSwapch
     auto swapchain_data = Get<SWAPCHAIN_NODE>(swapchain);
     bool skip = false;
     if (swapchain_data && swapchain_data->images.size() == 0) {
-        skip |= LogWarning(swapchain, kVUID_Core_DrawState_SwapchainImagesNotFound,
+        skip |= LogWarning(swapchain, kVUID_BestPractices_DrawState_SwapchainImagesNotFound,
                            "vkAcquireNextImageKHR: No images found to acquire from. Application probably did not call "
                            "vkGetSwapchainImagesKHR after swapchain creation.");
     }
