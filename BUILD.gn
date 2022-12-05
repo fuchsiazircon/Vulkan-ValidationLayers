@@ -44,6 +44,7 @@ action("vulkan_clean_old_validation_layer_objects") {
 }
 
 config("generated_layers_config") {
+<<<<<<< HEAD   (e1a10c Remove attempted leak fix.)
   cflags = [
     "-Wno-conversion",
     "-Wno-deprecated-copy",
@@ -54,6 +55,20 @@ config("generated_layers_config") {
     "-Wno-sign-compare",
     "-Wno-unused-const-variable",
   ]
+=======
+  if (is_clang) {
+    cflags = [
+      "-Wno-conversion",
+      "-Wno-deprecated-copy",
+      "-Wno-extra-semi",
+      "-Wno-implicit-fallthrough",
+      "-Wno-missing-field-initializers",
+      "-Wno-newline-eof",
+      "-Wno-sign-compare",
+      "-Wno-unused-const-variable",
+    ]
+  }
+>>>>>>> BRANCH (9706e6 cmake: Set CXX standard uniformly)
 }
 
 config("vulkan_internal_config") {
@@ -61,6 +76,12 @@ config("vulkan_internal_config") {
     "VULKAN_NON_CMAKE_BUILD",
     "VK_ENABLE_BETA_EXTENSIONS",
   ]
+
+  if (!is_win) {
+    cflags_cc = [ "-std=c++17" ]
+  } else {
+    cflags_cc = [ "/std:c++17" ]
+  }
 
   cflags = []
   if (is_clang || !is_win) {
@@ -81,7 +102,13 @@ config("vulkan_internal_config") {
   if (is_fuchsia) {
     configs = [ "//build/config:Wno-unused-but-set-variable" ]
   }
+<<<<<<< HEAD   (e1a10c Remove attempted leak fix.)
   cflags += [ "-Wno-extra-semi" ]
+=======
+  if (is_clang) {
+    cflags += [ "-Wno-extra-semi" ]
+  }
+>>>>>>> BRANCH (9706e6 cmake: Set CXX standard uniformly)
 }
 
 # The validation layers
@@ -92,7 +119,13 @@ config("vulkan_layer_config") {
     "layers",
     "layers/generated",
   ]
+<<<<<<< HEAD   (e1a10c Remove attempted leak fix.)
   cflags = [ "-Wno-extra-semi" ]
+=======
+  if (is_clang) {
+    cflags = [ "-Wno-extra-semi" ]
+  }
+>>>>>>> BRANCH (9706e6 cmake: Set CXX standard uniformly)
 }
 
 core_validation_sources = [
@@ -184,6 +217,7 @@ object_lifetimes_sources = [
 stateless_validation_sources = [
   "layers/generated/parameter_validation.cpp",
   "layers/generated/parameter_validation.h",
+  "layers/generated/enum_flag_bits.h",
   "layers/parameter_name.h",
   "layers/parameter_validation_utils.cpp",
   "layers/stateless_validation.h",
@@ -293,7 +327,6 @@ source_set("vulkan_layer_utils") {
   ]
   sources = [
     "$vulkan_headers_dir/include/vulkan/vk_layer.h",
-    "$vulkan_headers_dir/include/vulkan/vk_sdk_platform.h",
     "$vulkan_headers_dir/include/vulkan/vulkan.h",
     "layers/android_ndk_types.h",
     "layers/cast_utils.h",
