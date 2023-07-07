@@ -43,6 +43,12 @@ action("vulkan_clean_old_validation_layer_objects") {
   ]
 }
 
+# TODO(fxbug.dev/129831): See fxbug.dev/130250. After the clang roll, we should
+# look at fixing the warnings in this code.
+config("no-thread-safety-analysis") {
+  cflags = [ "-Wno-thread-safety-analysis" ]
+}
+
 config("generated_layers_config") {
   cflags = [
     "-Wno-conversion",
@@ -54,6 +60,8 @@ config("generated_layers_config") {
     "-Wno-sign-compare",
     "-Wno-unused-const-variable",
   ]
+
+  configs = [ ":no-thread-safety-analysis" ]
 }
 
 config("vulkan_internal_config") {
@@ -324,6 +332,7 @@ source_set("vulkan_layer_utils") {
   public_configs = [
     ":vulkan_internal_config",
     ":vulkan_memory_allocator_config",
+    ":no-thread-safety-analysis"
   ]
   public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
 
