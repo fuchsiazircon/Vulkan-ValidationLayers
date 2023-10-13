@@ -13,6 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (is_fuchsia) {
+  import("//build/licenses/license.gni")
+
+  license("license") {
+    public_package_name = "Vulkan-ValidationLayers"
+    license_files = ["LICENSE.txt"]
+  }
+}
+
 import("//build_overrides/vulkan_validation_layers.gni")
 
 vulkan_undefine_configs = []
@@ -281,6 +290,8 @@ if (!is_android) {
            ] + rebase_path(sources, root_build_dir)
     if (is_fuchsia) {
       args += [ "--no-path-prefix" ]
+
+      applicable_licenses = [":license"]
     }
 
     # The layer JSON files are part of the necessary data deps.
@@ -340,6 +351,8 @@ source_set("vulkan_layer_utils") {
   if (!is_fuchsia) {
     configs -= [ "//build/config/compiler:chromium_code" ]
     configs += [ "//build/config/compiler:no_chromium_code" ]
+  } else {
+    applicable_licenses = [":license"]
   }
 }
 
@@ -357,6 +370,10 @@ source_set("vulkan_core_validation_glslang") {
     "$vulkan_headers_dir:vulkan_headers_config",
     ":vulkan_core_validation_config",
   ]
+
+  if (is_fuchsia) {
+    applicable_licenses = [":license", "${vvl_glslang_dir}:license"]
+  }
 }
 
 config("vulkan_stateless_validation_config") {
@@ -417,6 +434,10 @@ foreach(layer_info, layers) {
       configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
     }
     defines += layer_info[3]
+
+    if (is_fuchsia) {
+      applicable_licenses = [":license"]
+    }
   }
 }
 
@@ -430,6 +451,10 @@ group("vulkan_validation_layers") {
     } else {
       data_deps += [ ":VkLayer_$name" ]
     }
+  }
+
+  if (is_fuchsia) {
+    applicable_licenses = [":license"]
   }
 }
 
