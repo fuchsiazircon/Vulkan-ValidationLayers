@@ -1,6 +1,6 @@
 // Copyright (c) 2021-2022 The Khronos Group Inc.
-// Copyright (c) 2021-2022 Valve Corporation
-// Copyright (c) 2021-2022 LunarG, Inc.
+// Copyright (c) 2021-2023 Valve Corporation
+// Copyright (c) 2021-2023 LunarG, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,9 +13,6 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// * Author: Tony Barbour <tony@lunarg.com>
-//
 
 #version 450
 #define VAL_OUT_RECORD_SZ 10
@@ -33,6 +30,7 @@
 #define draw_stride push_constant_word_3
 
 layout(set = 0, binding = 0) buffer OutputBuffer {
+    uint flags;
     uint output_buffer_count;
     uint output_buffer[];
 };
@@ -53,9 +51,9 @@ void valErrorOut(uint error, uint count) {
     uint vo_idx = atomicAdd(output_buffer_count, VAL_OUT_RECORD_SZ);
     if (vo_idx + VAL_OUT_RECORD_SZ > output_buffer.length())
         return;
-    output_buffer[vo_idx + _kInstValidationOutError] = _kInstErrorPreDrawValidate;
-    output_buffer[vo_idx + _kInstValidationOutError + 1] = error;
-    output_buffer[vo_idx + _kInstValidationOutError + 2] = count;
+    output_buffer[vo_idx + kInstValidationOutError] = kInstErrorPreDrawValidate;
+    output_buffer[vo_idx + kInstValidationOutError + 1] = error;
+    output_buffer[vo_idx + kInstValidationOutError + 2] = count;
 }
 
 void main() {
