@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (20993e [rbe][link] Disable remote link with ASan)
 #!/usr/bin/env python2.7
 
 # Copyright (C) 2019 The ANGLE Project Authors.
@@ -39,3 +40,5 @@ for i in range(2, len(sys.argv)):
 with open(stamp_file, "w") as f:
     f.write("blah")
     f.close()
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)

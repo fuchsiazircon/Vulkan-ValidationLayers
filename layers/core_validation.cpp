@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (20993e [rbe][link] Disable remote link with ASan)
 /* Copyright (c) 2015-2022 The Khronos Group Inc.
  * Copyright (c) 2015-2022 Valve Corporation
  * Copyright (c) 2015-2022 LunarG, Inc.
@@ -22062,3 +22063,5 @@ bool CoreChecks::PreCallValidateExportMetalObjectsEXT(VkDevice device, VkExportM
     return skip;
 }
 #endif  // VK_USE_PLATFORM_METAL_EXT
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)
