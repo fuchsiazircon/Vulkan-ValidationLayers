@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a612c2ea_887b6de3",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 55804
+      },
+      "writtenOn": "2023-12-15T22:13:07Z",
+      "side": 1,
+      "message": "Example failed build with remote link:\nhttps://ci.chromium.org/ui/p/turquoise/builders/global.try/bringup.riscv64-asan-build_only/b8761787878293934369/overview",
+      "revId": "af4115b9cbe56c831bac4806189b027333ec51a5",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
