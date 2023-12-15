@@ -164,10 +164,10 @@ core_validation_sources = [
   "layers/render_pass_state.cpp",
   "layers/render_pass_state.h",
   "layers/sampler_state.h",
-  "layers/shader_module.cpp",
-  "layers/shader_module.h",
   "layers/shader_instruction.cpp",
   "layers/shader_instruction.h",
+  "layers/shader_module.cpp",
+  "layers/shader_module.h",
   "layers/shader_validation.cpp",
   "layers/shader_validation.h",
   "layers/state_tracker.cpp",
@@ -332,7 +332,7 @@ source_set("vulkan_layer_utils") {
   public_configs = [
     ":vulkan_internal_config",
     ":vulkan_memory_allocator_config",
-    ":no-thread-safety-analysis"
+    ":no-thread-safety-analysis",
   ]
   public_deps = [ "$vulkan_headers_dir:vulkan_headers" ]
 
@@ -417,6 +417,12 @@ foreach(layer_info, layers) {
       configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
     }
     defines += layer_info[3]
+
+    if (is_asan && target_cpu == "riscv64") {
+      # Large links can cause OOM on RBE in some configurations.
+      configs += [ "//build/config:no_remote_link" ]
+      pool = "//build/config:highmem($default_toolchain)"
+    }
   }
 }
 
