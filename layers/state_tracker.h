@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (20993e [rbe][link] Disable remote link with ASan)
 /* Copyright (c) 2015-2022 The Khronos Group Inc.
  * Copyright (c) 2015-2022 Valve Corporation
  * Copyright (c) 2015-2022 LunarG, Inc.
@@ -1514,3 +1515,5 @@ class ValidationStateTracker : public ValidationObject {
     };
     FakeAllocator fake_memory;
 };
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)

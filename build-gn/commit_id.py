@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (20993e [rbe][link] Disable remote link with ASan)
 #!/usr/bin/env python2.7
 
 # Copyright (C) 2018 The ANGLE Project Authors.
@@ -62,3 +63,5 @@ hfile.write('#define ANGLE_COMMIT_HASH_SIZE %d\n' % commit_id_size)
 hfile.write('#define ANGLE_COMMIT_DATE "%s"\n'    % commit_date)
 
 hfile.close()
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)

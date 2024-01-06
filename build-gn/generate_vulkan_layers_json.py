@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (20993e [rbe][link] Disable remote link with ASan)
 #!/usr/bin/env python2.7
 
 # Copyright (C) 2016 The ANGLE Project Authors.
@@ -134,3 +135,5 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)
