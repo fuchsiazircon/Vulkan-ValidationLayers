@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c3e8db04_390b96c0",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 2
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 5011
+      },
+      "writtenOn": "2024-01-11T19:22:24Z",
+      "side": 1,
+      "message": "Sorry, this was the wrong VVL patch",
+      "revId": "0d4d85f85ccd4fba04aee469cd0b7ebbe651efa7",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
