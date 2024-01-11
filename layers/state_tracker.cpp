@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (7a2444 Duplicate some layer files as part of a soft transition)
 /* Copyright (c) 2015-2022 The Khronos Group Inc.
  * Copyright (c) 2015-2022 Valve Corporation
  * Copyright (c) 2015-2022 LunarG, Inc.
@@ -5201,3 +5202,5 @@ std::shared_ptr<DEVICE_MEMORY_STATE> ValidationStateTracker::CreateDeviceMemoryS
     return std::make_shared<DEVICE_MEMORY_STATE>(mem, p_alloc_info, fake_address, memory_type, memory_heap,
                                                  std::move(dedicated_binding), physical_device_count);
 }
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)

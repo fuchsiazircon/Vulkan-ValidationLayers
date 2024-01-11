@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (7a2444 Duplicate some layer files as part of a soft transition)
 /* Copyright (c) 2015-2022 The Khronos Group Inc.
  * Copyright (c) 2015-2022 Valve Corporation
  * Copyright (c) 2015-2022 LunarG, Inc.
@@ -587,3 +588,5 @@ void LAST_BOUND_STATE::Reset() {
     push_descriptor_set.reset();
     per_set.clear();
 }
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)
