@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (4f1cbc Duplicate some layer files as part of a soft transition)
 // *** THIS FILE IS GENERATED - DO NOT EDIT ***
 // See spirv_gramar_generator.py for modifications
 
@@ -766,3 +767,5 @@ const char* string_SpvExecutionModel(uint32_t execution_model) {
     }
 };
 
+=======
+>>>>>>> BRANCH (3c64ad tests: Add tests for GPU-AV shader selection)

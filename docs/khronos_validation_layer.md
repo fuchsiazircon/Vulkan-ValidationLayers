@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD041 -->
-<!-- Copyright 2015-2022 LunarG, Inc. -->
+<!-- Copyright 2015-2023 LunarG, Inc. -->
 
 [![Khronos Vulkan][1]][2]
 
@@ -13,18 +13,6 @@ checking is done inside a Vulkan driver - applications have full control and res
 Any errors in Vulkan usage can result in unexpected behavior or even a crash.  The `VK_LAYER_KHRONOS_validation` layer
 can be used to to assist developers in isolating incorrect usage, and in verifying that applications
 correctly use the API.
-
-
-The `VK_LAYER_KHRONOS_validation` layer supports the following validation coverage areas:
-
-- [Core validation](core_checks.md)
-- [GPU-Assisted validation](gpu_validation.md)
-- [Thread safety validation](thread_safety.md)
-- [Synchronization validation](synchronization_usage.md)
-- [Best practices validation](best_practices.md)
-- [Debug Printf functionality](debug_printf.md)
-- [Handle wrapping functionality](handle_wrapping.md)
-- [Fine grained locking functionality](fine_grained_locking_usage.md)
 
 **Note:**
 
@@ -54,7 +42,7 @@ accessing and controlling feedback from the layers:
 |  [VK_EXT_debug_utils](#debugutils)  | allows application control and capture of debug reporting information   |
 
 
-See the [Layers Overview and Configuration](../LAYER_CONFIGURATION.md) document for more detailed information on configuring Vulkan layers.
+See the [Layers Overview and Configuration](https://vulkan.lunarg.com/doc/sdk/latest/windows/layer_configuration.html) document for more detailed information on configuring Vulkan layers.
 
 ### <a name="validationfeatures"></a>VK\_EXT\_validation\_features
 The preferred method for an application to programmatically control validation layer features is through the `VK_EXT_validation_features` extension.
