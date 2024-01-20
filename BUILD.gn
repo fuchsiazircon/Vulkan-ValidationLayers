@@ -310,6 +310,7 @@ chassis_sources = [
   "layers/layer_chassis_dispatch_manual.cpp",
   "layers/vulkan/generated/layer_chassis_dispatch.h",
   "layers/vulkan/generated/vk_dispatch_table_helper.h",
+  "layers/vulkan/generated/vk_dispatch_table_helper_workaround.cpp",
   "layers/vulkan/generated/vk_api_version.h",
   "layers/vulkan/generated/vk_extension_helper.h",
   "layers/vulkan/generated/vk_safe_struct_utils.cpp",

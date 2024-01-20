@@ -1810,6 +1810,12 @@ static VKAPI_ATTR void VKAPI_CALL StubCmdDrawMeshTasksIndirectCountEXT(VkCommand
                                                                        VkDeviceSize countBufferOffset, uint32_t maxDrawCount,
                                                                        uint32_t stride) {}
 
+// On the next upstream merge this workaround should be removed given this upstream commit:
+// https://github.com/KhronosGroup/Vulkan-ValidationLayers/commit/c63fae9bc5ba5a590ca926d4493f91448b303979
+#define SANITIZER_CRASHER_WORKAROUND 1
+#ifdef SANITIZER_CRASHER_WORKAROUND
+bool ApiParentExtensionEnabled(const std::string api_name, const DeviceExtensions* device_extension_info);
+#else
 const vvl::unordered_map<std::string, small_vector<std::string, 2, size_t>> api_extension_map{
     {"vkBindBufferMemory2", {"VK_VERSION_1_1"}},
     {"vkBindImageMemory2", {"VK_VERSION_1_1"}},
@@ -2281,6 +2287,7 @@ static inline bool ApiParentExtensionEnabled(const std::string api_name, const D
     }
     return true;
 }
+#endif
 
 static inline void layer_init_device_dispatch_table(VkDevice device, VkLayerDispatchTable* table, PFN_vkGetDeviceProcAddr gpa) {
     memset(table, 0, sizeof(*table));
