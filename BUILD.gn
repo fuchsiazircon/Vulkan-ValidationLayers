@@ -473,6 +473,12 @@ foreach(layer_info, layers) {
       configs -= [ "//build/config:thread_safety_annotations" ]
       ldflags += [ "-static-libstdc++" ]
       configs += [ "//build/config:rtti" ]
+
+      _is_asan_ubsan = select_variant + [ "asan-ubsan" ] - [ "asan-ubsan" ] != select_variant
+      if (_is_asan_ubsan) {
+        # TODO(b/310056428): remote link hangs, re-enable when fixed
+        configs += [ "//build/config:no_remote_link" ]
+      }
     } else {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
