@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "983b5fba_295f46e7",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 45797
+      },
+      "writtenOn": "2024-01-30T18:58:47Z",
+      "side": 1,
+      "message": "Note: bypassing CQ for the same reason I did in Ic9452b185870bc1f35c0ab85a55d62f9785d886e.",
+      "revId": "47a4fb5269f7989344ac918861caa673b11acc17",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
