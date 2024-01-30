@@ -44,7 +44,7 @@ action("vulkan_clean_old_validation_layer_objects") {
   ]
 }
 
-# TODO(fxbug.dev/129831): See fxbug.dev/42080556. After the clang roll, we should
+# TODO(fxbug.dev/42080233): See fxbug.dev/42080556. After the clang roll, we should
 # look at fixing the warnings in this code.
 config("no-thread-safety-analysis") {
   cflags = [ "-Wno-thread-safety-analysis" ]
