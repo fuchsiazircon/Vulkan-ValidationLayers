@@ -479,6 +479,11 @@ foreach(layer_info, layers) {
         # TODO(b/310056428): remote link hangs, re-enable when fixed
         configs += [ "//build/config:no_remote_link" ]
       }
+      if (is_clang_coverage) {
+        # Runs OOM on standard remote build workers.
+        configs += [ "//build/config:no_remote_link" ]
+        pool = "//build/config:highmem($default_toolchain)"
+      }
     } else {
       configs -= [ "//build/config/compiler:chromium_code" ]
       configs += [ "//build/config/compiler:no_chromium_code" ]
