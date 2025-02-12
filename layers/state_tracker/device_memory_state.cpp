@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,11 +17,14 @@
  * limitations under the License.
  */
 #include "state_tracker/device_memory_state.h"
-#include "state_tracker/image_state.h"
 
-using MemoryRange = BindableMemoryTracker::MemoryRange;
-using BoundMemoryRange = BindableMemoryTracker::BoundMemoryRange;
-using DeviceMemoryState = BindableMemoryTracker::DeviceMemoryState;
+#include <algorithm>
+
+using BufferRange = vvl::BindableMemoryTracker::BufferRange;
+using MemoryRange = vvl::BindableMemoryTracker::MemoryRange;
+using BoundMemoryRange = vvl::BindableMemoryTracker::BoundMemoryRange;
+using BoundRanges = vvl::BindableLinearMemoryTracker::BoundRanges;
+using DeviceMemoryState = vvl::BindableMemoryTracker::DeviceMemoryState;
 
 // It is allowed to export memory into the handles of different types,
 // that's why we use set of flags (VkExternalMemoryHandleTypeFlags)
@@ -48,7 +51,7 @@ static std::optional<VkExternalMemoryHandleTypeFlagBits> GetImportHandleType(con
         return host_pointer_import->handleType;
     }
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
-    // AHB Import doesn't have handle in the pNext struct
+    // AHB Import doesn't have handle in the pNext chain
     // It should be assumed that all imported AHB can only have the same, single handleType
     auto ahb_import = vku::FindStructInPNextChain<VkImportAndroidHardwareBufferInfoANDROID>(p_alloc_info->pNext);
     if ((ahb_import) && (ahb_import->buffer != nullptr)) {
@@ -85,54 +88,77 @@ static bool GetMetalExport(const VkMemoryAllocateInfo *info) {
 }
 #endif  // VK_USE_PLATFORM_METAL_EXT
 
-DEVICE_MEMORY_STATE::DEVICE_MEMORY_STATE(VkDeviceMemory memory, const VkMemoryAllocateInfo *p_alloc_info, uint64_t fake_address,
-                                         const VkMemoryType &memory_type, const VkMemoryHeap &memory_heap,
-                                         std::optional<DedicatedBinding> &&dedicated_binding, uint32_t physical_device_count)
-    : BASE_NODE(memory, kVulkanObjectTypeDeviceMemory),
-      alloc_info(p_alloc_info),
-      export_handle_types(GetExportHandleTypes(p_alloc_info)),
-      import_handle_type(GetImportHandleType(p_alloc_info)),
+namespace vvl {
+DeviceMemory::DeviceMemory(VkDeviceMemory handle, const VkMemoryAllocateInfo *allocate_info, uint64_t fake_address,
+                           const VkMemoryType &memory_type, const VkMemoryHeap &memory_heap,
+                           std::optional<DedicatedBinding> &&dedicated_binding, uint32_t physical_device_count)
+    : StateObject(handle, kVulkanObjectTypeDeviceMemory),
+      safe_allocate_info(allocate_info),
+      allocate_info(*safe_allocate_info.ptr()),
+      export_handle_types(GetExportHandleTypes(allocate_info)),
+      import_handle_type(GetImportHandleType(allocate_info)),
       unprotected((memory_type.propertyFlags & VK_MEMORY_PROPERTY_PROTECTED_BIT) == 0),
-      multi_instance(IsMultiInstance(p_alloc_info, memory_heap, physical_device_count)),
+      multi_instance(IsMultiInstance(allocate_info, memory_heap, physical_device_count)),
       dedicated(std::move(dedicated_binding)),
       mapped_range{},
 #ifdef VK_USE_PLATFORM_METAL_EXT
-      metal_buffer_export(GetMetalExport(p_alloc_info)),
+      metal_buffer_export(GetMetalExport(allocate_info)),
 #endif  // VK_USE_PLATFORM_METAL_EXT
       p_driver_data(nullptr),
       fake_base_address(fake_address) {
 }
+}  // namespace vvl
 
-void BindableLinearMemoryTracker::BindMemory(BASE_NODE *parent, std::shared_ptr<DEVICE_MEMORY_STATE> &mem_state,
+void vvl::BindableLinearMemoryTracker::BindMemory(StateObject *parent, std::shared_ptr<vvl::DeviceMemory> &mem_state,
                                              VkDeviceSize memory_offset, VkDeviceSize resource_offset, VkDeviceSize size) {
-    if (!mem_state) return;
+    ASSERT_AND_RETURN(mem_state);
 
     mem_state->AddParent(parent);
     binding_ = {mem_state, memory_offset, 0u};
 }
 
-DeviceMemoryState BindableLinearMemoryTracker::GetBoundMemoryStates() const {
+DeviceMemoryState vvl::BindableLinearMemoryTracker::GetBoundMemoryStates() const {
     return binding_.memory_state ? DeviceMemoryState{binding_.memory_state} : DeviceMemoryState{};
 }
 
-BoundMemoryRange BindableLinearMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
+BoundMemoryRange vvl::BindableLinearMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
     return binding_.memory_state ? BoundMemoryRange{BoundMemoryRange::value_type{
-                                       binding_.memory_state->deviceMemory(),
+                                       binding_.memory_state->VkHandle(),
                                        BoundMemoryRange::value_type::second_type{
                                            {binding_.memory_offset + range.begin, binding_.memory_offset + range.end}}}}
                                  : BoundMemoryRange{};
 }
 
-unsigned BindableSparseMemoryTracker::CountDeviceMemory(VkDeviceMemory memory) const {
+BoundRanges vvl::BindableLinearMemoryTracker::GetBoundRanges(const BufferRange &ranges_bounds,
+                                                             const std::vector<BufferRange> &ranges) const {
+    BoundRanges memory_to_bound_ranges_map;
+    if (!binding_.memory_state) {
+        return memory_to_bound_ranges_map;
+    }
+
+    const VkDeviceMemory bound_memory = binding_.memory_state->VkHandle();
+    std::vector<std::pair<MemoryRange, BufferRange>> &bound_ranges = memory_to_bound_ranges_map[bound_memory];
+    bound_ranges.reserve(ranges.size());
+
+    for (const BufferRange &buffer_range : ranges) {
+        const MemoryRange memory_range_bounds(binding_.memory_offset,
+                                              binding_.memory_offset + buffer_range.begin + buffer_range.distance());
+        bound_ranges.emplace_back(memory_range_bounds, buffer_range);
+    }
+
+    return memory_to_bound_ranges_map;
+}
+
+unsigned vvl::BindableSparseMemoryTracker::CountDeviceMemory(VkDeviceMemory memory) const {
     unsigned count = 0u;
     auto guard = ReadLockGuard{binding_lock_};
     for (const auto &range_state : binding_map_) {
-        count += (range_state.second.memory_state && range_state.second.memory_state->deviceMemory() == memory);
+        count += (range_state.second.memory_state && range_state.second.memory_state->VkHandle() == memory);
     }
     return count;
 }
 
-bool BindableSparseMemoryTracker::HasFullRangeBound() const {
+bool vvl::BindableSparseMemoryTracker::HasFullRangeBound() const {
     if (!is_resident_) {
         VkDeviceSize current_offset = 0u;
         {
@@ -151,8 +177,8 @@ bool BindableSparseMemoryTracker::HasFullRangeBound() const {
     return true;
 }
 
-void BindableSparseMemoryTracker::BindMemory(BASE_NODE *parent, std::shared_ptr<DEVICE_MEMORY_STATE> &mem_state, VkDeviceSize memory_offset,
-                                             VkDeviceSize resource_offset, VkDeviceSize size) {
+void vvl::BindableSparseMemoryTracker::BindMemory(StateObject *parent, std::shared_ptr<vvl::DeviceMemory> &mem_state,
+                                             VkDeviceSize memory_offset, VkDeviceSize resource_offset, VkDeviceSize size) {
     MEM_BINDING memory_data{mem_state, memory_offset, resource_offset};
     BindingMap::value_type item{{resource_offset, resource_offset + size}, memory_data};
 
@@ -169,27 +195,80 @@ void BindableSparseMemoryTracker::BindMemory(BASE_NODE *parent, std::shared_ptr<
     }
 }
 
-BoundMemoryRange BindableSparseMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
+BoundMemoryRange vvl::BindableSparseMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
     BoundMemoryRange mem_ranges;
     auto guard = ReadLockGuard{binding_lock_};
     auto range_bounds = binding_map_.bounds(range);
 
     for (auto it = range_bounds.begin; it != range_bounds.end; ++it) {
         const auto &[resource_range, memory_data] = *it;
-        if (memory_data.memory_state && memory_data.memory_state->deviceMemory() != VK_NULL_HANDLE) {
+        if (memory_data.memory_state && memory_data.memory_state->VkHandle() != VK_NULL_HANDLE) {
             const VkDeviceSize memory_range_start = std::max(range.begin, memory_data.resource_offset) -
                 memory_data.resource_offset + memory_data.memory_offset;
             const VkDeviceSize memory_range_end =
                 std::min(range.end, memory_data.resource_offset + resource_range.distance()) - memory_data.resource_offset +
                 memory_data.memory_offset;
 
-            mem_ranges[memory_data.memory_state->deviceMemory()].emplace_back(memory_range_start, memory_range_end);
+            mem_ranges[memory_data.memory_state->VkHandle()].emplace_back(memory_range_start, memory_range_end);
         }
     }
     return mem_ranges;
 }
 
-DeviceMemoryState BindableSparseMemoryTracker::GetBoundMemoryStates() const {
+BoundRanges vvl::BindableSparseMemoryTracker::GetBoundRanges(const BufferRange &ranges_bounds,
+                                                             const std::vector<BufferRange> &buffer_ranges) const {
+    BoundRanges memory_to_bound_ranges_map;
+    auto guard = ReadLockGuard{binding_lock_};
+
+    auto bound_memory_ranges = binding_map_.bounds(ranges_bounds);
+
+    for (auto it = bound_memory_ranges.begin; it != bound_memory_ranges.end; ++it) {
+        const auto &[bounds_buffer_range, bounds_buffer_range_memory] = *it;
+
+        if (bounds_buffer_range_memory.memory_state && bounds_buffer_range_memory.memory_state->VkHandle() != VK_NULL_HANDLE) {
+            MemoryRange bounds_memory_range;
+            bounds_memory_range.begin = std::max(ranges_bounds.begin, bounds_buffer_range_memory.resource_offset) -
+                                        bounds_buffer_range_memory.resource_offset + bounds_buffer_range_memory.memory_offset;
+            bounds_memory_range.end =
+                std::min(ranges_bounds.end, bounds_buffer_range_memory.resource_offset + bounds_buffer_range.distance()) -
+                bounds_buffer_range_memory.resource_offset + bounds_buffer_range_memory.memory_offset;
+
+            std::pair<MemoryRange, BufferRange> bounds_mem_and_buffer_range;
+            bounds_mem_and_buffer_range.first = bounds_memory_range;
+            bounds_mem_and_buffer_range.second =
+                BufferRange(bounds_buffer_range_memory.resource_offset,
+                            bounds_buffer_range_memory.resource_offset + bounds_buffer_range.distance());
+
+            for (const BufferRange &buffer_range : buffer_ranges) {
+                if (!bounds_mem_and_buffer_range.second.intersects(buffer_range)) {
+                    continue;
+                }
+
+                MemoryRange memory_range;
+                memory_range.begin = std::max(buffer_range.begin, bounds_buffer_range_memory.resource_offset) -
+                                     bounds_buffer_range_memory.resource_offset + bounds_buffer_range_memory.memory_offset;
+                memory_range.end =
+                    std::min(buffer_range.end, bounds_buffer_range_memory.resource_offset + bounds_buffer_range.distance()) -
+                    bounds_buffer_range_memory.resource_offset + bounds_buffer_range_memory.memory_offset;
+
+                std::pair<MemoryRange, BufferRange> mem_and_buffer_range;
+                mem_and_buffer_range.first = bounds_mem_and_buffer_range.first & memory_range;
+                mem_and_buffer_range.second = bounds_mem_and_buffer_range.second & buffer_range;
+
+                std::vector<std::pair<MemoryRange, BufferRange>> &vk_memory_ranges_vec =
+                    memory_to_bound_ranges_map[bounds_buffer_range_memory.memory_state->VkHandle()];
+                auto insert_pos =
+                    std::lower_bound(vk_memory_ranges_vec.begin(), vk_memory_ranges_vec.end(), mem_and_buffer_range,
+                                     [](const std::pair<MemoryRange, BufferRange> &lhs,
+                                        const std::pair<MemoryRange, BufferRange> &rhs) { return lhs.first < rhs.first; });
+                vk_memory_ranges_vec.insert(insert_pos, mem_and_buffer_range);
+            }
+        }
+    }
+    return memory_to_bound_ranges_map;
+}
+
+DeviceMemoryState vvl::BindableSparseMemoryTracker::GetBoundMemoryStates() const {
     DeviceMemoryState dev_mem_states;
 
     {
@@ -203,23 +282,23 @@ DeviceMemoryState BindableSparseMemoryTracker::GetBoundMemoryStates() const {
 }
 
 
-BindableMultiplanarMemoryTracker::BindableMultiplanarMemoryTracker(const VkMemoryRequirements *requirements, uint32_t num_planes)
+vvl::BindableMultiplanarMemoryTracker::BindableMultiplanarMemoryTracker(const VkMemoryRequirements *requirements, uint32_t num_planes)
     : planes_(num_planes) {
     for (unsigned i = 0; i < num_planes; ++i) {
         planes_[i].size = requirements[i].size;
     }
 }
-unsigned BindableMultiplanarMemoryTracker::CountDeviceMemory(VkDeviceMemory memory) const {
+unsigned vvl::BindableMultiplanarMemoryTracker::CountDeviceMemory(VkDeviceMemory memory) const {
     unsigned count = 0u;
     for (size_t i = 0u; i < planes_.size(); i++) {
         const auto &plane = planes_[i];
-        count += (plane.binding.memory_state && plane.binding.memory_state->deviceMemory() == memory);
+        count += (plane.binding.memory_state && plane.binding.memory_state->VkHandle() == memory);
     }
 
     return count;
 }
 
-bool BindableMultiplanarMemoryTracker::HasFullRangeBound() const {
+bool vvl::BindableMultiplanarMemoryTracker::HasFullRangeBound() const {
     bool full_range_bound = true;
 
     for (unsigned i = 0u; i < planes_.size(); ++i) {
@@ -230,9 +309,9 @@ bool BindableMultiplanarMemoryTracker::HasFullRangeBound() const {
 }
 
 // resource_offset is the plane index
-void BindableMultiplanarMemoryTracker::BindMemory(BASE_NODE *parent, std::shared_ptr<DEVICE_MEMORY_STATE> &mem_state,
+void vvl::BindableMultiplanarMemoryTracker::BindMemory(StateObject *parent, std::shared_ptr<vvl::DeviceMemory> &mem_state,
                                                   VkDeviceSize memory_offset, VkDeviceSize resource_offset, VkDeviceSize size) {
-    if (!mem_state) return;
+    ASSERT_AND_RETURN(mem_state);
 
     assert(resource_offset < planes_.size());
     mem_state->AddParent(parent);
@@ -243,7 +322,7 @@ void BindableMultiplanarMemoryTracker::BindMemory(BASE_NODE *parent, std::shared
 // To access plane 0 range must be [0, planes_[0].size)
 // To access plane 1 range must be [planes_[0].size, planes_[1].size)
 // To access plane 2 range must be [planes_[1].size, planes_[2].size)
-BoundMemoryRange BindableMultiplanarMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
+BoundMemoryRange vvl::BindableMultiplanarMemoryTracker::GetBoundMemoryRange(const MemoryRange &range) const {
     BoundMemoryRange mem_ranges;
     VkDeviceSize start_offset = 0u;
     for (unsigned i = 0u; i < planes_.size(); ++i) {
@@ -251,9 +330,9 @@ BoundMemoryRange BindableMultiplanarMemoryTracker::GetBoundMemoryRange(const Mem
         MemoryRange plane_range{start_offset, start_offset + plane.size};
         if (plane.binding.memory_state && range.intersects(plane_range)) {
             VkDeviceSize range_end = range.end > plane_range.end ? plane_range.end : range.end;
-            const auto &dev_mem = plane.binding.memory_state->deviceMemory();
-            mem_ranges[dev_mem].emplace_back(MemoryRange{plane.binding.memory_offset + range.begin,
-                                                                                   plane.binding.memory_offset + range_end});
+            const VkDeviceMemory dev_mem = plane.binding.memory_state->VkHandle();
+            mem_ranges[dev_mem].emplace_back((plane.binding.memory_offset + range.begin),
+                                             (plane.binding.memory_offset + range_end));
         }
         start_offset += plane.size;
     }
@@ -261,7 +340,7 @@ BoundMemoryRange BindableMultiplanarMemoryTracker::GetBoundMemoryRange(const Mem
     return mem_ranges;
 }
 
-DeviceMemoryState BindableMultiplanarMemoryTracker::GetBoundMemoryStates() const {
+DeviceMemoryState vvl::BindableMultiplanarMemoryTracker::GetBoundMemoryStates() const {
     DeviceMemoryState dev_mem_states;
 
     for (unsigned i = 0u; i < planes_.size(); ++i) {
@@ -273,8 +352,8 @@ DeviceMemoryState BindableMultiplanarMemoryTracker::GetBoundMemoryStates() const
     return dev_mem_states;
 }
 
-std::pair<VkDeviceMemory, MemoryRange> BINDABLE::GetResourceMemoryOverlap(
-        const MemoryRange &memory_region, const BINDABLE *other_resource,
+std::pair<VkDeviceMemory, MemoryRange> vvl::Bindable::GetResourceMemoryOverlap(
+        const MemoryRange &memory_region, const Bindable *other_resource,
         const MemoryRange &other_memory_region) const {
     if (!other_resource) return {VK_NULL_HANDLE, {}};
 
@@ -283,8 +362,7 @@ std::pair<VkDeviceMemory, MemoryRange> BINDABLE::GetResourceMemoryOverlap(
 
     for (const auto &[memory, memory_ranges] : ranges) {
         // Check if we have memory from same VkDeviceMemory bound
-        auto it = other_ranges.find(memory);
-        if (it != other_ranges.end()) {
+        if (auto it = other_ranges.find(memory); it != other_ranges.end()) {
             // Check if any of the bound memory ranges overlap
             for (const auto &memory_range : memory_ranges) {
                 for (const auto &other_memory_range : it->second) {
@@ -299,13 +377,13 @@ std::pair<VkDeviceMemory, MemoryRange> BINDABLE::GetResourceMemoryOverlap(
     return {VK_NULL_HANDLE, {}};
 }
 
-VkDeviceSize BINDABLE::GetFakeBaseAddress() const {
+VkDeviceSize vvl::Bindable::GetFakeBaseAddress() const {
     assert(!sparse);  // not implemented yet
     const auto *binding = Binding();
     return binding ? binding->memory_offset + binding->memory_state->fake_base_address : 0;
 }
 
-void BINDABLE::CacheInvalidMemory() const {
+void vvl::Bindable::CacheInvalidMemory() const {
     need_to_recache_invalid_memory_ = false;
     cached_invalid_memory_.clear();
     for (auto const &bindable : GetBoundMemoryStates()) {
@@ -314,4 +392,3 @@ void BINDABLE::CacheInvalidMemory() const {
         }
     }
 }
-

@@ -1,6 +1,6 @@
-/* Copyright (c) 2015-2017, 2019-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2017, 2019-2023 Valve Corporation
- * Copyright (c) 2015-2017, 2019-2023 LunarG, Inc.
+/* Copyright (c) 2015-2017, 2019-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2017, 2019-2024 Valve Corporation
+ * Copyright (c) 2015-2017, 2019-2024 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,9 +23,7 @@
 #include <cassert>
 #include <limits>
 #include <memory>
-#include <map>
 #include <unordered_map>
-#include <set>
 #include <algorithm>
 #include <iterator>
 #include <type_traits>
@@ -35,8 +33,12 @@
 #ifdef USE_ROBIN_HOOD_HASHING
 #include "robin_hood.h"
 #else
+#include <map>
+#include <set>
 #include <unordered_set>
 #endif
+
+#include <vulkan/utility/vk_concurrent_unordered_map.hpp>
 
 // namespace aliases to allow map and set implementations to easily be swapped out
 namespace vvl {
@@ -108,6 +110,14 @@ template <typename T>
 using insert_iterator = std::insert_iterator<T>;
 #endif
 
+#if 1
+template <typename Key, typename T, int BucketsLog2 = 2, typename Hash = std::hash<Key>>
+using concurrent_unordered_map = vku::concurrent::unordered_map<Key, T, BucketsLog2, vvl::unordered_map<Key, T, Hash>>;
+#else
+template <typename Key, typename T, int BucketsLog2 = 2>
+using concurrent_unordered_map = vku::concurrent_unordered_map<Key, T, BucketsLog2, vvl::unordered_map<Key, T>>;
+#endif
+
 }  // namespace vvl
 
 // A vector class with "small string optimization" -- meaning that the class contains a fixed working store for N elements.
@@ -118,7 +128,7 @@ using insert_iterator = std::insert_iterator<T>;
 //       MoveAssignable and MoveConstructable
 // NOTE: Unlike std::vector, iterators are invalidated by move assignment between small_vector objects effectively the
 //       "small string" allocation functions as an incompatible allocator.
-template <typename T, size_t N, typename SizeType = uint8_t>
+template <typename T, size_t N, typename SizeType = uint32_t>
 class small_vector {
   public:
     using value_type = T;
@@ -804,70 +814,25 @@ class small_unordered_map : public small_container<Key, typename vvl::unordered_
 template <typename Key, int N = 1>
 class small_unordered_set : public small_container<Key, Key, vvl::unordered_set<Key>, value_type_helper_set<Key>, N> {};
 
-// For the given data key, look up the layer_data instance from given layer_data_map
-template <typename DATA_T>
-DATA_T *GetLayerDataPtr(void *data_key, small_unordered_map<void *, DATA_T *, 2> &layer_data_map) {
-    /* TODO: We probably should lock here, or have caller lock */
-    DATA_T *&got = layer_data_map[data_key];
-
-    if (got == nullptr) {
-        got = new DATA_T;
-    }
-
-    return got;
-}
-
-template <typename DATA_T>
-void FreeLayerDataPtr(void *data_key, small_unordered_map<void *, DATA_T *, 2> &layer_data_map) {
-    delete layer_data_map[data_key];
-    layer_data_map.erase(data_key);
-}
-
-// For the given data key, look up the layer_data instance from given layer_data_map
-template <typename DATA_T>
-DATA_T *GetLayerDataPtr(void *data_key, std::unordered_map<void *, DATA_T *> &layer_data_map) {
-    DATA_T *debug_data;
-    /* TODO: We probably should lock here, or have caller lock */
-    auto got = layer_data_map.find(data_key);
-
-    if (got == layer_data_map.end()) {
-        debug_data = new DATA_T;
-        layer_data_map[(void *)data_key] = debug_data;
-    } else {
-        debug_data = got->second;
-    }
-
-    return debug_data;
-}
-
-template <typename DATA_T>
-void FreeLayerDataPtr(void *data_key, std::unordered_map<void *, DATA_T *> &layer_data_map) {
-    auto got = layer_data_map.find(data_key);
-    assert(got != layer_data_map.end());
-
-    delete got->second;
-    layer_data_map.erase(got);
-}
-
 namespace vvl {
 
 inline constexpr std::in_place_t in_place{};
 
 // Partial implementation of std::span for C++11
-template <typename T>
-class span {
+template <typename T, typename Iterator>
+class enumeration {
   public:
     using pointer = T *;
     using const_pointer = T const *;
-    using iterator = pointer;
-    using const_iterator = const_pointer;
+    using iterator = Iterator;
+    using const_iterator = const Iterator;
 
-    span() = default;
-    span(pointer start, size_t n) : data_(start), count_(n) {}
-    template <typename Iterator>
-    span(Iterator start, Iterator end) : data_(&(*start)), count_(end - start) {}
+    enumeration() = default;
+    enumeration(pointer start, size_t n) : data_(start), count_(n) {}
+    template <typename Position>
+    enumeration(Position start, Position end) : data_(&(*start)), count_(end - start) {}
     template <typename Container>
-    span(Container &c) : data_(c.data()), count_(c.size()) {}
+    enumeration(Container &c) : data_(c.data()), count_(c.size()) {}
 
     iterator begin() { return data_; }
     const_iterator begin() const { return data_; }
@@ -875,8 +840,8 @@ class span {
     iterator end() { return data_ + count_; }
     const_iterator end() const { return data_ + count_; }
 
-    T &operator[](int i) { return data_[i]; }
-    const T &operator[](int i) const { return data_[i]; }
+    T &operator[](size_t i) { return data_[i]; }
+    const T &operator[](size_t i) const { return data_[i]; }
 
     T &front() { return *data_; }
     const T &front() const { return *data_; }
@@ -887,13 +852,51 @@ class span {
     size_t size() const { return count_; }
     bool empty() const { return count_ == 0; }
 
-    pointer data() { return data_; }
-    const_pointer data() const { return data_; }
+    pointer data() const { return data_; }
 
   private:
     pointer data_ = {};
     size_t count_ = 0;
 };
+
+template <typename T, typename IndexType = size_t>
+class IndexedIterator {
+  public:
+    IndexedIterator(T *data, IndexType index = 0) : index_(index), data_(data) {}
+
+    IndexedIterator<T, IndexType> &operator*() { return *this; }
+    const IndexedIterator<T, IndexType> &operator*() const { return *this; }
+
+    // prefix increment
+    IndexedIterator<T, IndexType> &operator++() {
+        ++data_;
+        ++index_;
+        return *this;
+    }
+
+    // postfix increment
+    IndexedIterator<T, IndexType> operator++(int) {
+        IndexedIterator<T, IndexType> old = *this;
+        operator++();
+        return old;
+    }
+
+    bool operator==(const IndexedIterator<T, IndexType> &rhs) const {
+        // No need to compare indices, just compare pointers
+        // And given the implementation of enumeration::end(),
+        // where no index is given when constructing an iterator,
+        // index_ will default to 0 for end(), which is wrong, but we can live with it for now
+        return data_ == rhs.data_;
+    }
+    bool operator!=(const IndexedIterator<T, IndexType> &rhs) const { return data_ != rhs.data_; }
+
+  public:
+    IndexType index_ = 0;
+    T *data_;
+};
+
+template <typename T>
+using span = enumeration<T, T *>;
 
 //
 // Allow type inference that using the constructor doesn't allow in C++11
@@ -904,6 +907,23 @@ span<T> make_span(T *begin, size_t count) {
 template <typename T>
 span<T> make_span(T *begin, T *end) {
     return make_span<T>(begin, end);
+}
+
+template <typename T, typename IndexType>
+enumeration<T, IndexedIterator<T, IndexType>> enumerate(T *begin, IndexType count) {
+    return enumeration<T, IndexedIterator<T, IndexType>>(begin, count);
+}
+template <typename T>
+enumeration<T, IndexedIterator<T>> enumerate(T *begin, T *end) {
+    return enumeration<T, IndexedIterator<T>>(begin, end);
+}
+
+template <typename Container>
+enumeration<typename Container::value_type, IndexedIterator<typename Container::value_type, typename Container::size_type>>
+enumerate(Container &container) {
+    return enumeration<typename Container::value_type,
+                       IndexedIterator<typename Container::value_type, typename Container::size_type>>(container.data(),
+                                                                                                       container.size());
 }
 
 template <typename BaseType>
@@ -968,6 +988,8 @@ class TlsGuard {
     }
     T *operator->() { return &(*payload_); }
 
+    operator bool() { return payload_.has_value(); }
+
   private:
     inline thread_local static std::optional<T> payload_{};
     bool *skip_;
@@ -978,6 +1000,56 @@ class TlsGuard {
 template <typename Container, typename Key = typename Container::key_type>
 bool Contains(const Container &container, const Key &key) {
     return container.find(key) != container.cend();
+}
+
+//
+// if (vvl::Contains(objects_vector, candidate)) { candidate->jump(); }
+//
+template <typename T>
+bool Contains(const std::vector<T> &v, const T &value) {
+    return std::find(v.cbegin(), v.cend(), value) != v.cend();
+}
+// Overload for the case of shared_ptr<const T> and shared_ptr<T>.
+// They are convertible but conversion is not performed during template type deduction.
+template <typename T>
+bool Contains(const std::vector<std::shared_ptr<const T>> &v, const std::shared_ptr<T> &value) {
+    return std::find(v.cbegin(), v.cend(), value) != v.cend();
+}
+
+//
+// if (auto* thing = vvl::Find(map, key)) { thing->jump(); }
+//
+template <typename Container, typename Key = typename Container::key_type, typename Value = typename Container::mapped_type>
+Value *Find(Container &container, const Key &key) {
+    auto it = container.find(key);
+    return (it != container.end()) ? &it->second : nullptr;
+}
+template <typename Container, typename Key = typename Container::key_type, typename Value = typename Container::mapped_type>
+const Value *Find(const Container &container, const Key &key) {
+    auto it = container.find(key);
+    return (it != container.cend()) ? &it->second : nullptr;
+}
+
+//
+// auto& thing = vvl::FindExisting(map, key);
+//
+template <typename Container, typename Key = typename Container::key_type, typename Value = typename Container::mapped_type>
+Value &FindExisting(Container &container, const Key &key) {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+}
+
+template <typename Container, typename Key = typename Container::key_type, typename Value = typename Container::mapped_type>
+const Value &FindExisting(const Container &container, const Key &key) {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+}
+
+template <typename T>
+void Append(std::vector<T> &dst, const std::vector<T> &src) {
+    dst.insert(dst.end(), src.begin(), src.end());
 }
 
 // EraseIf is not implemented as std::erase(std::remove_if(...), ...) for two reasons:
@@ -995,6 +1067,16 @@ typename Container::size_type EraseIf(Container &c, Predicate &&p) {
         }
     }
     return before_size - c.size();
+}
+
+// Replace with the std version after VVL switches to C++20.
+// https://en.cppreference.com/w/cpp/container/vector/erase2
+template <typename T, typename Pred>
+typename std::vector<T>::size_type erase_if(std::vector<T> &c, Pred pred) {
+    auto it = std::remove_if(c.begin(), c.end(), pred);
+    auto r = c.end() - it;
+    c.erase(it, c.end());
+    return r;
 }
 
 template <typename T>
@@ -1015,6 +1097,10 @@ constexpr auto kU64Max = std::numeric_limits<uint64_t>::max();
 constexpr auto kI32Max = std::numeric_limits<int32_t>::max();
 // Typesafe INT64_MAX
 constexpr auto kI64Max = std::numeric_limits<int64_t>::max();
+
+// Descriptive names to indicate uninitialized/invalid unsigned index values
+constexpr auto kNoIndex32 = kU32Max;
+constexpr auto kNoIndex64 = kU64Max;
 
 template <typename T>
 T GetQuotientCeil(T numerator, T denominator) {

@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,43 +18,49 @@
 
 #pragma once
 
-#include "state_tracker/base_node.h"
-#include "state_tracker/buffer_state.h"
-#include "state_tracker/image_state.h"
-#include "state_tracker/pipeline_state.h"
-#include "state_tracker/ray_tracing_state.h"
-#include "state_tracker/sampler_state.h"
-#include "utils/hash_vk_types.h"
-#include "error_message/logging.h"
-#include "utils/vk_layer_utils.h"
-#include "generated/vk_safe_struct.h"
-#include "vulkan/vk_layer.h"
+#include "state_tracker/state_object.h"
+#include "utils/hash_util.h"
+#include "state_tracker/shader_stage_state.h"
 #include "generated/vk_object_types.h"
+#include "generated/error_location_helper.h"
+#include <vulkan/utility/vk_safe_struct.hpp>
 #include <map>
-#include <memory>
 #include <set>
 #include <vector>
 
 class CoreChecks;
 class ValidationObject;
 class ValidationStateTracker;
-class CMD_BUFFER_STATE;
-class UPDATE_TEMPLATE_STATE;
 struct DeviceExtensions;
-class SAMPLER_STATE;
 
-namespace cvdescriptorset {
+namespace vvl {
+class Sampler;
 class DescriptorSet;
+class CommandBuffer;
+class ImageView;
+class Buffer;
+class BufferView;
+class Pipeline;
+class AccelerationStructureNV;
+class AccelerationStructureKHR;
 struct AllocateDescriptorSetsData;
-}  // namespace cvdescriptorset
 
-class DESCRIPTOR_POOL_STATE : public BASE_NODE {
+// "bindless" does not have a concrete definition, but we use it as means to know:
+// "is GPU-AV going to have to validate this or not"
+// (see docs/gpu_av_descriptor_indexing.md for more details)
+static inline bool IsBindless(VkDescriptorBindingFlags flags) {
+    return (flags & (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT)) != 0;
+}
+
+class DescriptorPool : public StateObject {
   public:
-    DESCRIPTOR_POOL_STATE(ValidationStateTracker *dev, const VkDescriptorPool pool, const VkDescriptorPoolCreateInfo *pCreateInfo);
-    ~DESCRIPTOR_POOL_STATE() { Destroy(); }
+    DescriptorPool(ValidationStateTracker &dev, const VkDescriptorPool handle, const VkDescriptorPoolCreateInfo *pCreateInfo);
+    ~DescriptorPool() { Destroy(); }
+
+    VkDescriptorPool VkHandle() const { return handle_.Cast<VkDescriptorPool>(); };
 
     void Allocate(const VkDescriptorSetAllocateInfo *alloc_info, const VkDescriptorSet *descriptor_sets,
-                  const cvdescriptorset::AllocateDescriptorSetsData *ds_data);
+                  const vvl::AllocateDescriptorSetsData &ds_data);
     void Free(uint32_t count, const VkDescriptorSet *descriptor_sets);
     void Reset();
     void Destroy() override;
@@ -78,8 +84,10 @@ class DESCRIPTOR_POOL_STATE : public BASE_NODE {
         return available_sets_;
     }
 
+    const vku::safe_VkDescriptorPoolCreateInfo safe_create_info;
+    const VkDescriptorPoolCreateInfo &create_info;
+
     const uint32_t maxSets;  // Max descriptor sets allowed in this pool
-    const safe_VkDescriptorPoolCreateInfo createInfo;
     using TypeCountMap = vvl::unordered_map<uint32_t, uint32_t>;
     const TypeCountMap maxDescriptorTypeCount;  // Max # of descriptors of each type in this pool
 
@@ -88,21 +96,23 @@ class DESCRIPTOR_POOL_STATE : public BASE_NODE {
     WriteLockGuard WriteLock() { return WriteLockGuard(lock_); }
     uint32_t available_sets_;        // Available descriptor sets in this pool
     TypeCountMap available_counts_;  // Available # of descriptors of each type in this pool
-    vvl::unordered_map<VkDescriptorSet, cvdescriptorset::DescriptorSet *> sets_;  // Collection of all sets in this pool
-    ValidationStateTracker *dev_data_;
+    vvl::unordered_map<VkDescriptorSet, vvl::DescriptorSet *> sets_;  // Collection of all sets in this pool
+    ValidationStateTracker &dev_data_;
     mutable std::shared_mutex lock_;
 };
 
-class UPDATE_TEMPLATE_STATE : public BASE_NODE {
+class DescriptorUpdateTemplate : public StateObject {
   public:
-    const safe_VkDescriptorUpdateTemplateCreateInfo create_info;
+    const vku::safe_VkDescriptorUpdateTemplateCreateInfo safe_create_info;
+    const VkDescriptorUpdateTemplateCreateInfo &create_info;
 
-    UPDATE_TEMPLATE_STATE(VkDescriptorUpdateTemplate update_template, const VkDescriptorUpdateTemplateCreateInfo *pCreateInfo)
-        : BASE_NODE(update_template, kVulkanObjectTypeDescriptorUpdateTemplate), create_info(pCreateInfo) {}
+    DescriptorUpdateTemplate(VkDescriptorUpdateTemplate handle, const VkDescriptorUpdateTemplateCreateInfo *pCreateInfo)
+        : StateObject(handle, kVulkanObjectTypeDescriptorUpdateTemplate),
+          safe_create_info(pCreateInfo),
+          create_info(*safe_create_info.ptr()) {}
+
+    VkDescriptorUpdateTemplate VkHandle() const { return handle_.Cast<VkDescriptorUpdateTemplate>(); };
 };
-
-// Descriptor Data structures
-namespace cvdescriptorset {
 
 // Utility structs/classes/types
 // Index range for global indices below, end is exclusive, i.e. [start,end)
@@ -156,6 +166,7 @@ class DescriptorSetLayoutDef {
     size_t hash() const;
 
     uint32_t GetTotalDescriptorCount() const { return descriptor_count_; };
+    uint32_t GetNonInlineDescriptorCount() const { return non_inline_descriptor_count_; };
     uint32_t GetDynamicDescriptorCount() const { return dynamic_descriptor_count_; };
     VkDescriptorSetLayoutCreateFlags GetCreateFlags() const { return flags_; }
     // For a given binding, return the number of descriptors in that binding and all successive bindings
@@ -166,12 +177,15 @@ class DescriptorSetLayoutDef {
     uint32_t GetIndexFromBinding(uint32_t binding) const;
     // Various Get functions that can either be passed a binding#, which will
     //  be automatically translated into the appropriate index, or the index# can be passed in directly
-    uint32_t GetMaxBinding() const { return bindings_[bindings_.size() - 1].binding; }
+    uint32_t GetMaxBinding() const {
+        assert(!bindings_.empty());
+        return bindings_.empty() ? 0 : bindings_[bindings_.size() - 1].binding;
+    }
     VkDescriptorSetLayoutBinding const *GetDescriptorSetLayoutBindingPtrFromIndex(const uint32_t) const;
     VkDescriptorSetLayoutBinding const *GetDescriptorSetLayoutBindingPtrFromBinding(uint32_t binding) const {
         return GetDescriptorSetLayoutBindingPtrFromIndex(GetIndexFromBinding(binding));
     }
-    const std::vector<safe_VkDescriptorSetLayoutBinding> &GetBindings() const { return bindings_; }
+    const std::vector<vku::safe_VkDescriptorSetLayoutBinding> &GetBindings() const { return bindings_; }
     const VkDescriptorSetLayoutBinding *GetBindingInfoFromIndex(const uint32_t index) const { return bindings_[index].ptr(); }
     const VkDescriptorSetLayoutBinding *GetBindingInfoFromBinding(const uint32_t binding) const {
         return GetBindingInfoFromIndex(GetIndexFromBinding(binding));
@@ -190,16 +204,16 @@ class DescriptorSetLayoutDef {
     }
     VkSampler const *GetImmutableSamplerPtrFromIndex(const uint32_t) const;
     bool IsTypeMutable(const VkDescriptorType type, uint32_t binding) const;
-    const std::vector<std::vector<VkDescriptorType>> &GetMutableTypes() const;
     const std::vector<VkDescriptorType> &GetMutableTypes(uint32_t binding) const;
+    std::string PrintMutableTypes(uint32_t binding) const;
     // For a particular binding, get the global index range
     //  This call should be guarded by a call to "HasBinding(binding)" to verify that the given binding exists
     const IndexRange &GetGlobalIndexRangeFromBinding(const uint32_t) const;
-    const cvdescriptorset::IndexRange &GetGlobalIndexRangeFromIndex(uint32_t index) const;
+    const vvl::IndexRange &GetGlobalIndexRangeFromIndex(uint32_t index) const;
 
     // Helper function to get the next valid binding for a descriptor
     uint32_t GetNextValidBinding(const uint32_t) const;
-    bool IsPushDescriptor() const { return GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR; };
+    bool IsPushDescriptor() const { return GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT; };
 
     struct BindingTypeStats {
         uint32_t dynamic_buffer_count;
@@ -207,11 +221,13 @@ class DescriptorSetLayoutDef {
     };
     const BindingTypeStats &GetBindingTypeStats() const { return binding_type_stats_; }
 
+    std::string DescribeDifference(uint32_t index, const DescriptorSetLayoutDef &other) const;
+
   private:
     // Only the first three data members are used for hash and equality checks, the other members are derived from them, and are
     // used to speed up the various lookups/queries/validations
     VkDescriptorSetLayoutCreateFlags flags_;
-    std::vector<safe_VkDescriptorSetLayoutBinding> bindings_;
+    std::vector<vku::safe_VkDescriptorSetLayoutBinding> bindings_;
     std::vector<VkDescriptorBindingFlags> binding_flags_;
     // List of mutable types for each binding: [binding][mutable type]
     std::vector<std::vector<VkDescriptorType>> mutable_types_;
@@ -223,25 +239,61 @@ class DescriptorSetLayoutDef {
     std::vector<IndexRange> global_index_range_;  // range is exclusive of .end
 
     uint32_t binding_count_;     // # of bindings in this layout
-    uint32_t descriptor_count_;  // total # descriptors in this layout
+    // total # descriptors in this layout (used to check if two layouts are the same or not)
+    uint32_t descriptor_count_;
+    // only counts INLINE_UNIFORM_BLOCK descriptors as one.
+    // When using Inline Uniform Block, each descriptor is the number of bytes, which can skew descriptor_count_
+    uint32_t non_inline_descriptor_count_;
     uint32_t dynamic_descriptor_count_;
     BindingTypeStats binding_type_stats_;
 };
-
-static inline bool operator==(const DescriptorSetLayoutDef &lhs, const DescriptorSetLayoutDef &rhs) {
-    bool result = (lhs.GetCreateFlags() == rhs.GetCreateFlags()) && (lhs.GetBindings() == rhs.GetBindings()) &&
-                  (lhs.GetBindingFlags() == rhs.GetBindingFlags() && lhs.GetMutableTypes() == rhs.GetMutableTypes());
-    return result;
-}
 
 // Canonical dictionary of DSL definitions -- independent of device or handle
 using DescriptorSetLayoutDict = hash_util::Dictionary<DescriptorSetLayoutDef, hash_util::HasHashMember<DescriptorSetLayoutDef>>;
 using DescriptorSetLayoutId = DescriptorSetLayoutDict::Id;
 
-class DescriptorSetLayout : public BASE_NODE {
+static inline bool operator==(const DescriptorSetLayoutDef &lhs, const DescriptorSetLayoutDef &rhs) {
+    // trivial types
+    if ((lhs.GetCreateFlags() != rhs.GetCreateFlags()) || (lhs.GetBindingFlags() != rhs.GetBindingFlags())) {
+        return false;
+    }
+    // vectors of vku::safe_VkDescriptorSetLayoutBinding structures
+    const auto &lhs_bindings = lhs.GetBindings();
+    const auto &rhs_bindings = rhs.GetBindings();
+    if (lhs_bindings.size() != rhs_bindings.size()) {
+        return false;
+    }
+    for (uint32_t i = 0; i < lhs_bindings.size(); i++) {
+        const auto &l = lhs_bindings[i];
+        const auto &r = rhs_bindings[i];
+        if (l.descriptorType != r.descriptorType || l.descriptorCount != r.descriptorCount || l.stageFlags != r.stageFlags) {
+            return false;
+        }
+        if (l.pImmutableSamplers != r.pImmutableSamplers) {
+            return false;
+        }
+        if (l.pImmutableSamplers) {
+            for (uint32_t s = 0; s < l.descriptorCount; s++) {
+                if (l.pImmutableSamplers[s] != r.pImmutableSamplers[s]) {
+                    // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8497
+                    // This just checks pointers, but two different VkSampler handles could be created with same createInfo.
+                    // Since this is rare enough, mark as "not the same" and check later when checking for compatibility.
+                    return false;
+                }
+            }
+        }
+        // These have been sorted already so can direct compare
+        if (lhs.GetMutableTypes(i) != rhs.GetMutableTypes(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+class DescriptorSetLayout : public StateObject {
   public:
     // Constructors and destructor
-    DescriptorSetLayout(const VkDescriptorSetLayoutCreateInfo *p_create_info, const VkDescriptorSetLayout layout);
+    DescriptorSetLayout(const VkDescriptorSetLayoutCreateInfo *pCreateInfo, const VkDescriptorSetLayout handle);
     virtual ~DescriptorSetLayout() { Destroy(); }
 
     bool HasBinding(const uint32_t binding) const { return layout_id_->HasBinding(binding); }
@@ -250,10 +302,11 @@ class DescriptorSetLayout : public BASE_NODE {
     // Return true if this layout is compatible with passed in layout
     bool IsCompatible(DescriptorSetLayout const *rh_ds_layout) const;
     // Straightforward Get functions
-    VkDescriptorSetLayout GetDescriptorSetLayout() const { return handle_.Cast<VkDescriptorSetLayout>(); };
+    VkDescriptorSetLayout VkHandle() const { return handle_.Cast<VkDescriptorSetLayout>(); };
     const DescriptorSetLayoutDef *GetLayoutDef() const { return layout_id_.get(); }
     DescriptorSetLayoutId GetLayoutId() const { return layout_id_; }
     uint32_t GetTotalDescriptorCount() const { return layout_id_->GetTotalDescriptorCount(); };
+    uint32_t GetNonInlineDescriptorCount() const { return layout_id_->GetNonInlineDescriptorCount(); };
     uint32_t GetDynamicDescriptorCount() const { return layout_id_->GetDynamicDescriptorCount(); };
     uint32_t GetBindingCount() const { return layout_id_->GetBindingCount(); };
     VkDescriptorSetLayoutCreateFlags GetCreateFlags() const { return layout_id_->GetCreateFlags(); }
@@ -267,7 +320,7 @@ class DescriptorSetLayout : public BASE_NODE {
     VkDescriptorSetLayoutBinding const *GetDescriptorSetLayoutBindingPtrFromBinding(uint32_t binding) const {
         return layout_id_->GetDescriptorSetLayoutBindingPtrFromBinding(binding);
     }
-    const std::vector<safe_VkDescriptorSetLayoutBinding> &GetBindings() const { return layout_id_->GetBindings(); }
+    const std::vector<vku::safe_VkDescriptorSetLayoutBinding> &GetBindings() const { return layout_id_->GetBindings(); }
     uint32_t GetDescriptorCountFromIndex(const uint32_t index) const { return layout_id_->GetDescriptorCountFromIndex(index); }
     uint32_t GetDescriptorCountFromBinding(const uint32_t binding) const {
         return layout_id_->GetDescriptorCountFromBinding(binding);
@@ -286,6 +339,7 @@ class DescriptorSetLayout : public BASE_NODE {
     }
     bool IsTypeMutable(const VkDescriptorType type, uint32_t binding) const { return layout_id_->IsTypeMutable(type, binding); }
     const std::vector<VkDescriptorType> &GetMutableTypes(uint32_t binding) const { return layout_id_->GetMutableTypes(binding); }
+    std::string PrintMutableTypes(uint32_t binding) const { return layout_id_->PrintMutableTypes(binding); }
     // For a particular binding, get the global index range
     //  This call should be guarded by a call to "HasBinding(binding)" to verify that the given binding exists
     const IndexRange &GetGlobalIndexRangeFromBinding(const uint32_t binding) const {
@@ -313,35 +367,31 @@ class DescriptorSetLayout : public BASE_NODE {
     std::unique_ptr<VkDeviceSize> layout_size_in_bytes;
 };
 
-/*
- * Descriptor classes
- *  Descriptor is an abstract base class from which 5 separate descriptor types are derived.
- *   This allows the WriteUpdate() and CopyUpdate() operations to be specialized per
- *   descriptor type, but all descriptors in a set can be accessed via the common Descriptor*.
- */
-
 // Slightly broader than type, each c++ "class" will has a corresponding "DescriptorClass"
-enum DescriptorClass {
-    PlainSampler,
-    ImageSampler,
-    Image,
-    TexelBuffer,
-    GeneralBuffer,
-    InlineUniform,
-    AccelerationStructure,
-    Mutable,
-    NoDescriptorClass
+enum class DescriptorClass {
+    PlainSampler,           // SAMPLER
+    ImageSampler,           // COMBINED_IMAGE_SAMPLER
+    Image,                  // SAMPLED_IMAGE/STORAGE_IMAGE/INPUT_ATTACHMENT
+    TexelBuffer,            // UNIFORM_TEXEL_BUFFER/VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER
+    GeneralBuffer,          // UNIFORM_BUFFER/VK_DESCRIPTOR_TYPE_STORAGE_BUFFER (and dynamic version)
+    InlineUniform,          // INLINE_UNIFORM_BLOCK
+    AccelerationStructure,  // ACCELERATION_STRUCTURE
+    Mutable,                // MUTABLE
+    Invalid
 };
 
 DescriptorClass DescriptorTypeToClass(VkDescriptorType type);
 
 class DescriptorSet;
 
+// Descriptor is an abstract base class from which many separate descriptor types are derived.
+// This allows the WriteUpdate() and CopyUpdate() operations to be specialized per descriptor type, but all descriptors in a set can
+// be accessed via the common Descriptor.
 class Descriptor {
   public:
     static bool SupportsNotifyInvalidate() { return false; }
     static bool IsNotifyInvalidateType(VulkanObjectType) { return false; }
-    virtual void InvalidateNode(const std::shared_ptr<BASE_NODE> &, bool) {}  // Most descriptor types will not call
+    virtual void InvalidateNode(const std::shared_ptr<StateObject> &, bool) {}  // Most descriptor types will not call
 
     Descriptor() {}
     virtual ~Descriptor() {}
@@ -352,8 +402,10 @@ class Descriptor {
     virtual DescriptorClass GetClass() const = 0;
     // Special fast-path check for SamplerDescriptors that are immutable
     virtual bool IsImmutableSampler() const { return false; };
-    virtual bool AddParent(BASE_NODE *base_node) { return false; }
-    virtual void RemoveParent(BASE_NODE *base_node) {}
+    virtual bool AddParent(StateObject *state_object) { return false; }
+    virtual void RemoveParent(StateObject *state_object) {}
+
+    virtual void UpdateDrawState(vvl::CommandBuffer &cb_state) {}
 
     // return true if resources used by this descriptor are destroyed or otherwise missing
     virtual bool Invalid() const { return false; }
@@ -372,41 +424,26 @@ inline bool IsBufferDescriptor(VkDescriptorType type) {
 class SamplerDescriptor : public Descriptor {
   public:
     SamplerDescriptor() = default;
-    DescriptorClass GetClass() const override { return PlainSampler; }
+    DescriptorClass GetClass() const override { return DescriptorClass::PlainSampler; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
     virtual bool IsImmutableSampler() const override { return immutable_; };
-    VkSampler GetSampler() const { return sampler_state_ ? sampler_state_->sampler() : VK_NULL_HANDLE; }
+    VkSampler GetSampler() const;
 
-    void SetSamplerState(std::shared_ptr<SAMPLER_STATE> &&state) {
-        sampler_state_ = std::move(state);
-        // currently this method is only used to initialize immutable samplers during DescriptorSet creation
-        immutable_ = true;
-    }
+    void SetSamplerState(std::shared_ptr<vvl::Sampler> &&state);
+    const vvl::Sampler *GetSamplerState() const { return sampler_state_.get(); }
+    vvl::Sampler *GetSamplerState() { return sampler_state_.get(); }
+    std::shared_ptr<vvl::Sampler> GetSharedSamplerState() const { return sampler_state_; }
 
-    const SAMPLER_STATE *GetSamplerState() const { return sampler_state_.get(); }
-    SAMPLER_STATE *GetSamplerState() { return sampler_state_.get(); }
-    std::shared_ptr<SAMPLER_STATE> GetSharedSamplerState() const { return sampler_state_; }
-
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = false;
-        if (sampler_state_) {
-            result = sampler_state_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        if (sampler_state_) {
-            sampler_state_->RemoveParent(base_node);
-        }
-    }
-    bool Invalid() const override { return !sampler_state_ || sampler_state_->Invalid(); }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    bool Invalid() const override;
 
   private:
     bool immutable_{false};
-    std::shared_ptr<SAMPLER_STATE> sampler_state_;
+    std::shared_ptr<vvl::Sampler> sampler_state_;
 };
 
 class ImageDescriptor : public Descriptor {
@@ -416,46 +453,28 @@ class ImageDescriptor : public Descriptor {
         return node_type == VulkanObjectType::kVulkanObjectTypeImageView;
     }
     ImageDescriptor() = default;
-    DescriptorClass GetClass() const override { return Image; }
+    DescriptorClass GetClass() const override { return DescriptorClass::Image; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
-    void UpdateDrawState(ValidationStateTracker *, CMD_BUFFER_STATE *cb_state);
-    VkImageView GetImageView() const { return image_view_state_ ? image_view_state_->image_view() : VK_NULL_HANDLE; }
-    const IMAGE_VIEW_STATE *GetImageViewState() const { return image_view_state_.get(); }
-    IMAGE_VIEW_STATE *GetImageViewState() { return image_view_state_.get(); }
-    std::shared_ptr<IMAGE_VIEW_STATE> GetSharedImageViewState() const { return image_view_state_; }
+    void UpdateDrawState(vvl::CommandBuffer &cb_state) override;
+    VkImageView GetImageView() const;
+    const vvl::ImageView *GetImageViewState() const { return image_view_state_.get(); }
+    vvl::ImageView *GetImageViewState() { return image_view_state_.get(); }
+    std::shared_ptr<vvl::ImageView> GetSharedImageViewState() const { return image_view_state_; }
     VkImageLayout GetImageLayout() const { return image_layout_; }
 
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = false;
-        if (image_view_state_) {
-            result = image_view_state_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        if (image_view_state_) {
-            image_view_state_->RemoveParent(base_node);
-        }
-    }
-    void InvalidateNode(const std::shared_ptr<BASE_NODE> &invalid_node, bool unlink) override {
-        if (invalid_node == image_view_state_) {
-            known_valid_view_ = false;
-            if (unlink) {
-                image_view_state_.reset();
-            }
-        }
-    }
-
-    bool Invalid() const override { return !known_valid_view_ && ComputeInvalid(); }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    void InvalidateNode(const std::shared_ptr<StateObject> &invalid_node, bool unlink) override;
+    bool Invalid() const override;
 
   protected:
-    bool ComputeInvalid() const { return !image_view_state_ || image_view_state_->Invalid(); }
-    void UpdateKnownValidView(bool is_bindless) { known_valid_view_ = !is_bindless && !ComputeInvalid(); }
+    bool ComputeInvalid() const;
+    void UpdateKnownValidView(bool is_bindless);
 
-    std::shared_ptr<IMAGE_VIEW_STATE> image_view_state_;
+    std::shared_ptr<vvl::ImageView> image_view_state_;
     VkImageLayout image_layout_{VK_IMAGE_LAYOUT_UNDEFINED};
     bool known_valid_view_ = false;
 };
@@ -463,116 +482,78 @@ class ImageDescriptor : public Descriptor {
 class ImageSamplerDescriptor : public ImageDescriptor {
   public:
     ImageSamplerDescriptor() = default;
-    DescriptorClass GetClass() const override { return ImageSampler; }
+    DescriptorClass GetClass() const override { return DescriptorClass::ImageSampler; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
     virtual bool IsImmutableSampler() const override { return immutable_; };
-    VkSampler GetSampler() const { return sampler_state_ ? sampler_state_->sampler() : VK_NULL_HANDLE; }
+    VkSampler GetSampler() const;
+    void SetSamplerState(std::shared_ptr<vvl::Sampler> &&state);
+    const vvl::Sampler *GetSamplerState() const { return sampler_state_.get(); }
+    vvl::Sampler *GetSamplerState() { return sampler_state_.get(); }
+    std::shared_ptr<vvl::Sampler> GetSharedSamplerState() const { return sampler_state_; }
 
-    void SetSamplerState(std::shared_ptr<SAMPLER_STATE> &&state) {
-        sampler_state_ = std::move(state);
-        // currently this method is only used to initialize immutable samplers during DescriptorSet creation
-        immutable_ = true;
-    }
-
-    const SAMPLER_STATE *GetSamplerState() const { return sampler_state_.get(); }
-    SAMPLER_STATE *GetSamplerState() { return sampler_state_.get(); }
-    std::shared_ptr<SAMPLER_STATE> GetSharedSamplerState() const { return sampler_state_; }
-
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = ImageDescriptor::AddParent(base_node);
-        if (sampler_state_) {
-            result |= sampler_state_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        ImageDescriptor::RemoveParent(base_node);
-        if (sampler_state_) {
-            sampler_state_->RemoveParent(base_node);
-        }
-    }
-
-    bool Invalid() const override { return ImageDescriptor::Invalid() || !sampler_state_ || sampler_state_->Invalid(); }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    bool Invalid() const override;
 
   private:
-    std::shared_ptr<SAMPLER_STATE> sampler_state_;
+    std::shared_ptr<vvl::Sampler> sampler_state_;
     bool immutable_{false};
 };
 
 class TexelDescriptor : public Descriptor {
   public:
     TexelDescriptor() = default;
-    DescriptorClass GetClass() const override { return TexelBuffer; }
+    DescriptorClass GetClass() const override { return DescriptorClass::TexelBuffer; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
-    VkBufferView GetBufferView() const { return buffer_view_state_ ? buffer_view_state_->buffer_view() : VK_NULL_HANDLE; }
-    const BUFFER_VIEW_STATE *GetBufferViewState() const { return buffer_view_state_.get(); }
-    BUFFER_VIEW_STATE *GetBufferViewState() { return buffer_view_state_.get(); }
-    std::shared_ptr<BUFFER_VIEW_STATE> GetSharedBufferViewState() const { return buffer_view_state_; }
+    VkBufferView GetBufferView() const;
+    const vvl::BufferView *GetBufferViewState() const { return buffer_view_state_.get(); }
+    vvl::BufferView *GetBufferViewState() { return buffer_view_state_.get(); }
+    std::shared_ptr<vvl::BufferView> GetSharedBufferViewState() const { return buffer_view_state_; }
 
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = false;
-        if (buffer_view_state_) {
-            result = buffer_view_state_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        if (buffer_view_state_) {
-            buffer_view_state_->RemoveParent(base_node);
-        }
-    }
-
-    bool Invalid() const override { return !buffer_view_state_ || buffer_view_state_->Invalid(); }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    bool Invalid() const override;
 
   private:
-    std::shared_ptr<BUFFER_VIEW_STATE> buffer_view_state_;
+    std::shared_ptr<vvl::BufferView> buffer_view_state_;
 };
 
 class BufferDescriptor : public Descriptor {
   public:
     BufferDescriptor() = default;
-    DescriptorClass GetClass() const override { return GeneralBuffer; }
+    DescriptorClass GetClass() const override { return DescriptorClass::GeneralBuffer; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
-    VkBuffer GetBuffer() const { return buffer_state_ ? buffer_state_->buffer() : VK_NULL_HANDLE; }
-    const BUFFER_STATE *GetBufferState() const { return buffer_state_.get(); }
-    BUFFER_STATE *GetBufferState() { return buffer_state_.get(); }
-    std::shared_ptr<BUFFER_STATE> GetSharedBufferState() const { return buffer_state_; }
+    VkBuffer GetBuffer() const;
+    const vvl::Buffer *GetBufferState() const { return buffer_state_.get(); }
+    vvl::Buffer *GetBufferState() { return buffer_state_.get(); }
+    std::shared_ptr<vvl::Buffer> GetSharedBufferState() const { return buffer_state_; }
     VkDeviceSize GetOffset() const { return offset_; }
     VkDeviceSize GetRange() const { return range_; }
+    VkDeviceSize GetEffectiveRange() const;
 
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = false;
-        if (buffer_state_) {
-            result = buffer_state_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        if (buffer_state_) {
-            buffer_state_->RemoveParent(base_node);
-        }
-    }
-    bool Invalid() const override { return !buffer_state_ || buffer_state_->Invalid(); }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    bool Invalid() const override;
 
   private:
     VkDeviceSize offset_{0};
     VkDeviceSize range_{0};
-    std::shared_ptr<BUFFER_STATE> buffer_state_;
+    std::shared_ptr<vvl::Buffer> buffer_state_;
 };
 
 class InlineUniformDescriptor : public Descriptor {
   public:
     InlineUniformDescriptor() = default;
-    DescriptorClass GetClass() const override { return InlineUniform; }
+    DescriptorClass GetClass() const override { return DescriptorClass::InlineUniform; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override {}
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
@@ -582,106 +563,57 @@ class InlineUniformDescriptor : public Descriptor {
 class AccelerationStructureDescriptor : public Descriptor {
   public:
     AccelerationStructureDescriptor() = default;
-    DescriptorClass GetClass() const override { return AccelerationStructure; }
+    DescriptorClass GetClass() const override { return DescriptorClass::AccelerationStructure; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     VkAccelerationStructureKHR GetAccelerationStructure() const { return acc_; }
-    const ACCELERATION_STRUCTURE_STATE_KHR *GetAccelerationStructureStateKHR() const { return acc_state_.get(); }
-    ACCELERATION_STRUCTURE_STATE_KHR *GetAccelerationStructureStateKHR() { return acc_state_.get(); }
+    const vvl::AccelerationStructureKHR *GetAccelerationStructureStateKHR() const { return acc_state_.get(); }
+    vvl::AccelerationStructureKHR *GetAccelerationStructureStateKHR() { return acc_state_.get(); }
     VkAccelerationStructureNV GetAccelerationStructureNV() const { return acc_nv_; }
-    const ACCELERATION_STRUCTURE_STATE_NV *GetAccelerationStructureStateNV() const { return acc_state_nv_.get(); }
-    ACCELERATION_STRUCTURE_STATE_NV *GetAccelerationStructureStateNV() { return acc_state_nv_.get(); }
+    const vvl::AccelerationStructureNV *GetAccelerationStructureStateNV() const { return acc_state_nv_.get(); }
+    vvl::AccelerationStructureNV *GetAccelerationStructureStateNV() { return acc_state_nv_.get(); }
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
-    bool is_khr() const { return is_khr_; }
+    bool IsKHR() const { return is_khr_; }
 
-    bool AddParent(BASE_NODE *base_node) override {
-        bool result = false;
-        if (acc_state_) {
-            result |= acc_state_->AddParent(base_node);
-        }
-        if (acc_state_nv_) {
-            result |= acc_state_nv_->AddParent(base_node);
-        }
-        return result;
-    }
-    void RemoveParent(BASE_NODE *base_node) override {
-        if (acc_state_) {
-            acc_state_->RemoveParent(base_node);
-        }
-        if (acc_state_nv_) {
-            acc_state_nv_->RemoveParent(base_node);
-        }
-    }
-    bool Invalid() const override {
-        if (is_khr_) {
-            return !acc_state_ || acc_state_->Invalid();
-        } else {
-            return !acc_state_nv_ || acc_state_nv_->Invalid();
-        }
-    }
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
+    bool Invalid() const override;
 
   private:
     bool is_khr_{false};
     VkAccelerationStructureKHR acc_{VK_NULL_HANDLE};
-    std::shared_ptr<ACCELERATION_STRUCTURE_STATE_KHR> acc_state_;
+    std::shared_ptr<vvl::AccelerationStructureKHR> acc_state_;
     VkAccelerationStructureNV acc_nv_{VK_NULL_HANDLE};
-    std::shared_ptr<ACCELERATION_STRUCTURE_STATE_NV> acc_state_nv_;
+    std::shared_ptr<vvl::AccelerationStructureNV> acc_state_nv_;
 };
 
 class MutableDescriptor : public Descriptor {
   public:
     MutableDescriptor();
-    DescriptorClass GetClass() const override { return Mutable; }
+    DescriptorClass GetClass() const override { return DescriptorClass::Mutable; }
     void WriteUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const VkWriteDescriptorSet &, const uint32_t,
                      bool is_bindless) override;
     void CopyUpdate(DescriptorSet &set_state, const ValidationStateTracker &dev_data, const Descriptor &, bool is_bindless,
                     VkDescriptorType type) override;
 
-    void SetDescriptorType(VkDescriptorType type, VkDeviceSize buffer_size) {
-        active_descriptor_type_ = type;
-        buffer_size_ = buffer_size;
-    }
-    void SetDescriptorType(VkDescriptorType src_type, const Descriptor *src) {
-        active_descriptor_type_ = src_type;
-        if (src->GetClass() == cvdescriptorset::DescriptorClass::GeneralBuffer) {
-            auto buffer = static_cast<const cvdescriptorset::BufferDescriptor *>(src)->GetBuffer();
-            if (buffer == VK_NULL_HANDLE) {
-                buffer_size_ = vvl::kU32Max;
-            } else {
-                auto buffer_state = static_cast<const cvdescriptorset::BufferDescriptor *>(src)->GetBufferState();
-                buffer_size_ = static_cast<uint32_t>(buffer_state->createInfo.size);
-            }
-        } else if (src->GetClass() == cvdescriptorset::DescriptorClass::TexelBuffer) {
-            auto buffer_view = static_cast<const cvdescriptorset::TexelDescriptor *>(src)->GetBufferView();
-            if (buffer_view == VK_NULL_HANDLE) {
-                buffer_size_ = vvl::kU32Max;
-            } else {
-                auto buffer_view_state = static_cast<const cvdescriptorset::TexelDescriptor *>(src)->GetBufferViewState();
-                buffer_size_ = static_cast<uint32_t>(buffer_view_state->buffer_state->createInfo.size);
-            }
-        } else if (src->GetClass() == cvdescriptorset::DescriptorClass::Mutable) {
-            auto descriptor = static_cast<const cvdescriptorset::MutableDescriptor *>(src);
-            buffer_size_ = descriptor->GetBufferSize();
-        } else {
-            buffer_size_ = 0;
-        }
-    }
+    void SetDescriptorType(VkDescriptorType type, VkDeviceSize buffer_size);
     VkDeviceSize GetBufferSize() const { return buffer_size_; }
 
-    std::shared_ptr<SAMPLER_STATE> GetSharedSamplerState() const { return sampler_state_; }
-    std::shared_ptr<IMAGE_VIEW_STATE> GetSharedImageViewState() const { return image_view_state_; }
+    std::shared_ptr<vvl::Sampler> GetSharedSamplerState() const { return sampler_state_; }
+    std::shared_ptr<vvl::ImageView> GetSharedImageViewState() const { return image_view_state_; }
     VkImageLayout GetImageLayout() const { return image_layout_; }
-    std::shared_ptr<BUFFER_STATE> GetSharedBufferState() const { return buffer_state_; }
+    std::shared_ptr<vvl::Buffer> GetSharedBufferState() const { return buffer_state_; }
     VkDeviceSize GetOffset() const { return offset_; }
     VkDeviceSize GetRange() const { return range_; }
-    std::shared_ptr<BUFFER_VIEW_STATE> GetSharedBufferViewState() const { return buffer_view_state_; }
+    VkDeviceSize GetEffectiveRange() const;
+    std::shared_ptr<vvl::BufferView> GetSharedBufferViewState() const { return buffer_view_state_; }
     VkAccelerationStructureKHR GetAccelerationStructureKHR() const { return acc_; }
-    const ACCELERATION_STRUCTURE_STATE_KHR *GetAccelerationStructureStateKHR() const { return acc_state_.get(); }
-    ACCELERATION_STRUCTURE_STATE_KHR *GetAccelerationStructureStateKHR() { return acc_state_.get(); }
+    const vvl::AccelerationStructureKHR *GetAccelerationStructureStateKHR() const { return acc_state_.get(); }
+    vvl::AccelerationStructureKHR *GetAccelerationStructureStateKHR() { return acc_state_.get(); }
     VkAccelerationStructureNV GetAccelerationStructureNV() const { return acc_nv_; }
-    const ACCELERATION_STRUCTURE_STATE_NV *GetAccelerationStructureStateNV() const { return acc_state_nv_.get(); }
-    ACCELERATION_STRUCTURE_STATE_NV *GetAccelerationStructureStateNV() { return acc_state_nv_.get(); }
+    const vvl::AccelerationStructureNV *GetAccelerationStructureStateNV() const { return acc_state_nv_.get(); }
+    vvl::AccelerationStructureNV *GetAccelerationStructureStateNV() { return acc_state_nv_.get(); }
     // Returns true if there is a stored KHR acceleration structure and false if there is a stored NV acceleration structure.
     // Asserts that there is only one of the two.
     bool IsAccelerationStructureKHR() const {
@@ -690,11 +622,12 @@ class MutableDescriptor : public Descriptor {
         return acc_khr != VK_NULL_HANDLE;
     }
 
-    void UpdateDrawState(ValidationStateTracker *, CMD_BUFFER_STATE *cb_state);
+    void UpdateDrawState(vvl::CommandBuffer &cb_state) override;
 
-    bool AddParent(BASE_NODE *base_node) override;
-    void RemoveParent(BASE_NODE *base_node) override;
+    bool AddParent(StateObject *state_object) override;
+    void RemoveParent(StateObject *state_object) override;
 
+    bool IsKHR() const { return is_khr_; }
     bool Invalid() const override;
 
     VkDescriptorType ActiveType() const { return active_descriptor_type_; }
@@ -706,22 +639,22 @@ class MutableDescriptor : public Descriptor {
 
     // Sampler and ImageSampler Descriptor
     bool immutable_{false};
-    std::shared_ptr<SAMPLER_STATE> sampler_state_;
+    std::shared_ptr<vvl::Sampler> sampler_state_;
     // Image Descriptor
-    std::shared_ptr<IMAGE_VIEW_STATE> image_view_state_;
+    std::shared_ptr<vvl::ImageView> image_view_state_;
     VkImageLayout image_layout_{VK_IMAGE_LAYOUT_UNDEFINED};
     // Texel Descriptor
-    std::shared_ptr<BUFFER_VIEW_STATE> buffer_view_state_;
+    std::shared_ptr<vvl::BufferView> buffer_view_state_;
     // Buffer Descriptor
     VkDeviceSize offset_{0};
     VkDeviceSize range_{0};
-    std::shared_ptr<BUFFER_STATE> buffer_state_;
+    std::shared_ptr<vvl::Buffer> buffer_state_;
     // Acceleration Structure Descriptor
     bool is_khr_{false};
     VkAccelerationStructureKHR acc_{VK_NULL_HANDLE};
-    std::shared_ptr<ACCELERATION_STRUCTURE_STATE_KHR> acc_state_;
+    std::shared_ptr<vvl::AccelerationStructureKHR> acc_state_;
     VkAccelerationStructureNV acc_nv_{VK_NULL_HANDLE};
-    std::shared_ptr<ACCELERATION_STRUCTURE_STATE_NV> acc_state_nv_;
+    std::shared_ptr<vvl::AccelerationStructureNV> acc_state_nv_;
 };
 
 // Structs to contain common elements that need to be shared between Validate* and Perform* calls below
@@ -732,12 +665,12 @@ struct AllocateDescriptorSetsData {
     AllocateDescriptorSetsData(){};
 };
 // "Perform" does the update with the assumption that ValidateUpdateDescriptorSets() has passed for the given update
-void PerformUpdateDescriptorSets(ValidationStateTracker *, uint32_t, const VkWriteDescriptorSet *, uint32_t,
+void PerformUpdateDescriptorSets(ValidationStateTracker &, uint32_t, const VkWriteDescriptorSet *, uint32_t,
                                  const VkCopyDescriptorSet *);
 
 class DescriptorBinding {
   public:
-    using NodeList = BASE_NODE::NodeList;
+    using NodeList = StateObject::NodeList;
     DescriptorBinding(const VkDescriptorSetLayoutBinding &create_info, uint32_t count_, VkDescriptorBindingFlags binding_flags_)
         : binding(create_info.binding),
           type(create_info.descriptorType),
@@ -755,10 +688,6 @@ class DescriptorBinding {
 
     virtual const Descriptor *GetDescriptor(const uint32_t index) const = 0;
     virtual Descriptor *GetDescriptor(const uint32_t index) = 0;
-
-    bool IsBindless() const {
-        return (binding_flags & (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT)) != 0;
-    }
 
     bool IsVariableCount() const { return (binding_flags & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT) != 0; }
 
@@ -838,11 +767,11 @@ using MutableBinding = DescriptorBindingImpl<MutableDescriptor>;
 // Helper class to encapsulate the descriptor update template decoding logic
 struct DecodedTemplateUpdate {
     std::vector<VkWriteDescriptorSet> desc_writes;
-    std::vector<VkWriteDescriptorSetInlineUniformBlockEXT> inline_infos;
+    std::vector<VkWriteDescriptorSetInlineUniformBlock> inline_infos;
     std::vector<VkWriteDescriptorSetAccelerationStructureKHR> inline_infos_khr;
     std::vector<VkWriteDescriptorSetAccelerationStructureNV> inline_infos_nv;
-    DecodedTemplateUpdate(const ValidationStateTracker *device_data, VkDescriptorSet descriptorSet,
-                          const UPDATE_TEMPLATE_STATE *template_state, const void *pData,
+    DecodedTemplateUpdate(const ValidationStateTracker &device_data, VkDescriptorSet descriptorSet,
+                          const DescriptorUpdateTemplate *template_state, const void *pData,
                           VkDescriptorSetLayout push_layout = VK_NULL_HANDLE);
 };
 
@@ -864,9 +793,9 @@ struct DecodedTemplateUpdate {
  *   those maps is performed externally. The set class relies on their contents to
  *   be correct at the time of update.
  */
-class DescriptorSet : public BASE_NODE {
+class DescriptorSet : public StateObject {
   public:
-    using BaseClass = BASE_NODE;
+    using BaseClass = StateObject;
     // Given that we are providing placement new allocation for bindings, the deleter needs to *only* call the destructor
     struct BindingDeleter {
         void operator()(DescriptorBinding *binding) { binding->~DescriptorBinding(); }
@@ -877,7 +806,7 @@ class DescriptorSet : public BASE_NODE {
     using ConstBindingIterator = BindingVector::const_iterator;
     using StateTracker = ValidationStateTracker;
 
-    DescriptorSet(const VkDescriptorSet, DESCRIPTOR_POOL_STATE *, const std::shared_ptr<DescriptorSetLayout const> &,
+    DescriptorSet(const VkDescriptorSet handle, vvl::DescriptorPool *, const std::shared_ptr<DescriptorSetLayout const> &,
                   uint32_t variable_count, StateTracker *state_data);
     void LinkChildNodes() override;
     void NotifyInvalidate(const NodeList &invalid_nodes, bool unlink) override;
@@ -885,6 +814,7 @@ class DescriptorSet : public BASE_NODE {
 
     // A number of common Get* functions that return data based on layout from which this set was created
     uint32_t GetTotalDescriptorCount() const { return layout_->GetTotalDescriptorCount(); };
+    uint32_t GetNonInlineDescriptorCount() const { return layout_->GetNonInlineDescriptorCount(); };
     uint32_t GetDynamicDescriptorCount() const { return layout_->GetDynamicDescriptorCount(); };
     uint32_t GetBindingCount() const { return layout_->GetBindingCount(); };
     uint32_t GetDescriptorCountFromBinding(const uint32_t binding) const {
@@ -892,8 +822,6 @@ class DescriptorSet : public BASE_NODE {
     };
     // Return true if given binding is present in this set
     bool HasBinding(const uint32_t binding) const { return layout_->HasBinding(binding); };
-
-    std::string StringifySetAndLayout() const;
 
     // Perform a push update whose contents were just validated using ValidatePushDescriptorsUpdate
     virtual void PerformPushDescriptorsUpdate(uint32_t write_count, const VkWriteDescriptorSet *write_descs);
@@ -903,22 +831,11 @@ class DescriptorSet : public BASE_NODE {
     virtual void PerformCopyUpdate(const VkCopyDescriptorSet &, const DescriptorSet &src_set);
 
     const std::shared_ptr<DescriptorSetLayout const> &GetLayout() const { return layout_; };
-    VkDescriptorSetLayout GetDescriptorSetLayout() const { return layout_->GetDescriptorSetLayout(); }
-    VkDescriptorSet GetSet() const { return handle_.Cast<VkDescriptorSet>(); };
+    VkDescriptorSetLayout GetDescriptorSetLayout() const { return layout_->VkHandle(); }
+    VkDescriptorSet VkHandle() const { return handle_.Cast<VkDescriptorSet>(); };
     // Bind given cmd_buffer to this descriptor set and
     // update CB image layout map with image/imagesampler descriptor image layouts
-    void UpdateDrawState(ValidationStateTracker *, CMD_BUFFER_STATE *cb_state, vvl::Func command, const PIPELINE_STATE *,
-                         const BindingVariableMap &);
-
-    // Track work that has been bound or validated to avoid duplicate work, important when large descriptor arrays
-    // are present
-    typedef vvl::unordered_set<uint32_t> TrackedBindings;
-    static void FilterOneBindingReq(const BindingVariableMap::value_type &binding_req_pair, BindingVariableMap *out_req,
-                                    const TrackedBindings &set, uint32_t limit);
-    void FilterBindingReqs(const CMD_BUFFER_STATE &cb_state, const PIPELINE_STATE *, const BindingVariableMap &in_req,
-                           BindingVariableMap *out_req) const;
-    void UpdateValidationCache(CMD_BUFFER_STATE &cb_state, const PIPELINE_STATE &pipeline,
-                               const BindingVariableMap &updated_bindings);
+    void UpdateDrawStates(ValidationStateTracker *, vvl::CommandBuffer &cb_state, const BindingVariableMap &);
 
     // For a particular binding, get the global index
     const IndexRange GetGlobalIndexRangeFromBinding(const uint32_t binding, bool actual_length = false) const {
@@ -935,8 +852,9 @@ class DescriptorSet : public BASE_NODE {
         return (layout_->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) != 0;
     }
     uint32_t GetVariableDescriptorCount() const { return variable_count_; }
-    DESCRIPTOR_POOL_STATE *GetPoolState() const { return pool_state_; }
+    vvl::DescriptorPool *GetPoolState() const { return pool_state_; }
 
+    // These are overriding STL so need lower case names
     ConstBindingIterator begin() const { return bindings_.begin(); }
     ConstBindingIterator end() const { return bindings_.end(); }
     ConstBindingIterator FindBinding(uint32_t binding) const {
@@ -976,25 +894,18 @@ class DescriptorSet : public BASE_NODE {
         auto pos = dynamic_offset_idx_to_descriptor_list_.at(index);
         return bindings_[pos.first]->GetDescriptor(pos.second);
     }
+
+    // Returns index in the dynamic offset array (specified by
+    // vkCmdBindDescriptorSets) for the given dynamic descriptor binding.
+    // The caller has to ensure that binding has dynamic descriptor type.
+    uint32_t GetDynamicOffsetIndexFromBinding(uint32_t dynamic_binding) const;
+
     uint64_t GetChangeCount() const { return change_count_; }
 
-    const std::vector<safe_VkWriteDescriptorSet> &GetWrites() const { return push_descriptor_set_writes; }
+    const std::vector<vku::safe_VkWriteDescriptorSet> &GetWrites() const { return push_descriptor_set_writes; }
 
     void Destroy() override;
 
-    // Cached binding and validation support:
-    //
-    // For the lifespan of a given command buffer recording, do lazy evaluation, caching, and dirtying of
-    // expensive validation operation (typically per-draw)
-    // Track the validation caching of bindings vs. the command buffer and draw state
-    typedef vvl::unordered_map<uint32_t, uint64_t> VersionedBindings;
-    // this structure is stored in a map in CMD_BUFFER_STATE, with an entry for every descriptor set.
-    struct CachedValidation {
-        TrackedBindings command_binding_and_usage;                                     // Persistent for the life of the recording
-        TrackedBindings non_dynamic_buffers;                                           // Persistent for the life of the recording
-        TrackedBindings dynamic_buffers;                                               // Dirtied (flushed) each BindDescriptorSet
-        vvl::unordered_map<const PIPELINE_STATE *, VersionedBindings> image_samplers;  // Tested vs. changes to CB's ImageLayout
-    };
     const DescriptorSetLayout &Layout() const { return *layout_; }
 
     template <typename Iter>
@@ -1078,6 +989,8 @@ class DescriptorSet : public BASE_NODE {
         return DescriptorIterator<ConstBindingIterator>(*this, binding, index);
     }
 
+    bool ValidateBindingOnGPU(const DescriptorBinding &binding, bool is_runtime_descriptor_array) const;
+
   protected:
     union AnyBinding {
         SamplerBinding sampler;
@@ -1102,7 +1015,7 @@ class DescriptorSet : public BASE_NODE {
     }
 
     std::atomic<bool> some_update_;  // has any part of the set ever been updated?
-    DESCRIPTOR_POOL_STATE *pool_state_;
+    vvl::DescriptorPool *pool_state_;
     const std::shared_ptr<DescriptorSetLayout const> layout_;
     // NOTE: the the backing store for the bindings must be declared *before* it so it will be destructed *after* it
     // "Destructors for nonstatic member objects are called in the reverse order in which they appear in the class declaration."
@@ -1117,20 +1030,26 @@ class DescriptorSet : public BASE_NODE {
 
     // If this descriptor set is a push descriptor set, the descriptor
     // set writes that were last pushed.
-    std::vector<safe_VkWriteDescriptorSet> push_descriptor_set_writes;
+    std::vector<vku::safe_VkWriteDescriptorSet> push_descriptor_set_writes;
 };
 
-// For the "bindless" style resource usage with many descriptors, need to optimize binding and validation
-class PrefilterBindRequestMap {
-  public:
-    static const uint32_t kManyDescriptors_ = 64;  // TODO base this number on measured data
-    std::unique_ptr<BindingVariableMap> filtered_map_;
-    const BindingVariableMap &orig_map_;
-    const DescriptorSet &descriptor_set_;
+// When updating a descriptor the VkDescriptorSetLayout can be sourced from 2 spots
+// 1. The VkDescriptorSet found in VkWriteDescriptorSet::dstSet (normal way)
+// 2. The VkPipelineLayout provided in vkCmdPushDescriptorSet
+//
+// This object is created to allow both code paths to share same logic, but still provide error messages that fit for each incoming
+// call
+struct DslErrorSource {
+    const Location &ds_loc_;
+    const VkDescriptorSet ds_handle_ = VK_NULL_HANDLE;
+    const VkPipelineLayout pipeline_layout_handle_ = VK_NULL_HANDLE;
+    const uint32_t set_ = 0;  // used for vkCmdPushDescriptorSet to pick set
 
-    PrefilterBindRequestMap(const DescriptorSet &ds, const BindingVariableMap &in_map)
-        : filtered_map_(), orig_map_(in_map), descriptor_set_(ds) {}
-    const BindingVariableMap &FilteredMap(const CMD_BUFFER_STATE &cb_state, const PIPELINE_STATE *);
-    bool IsManyDescriptors() const { return descriptor_set_.GetTotalDescriptorCount() > kManyDescriptors_; }
+    DslErrorSource(const Location &ds_loc, VkDescriptorSet ds_handle) : ds_loc_(ds_loc), ds_handle_(ds_handle) {}
+    DslErrorSource(const Location &ds_loc, VkPipelineLayout pipeline_layout_handle, uint32_t set)
+        : ds_loc_(ds_loc), pipeline_layout_handle_(pipeline_layout_handle), set_(set) {}
+
+    std::string PrintMessage(const ValidationObject &error_logger) const;
 };
-}  // namespace cvdescriptorset
+
+}  // namespace vvl

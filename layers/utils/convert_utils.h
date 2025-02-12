@@ -1,6 +1,6 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
  * Copyright (C) 2015-2023 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,9 +17,24 @@
  */
 
 #pragma once
-#include "generated/vk_safe_struct.h"
+#include <vulkan/utility/vk_safe_struct.hpp>
 
-safe_VkRenderPassCreateInfo2 ConvertVkRenderPassCreateInfoToV2KHR(const VkRenderPassCreateInfo& create_info);
+vku::safe_VkRenderPassCreateInfo2 ConvertVkRenderPassCreateInfoToV2KHR(const VkRenderPassCreateInfo& create_info);
 
-safe_VkImageMemoryBarrier2 ConvertVkImageMemoryBarrierToV2(const VkImageMemoryBarrier& barrier, VkPipelineStageFlags2 srcStageMask,
-                                                           VkPipelineStageFlags2 dstStageMask);
+vku::safe_VkImageMemoryBarrier2 ConvertVkImageMemoryBarrierToV2(const VkImageMemoryBarrier& barrier,
+                                                               VkPipelineStageFlags2 srcStageMask,
+                                                               VkPipelineStageFlags2 dstStageMask);
+
+// Converts array of VkSubmitInfo into array of VkSubmitInfo2.
+// Constructor performs the conversion. The result is stored into submit_infos2.
+struct SubmitInfoConverter {
+    SubmitInfoConverter(const VkSubmitInfo* submit_infos, uint32_t count);
+
+    // That's the conversion result
+    std::vector<VkSubmitInfo2> submit_infos2;
+
+    // Helper structures referenced by VkSubmitInfo2 objects
+    std::vector<VkSemaphoreSubmitInfo> wait_infos;
+    std::vector<VkCommandBufferSubmitInfo> cb_infos;
+    std::vector<VkSemaphoreSubmitInfo> signal_infos;
+};
