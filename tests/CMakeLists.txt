@@ -1,6 +1,6 @@
 # ~~~
-# Copyright (c) 2014-2023 Valve Corporation
-# Copyright (c) 2014-2023 LunarG, Inc.
+# Copyright (c) 2014-2025 Valve Corporation
+# Copyright (c) 2014-2025 LunarG, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,6 +25,10 @@ target_sources(vk_layer_validation_tests PRIVATE
     framework/layer_validation_tests.cpp
     framework/pipeline_helper.h
     framework/pipeline_helper.cpp
+    framework/shader_helper.h
+    framework/shader_helper.cpp
+    framework/shader_object_helper.h
+    framework/shader_object_helper.cpp
     framework/test_common.h
     framework/shader_templates.h
     framework/error_monitor.cpp
@@ -34,16 +38,32 @@ target_sources(vk_layer_validation_tests PRIVATE
     framework/render.h
     framework/binding.h
     framework/binding.cpp
+    framework/buffer_helper.h
     framework/test_framework.cpp
     framework/ray_tracing_objects.h
     framework/ray_tracing_objects.cpp
-    framework/ray_tracing_nv.h
-    framework/ray_tracing_nv.cpp
+    framework/ray_tracing_helper_nv.h
+    framework/ray_tracing_helper_nv.cpp
     framework/external_memory_sync.h
     framework/external_memory_sync.cpp
+    framework/barrier_queue_family.h
+    framework/barrier_queue_family.cpp
+    framework/descriptor_helper.h
+    framework/descriptor_helper.cpp
+    framework/thread_helper.h
+    framework/thread_helper.cpp
+    framework/gpu_av_helper.h
+    framework/render_pass_helper.h
+    framework/render_pass_helper.cpp
+    framework/feature_requirements.h
+    framework/feature_requirements.cpp
+    framework/queue_submit_context.h
+    framework/queue_submit_context.cpp
     unit/amd_best_practices.cpp
     unit/android_hardware_buffer.cpp
     unit/android_hardware_buffer_positive.cpp
+    unit/android_external_resolve.cpp
+    unit/android_external_resolve_positive.cpp
     unit/arm_best_practices.cpp
     unit/atomics.cpp
     unit/atomics_positive.cpp
@@ -53,16 +73,28 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/buffer_positive.cpp
     unit/command.cpp
     unit/command_positive.cpp
+    unit/copy_buffer_image.cpp
+    unit/copy_buffer_image_positive.cpp
+    unit/debug_extensions.cpp
+    unit/debug_extensions_positive.cpp
     unit/debug_printf.cpp
+    unit/debug_printf_shader_debug_info.cpp
+    unit/debug_printf_ray_tracing.cpp
     unit/descriptor_buffer.cpp
     unit/descriptor_buffer_positive.cpp
     unit/descriptor_indexing.cpp
     unit/descriptor_indexing_positive.cpp
     unit/descriptors.cpp
     unit/descriptors_positive.cpp
+    unit/device_feature_property.cpp
+    unit/device_feature_property_positive.cpp
+    unit/device_generated_commands.cpp
+    unit/device_generated_commands_positive.cpp
     unit/device_queue.cpp
     unit/dynamic_rendering.cpp
     unit/dynamic_rendering_positive.cpp
+    unit/dynamic_rendering_local_read.cpp
+    unit/dynamic_rendering_local_read_positive.cpp
     unit/dynamic_state.cpp
     unit/dynamic_state_positive.cpp
     unit/external_memory_sync.cpp
@@ -72,13 +104,41 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/geometry_tessellation.cpp
     unit/geometry_tessellation_positive.cpp
     unit/gpu_av.cpp
+    unit/gpu_av_buffer_device_address.cpp
+    unit/gpu_av_buffer_device_address_positive.cpp
+    unit/gpu_av_debug_printf.cpp
+    unit/gpu_av_descriptor_buffer_positive.cpp
+    unit/gpu_av_descriptor_class_general_buffer.cpp
+    unit/gpu_av_descriptor_class_general_buffer_positive.cpp
+    unit/gpu_av_descriptor_class_texel_buffer.cpp
+    unit/gpu_av_descriptor_class_texel_buffer_positive.cpp
+    unit/gpu_av_descriptor_indexing.cpp
+    unit/gpu_av_descriptor_indexing_positive.cpp
+    unit/gpu_av_descriptor_post_process.cpp
+    unit/gpu_av_descriptor_post_process_positive.cpp
+    unit/gpu_av_image_layout.cpp
+    unit/gpu_av_image_layout_positive.cpp
+    unit/gpu_av_indirect_buffer.cpp
+    unit/gpu_av_indirect_buffer_positive.cpp
+    unit/gpu_av_index_buffer.cpp
+    unit/gpu_av_index_buffer_positive.cpp
     unit/gpu_av_positive.cpp
+    unit/gpu_av_shader_object_positive.cpp
+    unit/gpu_av_shader_debug_info.cpp
+    unit/gpu_av_spirv.cpp
+    unit/gpu_av_spirv_positive.cpp
+    unit/gpu_av_ray_query.cpp
+    unit/gpu_av_ray_query_positive.cpp
+    unit/gpu_av_ray_tracing.cpp
+    unit/gpu_av_ray_tracing_positive.cpp
     unit/graphics_library.cpp
     unit/graphics_library_positive.cpp
     unit/host_image_copy.cpp
     unit/host_image_copy_positive.cpp
     unit/image_drm.cpp
     unit/image_drm_positive.cpp
+    unit/image_layout.cpp
+    unit/image_layout_positive.cpp
     unit/image.cpp
     unit/image_positive.cpp
     unit/imageless_framebuffer.cpp
@@ -86,6 +146,8 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/instance_positive.cpp
     unit/instanceless.cpp
     unit/layer_utils_positive.cpp
+    unit/layer_settings.cpp
+    unit/layer_settings_positive.cpp
     unit/memory.cpp
     unit/memory_positive.cpp
     unit/mesh.cpp
@@ -93,11 +155,15 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/multiview.cpp
     unit/nvidia_best_practices.cpp
     unit/object_lifetime.cpp
+    unit/object_lifetime_positive.cpp
     unit/other_positive.cpp
     unit/others.cpp
     unit/parent.cpp
+    unit/parent_positive.cpp
     unit/pipeline.cpp
     unit/pipeline_advanced_blend.cpp
+    unit/pipeline_binary.cpp
+    unit/pipeline_binary_positive.cpp
     unit/pipeline_layout.cpp
     unit/pipeline_layout_positive.cpp
     unit/pipeline_positive.cpp
@@ -111,20 +177,25 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/push_descriptor_positive.cpp
     unit/query_positive.cpp
     unit/ray_tracing.cpp
-    unit/ray_tracing_gpu.cpp
+    unit/ray_tracing_nv.cpp
     unit/ray_tracing_pipeline.cpp
     unit/ray_tracing_pipeline_positive.cpp
+    unit/ray_tracing_pipeline_nv.cpp
+    unit/ray_tracing_pipeline_positive_nv.cpp
     unit/ray_tracing_positive.cpp
     unit/render_pass_positive.cpp
-    unit/renderpass.cpp
+    unit/render_pass.cpp
     unit/robustness.cpp
     unit/robustness_positive.cpp
     unit/sampler.cpp
     unit/sampler_positive.cpp
+    unit/secondary_command_buffer.cpp
+    unit/secondary_command_buffer_positive.cpp
     unit/shader_compute.cpp
     unit/shader_compute_positive.cpp
     unit/shader_cooperative_matrix.cpp
     unit/shader_cooperative_matrix_positive.cpp
+    unit/shader_image_access.cpp
     unit/shader_image_access_positive.cpp
     unit/shader_interface.cpp
     unit/shader_interface_positive.cpp
@@ -152,8 +223,14 @@ target_sources(vk_layer_validation_tests PRIVATE
     unit/sync_object_positive.cpp
     unit/sync_val.cpp
     unit/sync_val_positive.cpp
+    unit/sync_val_reporting.cpp
+    unit/sync_val_semaphore.cpp
+    unit/sync_val_semaphore_positive.cpp
+    unit/sync_val_wsi.cpp
+    unit/sync_val_wsi_positive.cpp
     unit/threading.cpp
     unit/threading_positive.cpp
+    unit/tooling.cpp
     unit/tooling_positive.cpp
     unit/transform_feedback.cpp
     unit/vertex_input.cpp
@@ -168,6 +245,15 @@ target_sources(vk_layer_validation_tests PRIVATE
     vvl_utils/small_vector.cpp
     vvl_utils/pnext_chain_extraction.cpp
 )
+if (APPLE)
+    target_sources(vk_layer_validation_tests PRIVATE
+        framework/apple_wsi.h
+        framework/apple_wsi.mm
+    )
+    # QuartzCore framework is needed for minimal Metal interaction
+    target_link_libraries(vk_layer_validation_tests PRIVATE "-framework QuartzCore")
+endif()
+
 get_target_property(TEST_SOURCES vk_layer_validation_tests SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${TEST_SOURCES})
 
@@ -193,8 +279,6 @@ elseif(MSVC)
         /wd4267 # Disable some signed/unsigned mismatch warnings.
     )
 
-    set_target_properties(vk_layer_validation_tests PROPERTIES VS_DEBUGGER_ENVIRONMENT "VK_LAYER_PATH=$<TARGET_FILE_DIR:vvl>")
-
     if (CMAKE_SIZEOF_VOID_P EQUAL 4)
         # Due to IHV driver issues, we need the extra 2GB of virtual address space for 32 bit testing
         target_link_options(vk_layer_validation_tests PRIVATE /LARGEADDRESSAWARE)
@@ -203,17 +287,13 @@ endif()
 
 find_package(GTest CONFIG)
 find_package(glslang CONFIG)
+find_package(SPIRV-Tools CONFIG)
 
 target_link_libraries(vk_layer_validation_tests PRIVATE
     VkLayer_utils
-    glslang::glslang
-    glslang::OGLCompiler
-    glslang::OSDependent
-    glslang::MachineIndependent
-    glslang::GenericCodeGen
-    glslang::HLSL
     glslang::SPIRV
     glslang::SPVRemapper
+    SPIRV-Tools-static
     SPIRV-Headers::SPIRV-Headers
     GTest::gtest
     GTest::gtest_main
@@ -222,20 +302,14 @@ target_link_libraries(vk_layer_validation_tests PRIVATE
     $<TARGET_NAME_IF_EXISTS:PkgConfig::WAYlAND_CLIENT>
 )
 
-find_package(SPIRV-Tools CONFIG QUIET)
+# setup framework/config.h using framework/config.h.in as a source
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/config_$<CONFIG>.h" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/framework/config.h.in")
 
-# See https://github.com/KhronosGroup/SPIRV-Tools/issues/3909 for background on this.
-# The targets available from SPIRV-Tools change depending on how SPIRV_TOOLS_BUILD_STATIC is set.
-# Try to handle all possible combinations so that we work with externally built packages.
-if (TARGET SPIRV-Tools)
-    target_link_libraries(vk_layer_validation_tests PRIVATE SPIRV-Tools)
-elseif(TARGET SPIRV-Tools-static)
-    target_link_libraries(vk_layer_validation_tests PRIVATE SPIRV-Tools-static)
-elseif(TARGET SPIRV-Tools-shared)
-    target_link_libraries(vk_layer_validation_tests PRIVATE SPIRV-Tools-shared)
-else()
-    message(FATAL_ERROR "Cannot determine SPIRV-Tools target name")
-endif()
+# Since config_$<CONFIG>.h differs per build, set a compiler definition that files can use to include it
+target_compile_definitions(vk_layer_validation_tests PRIVATE CONFIG_HEADER_FILE="config_$<CONFIG>.h")
+
+target_sources(vk_layer_validation_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/config_$<CONFIG>.h)
+target_include_directories(vk_layer_validation_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 # More details in tests/android/mock/README.md
 option(VVL_MOCK_ANDROID "Enable building for Android on desktop for testing with MockICD setup")
@@ -254,4 +328,6 @@ install(TARGETS vk_layer_validation_tests)
 include(GoogleTest)
 gtest_discover_tests(vk_layer_validation_tests DISCOVERY_TIMEOUT 100)
 
+add_subdirectory(spirv)
 add_subdirectory(layers)
+add_subdirectory(icd)
