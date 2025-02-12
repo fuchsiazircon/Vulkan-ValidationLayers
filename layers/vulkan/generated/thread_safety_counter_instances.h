@@ -3,10 +3,10 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -53,6 +53,7 @@ c_VkDisplayModeKHR(kVulkanObjectTypeDisplayModeKHR, this),
 c_VkVideoSessionKHR(kVulkanObjectTypeVideoSessionKHR, this),
 c_VkVideoSessionParametersKHR(kVulkanObjectTypeVideoSessionParametersKHR, this),
 c_VkDeferredOperationKHR(kVulkanObjectTypeDeferredOperationKHR, this),
+c_VkPipelineBinaryKHR(kVulkanObjectTypePipelineBinaryKHR, this),
 c_VkDebugReportCallbackEXT(kVulkanObjectTypeDebugReportCallbackEXT, this),
 c_VkCuModuleNVX(kVulkanObjectTypeCuModuleNVX, this),
 c_VkCuFunctionNVX(kVulkanObjectTypeCuFunctionNVX, this),
@@ -61,13 +62,17 @@ c_VkValidationCacheEXT(kVulkanObjectTypeValidationCacheEXT, this),
 c_VkAccelerationStructureNV(kVulkanObjectTypeAccelerationStructureNV, this),
 c_VkPerformanceConfigurationINTEL(kVulkanObjectTypePerformanceConfigurationINTEL, this),
 c_VkIndirectCommandsLayoutNV(kVulkanObjectTypeIndirectCommandsLayoutNV, this),
+c_VkCudaModuleNV(kVulkanObjectTypeCudaModuleNV, this),
+c_VkCudaFunctionNV(kVulkanObjectTypeCudaFunctionNV, this),
 c_VkAccelerationStructureKHR(kVulkanObjectTypeAccelerationStructureKHR, this),
 #ifdef VK_USE_PLATFORM_FUCHSIA
 c_VkBufferCollectionFUCHSIA(kVulkanObjectTypeBufferCollectionFUCHSIA, this),
-#endif // VK_USE_PLATFORM_FUCHSIA
+#endif  // VK_USE_PLATFORM_FUCHSIA
 c_VkMicromapEXT(kVulkanObjectTypeMicromapEXT, this),
 c_VkOpticalFlowSessionNV(kVulkanObjectTypeOpticalFlowSessionNV, this),
 c_VkShaderEXT(kVulkanObjectTypeShaderEXT, this),
+c_VkIndirectExecutionSetEXT(kVulkanObjectTypeIndirectExecutionSetEXT, this),
+c_VkIndirectCommandsLayoutEXT(kVulkanObjectTypeIndirectCommandsLayoutEXT, this),
     // clang-format on
 
     // NOLINTEND

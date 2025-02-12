@@ -3,10 +3,10 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -53,6 +53,7 @@ WRAPPER(VkDisplayModeKHR)
 WRAPPER(VkVideoSessionKHR)
 WRAPPER(VkVideoSessionParametersKHR)
 WRAPPER(VkDeferredOperationKHR)
+WRAPPER(VkPipelineBinaryKHR)
 WRAPPER_PARENT_INSTANCE(VkDebugReportCallbackEXT)
 WRAPPER(VkCuModuleNVX)
 WRAPPER(VkCuFunctionNVX)
@@ -61,13 +62,17 @@ WRAPPER(VkValidationCacheEXT)
 WRAPPER(VkAccelerationStructureNV)
 WRAPPER(VkPerformanceConfigurationINTEL)
 WRAPPER(VkIndirectCommandsLayoutNV)
+WRAPPER(VkCudaModuleNV)
+WRAPPER(VkCudaFunctionNV)
 WRAPPER(VkAccelerationStructureKHR)
 #ifdef VK_USE_PLATFORM_FUCHSIA
 WRAPPER(VkBufferCollectionFUCHSIA)
-#endif // VK_USE_PLATFORM_FUCHSIA
+#endif  // VK_USE_PLATFORM_FUCHSIA
 WRAPPER(VkMicromapEXT)
 WRAPPER(VkOpticalFlowSessionNV)
 WRAPPER(VkShaderEXT)
+WRAPPER(VkIndirectExecutionSetEXT)
+WRAPPER(VkIndirectCommandsLayoutEXT)
 // clang-format on
 
 // NOLINTEND

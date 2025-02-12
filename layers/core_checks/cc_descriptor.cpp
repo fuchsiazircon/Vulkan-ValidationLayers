@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,30 +16,50 @@
  * limitations under the License.
  */
 
+#include <vulkan/vk_enum_string_helper.h>
+#include <vulkan/vulkan_core.h>
+#include <sstream>
 #include <valarray>
 
-#include "error_message/validation_error_enums.h"
+#include "containers/custom_containers.h"
 #include "core_validation.h"
 #include "state_tracker/descriptor_sets.h"
+#include "state_tracker/image_state.h"
+#include "state_tracker/buffer_state.h"
+#include "state_tracker/sampler_state.h"
+#include "state_tracker/render_pass_state.h"
+#include "state_tracker/ray_tracing_state.h"
+#include "state_tracker/shader_module.h"
 #include "cc_buffer_address.h"
-#include "generated/spirv_grammar_helper.h"
+#include "drawdispatch/descriptor_validator.h"
+#include "drawdispatch/drawdispatch_vuids.h"
+#include "utils/vk_layer_utils.h"
+#include "utils/vk_struct_compare.h"
+#include "error_message/error_strings.h"
 
-using DescriptorSet = cvdescriptorset::DescriptorSet;
-using DescriptorSetLayout = cvdescriptorset::DescriptorSetLayout;
-using DescriptorSetLayoutDef = cvdescriptorset::DescriptorSetLayoutDef;
-using DescriptorSetLayoutId = cvdescriptorset::DescriptorSetLayoutId;
+using DescriptorSetLayoutDef = vvl::DescriptorSetLayoutDef;
+using DescriptorSetLayoutId = vvl::DescriptorSetLayoutId;
 
-template <typename DSLayoutBindingA, typename DSLayoutBindingB>
-bool ImmutableSamplersAreEqual(const DSLayoutBindingA &b1, const DSLayoutBindingB &b2) {
+bool CoreChecks::ImmutableSamplersAreEqual(const VkDescriptorSetLayoutBinding &b1, const VkDescriptorSetLayoutBinding &b2,
+                                           bool &out_exception) const {
     if (b1.pImmutableSamplers == b2.pImmutableSamplers) {
         return true;
     } else if (b1.pImmutableSamplers && b2.pImmutableSamplers) {
         if ((b1.descriptorType == b2.descriptorType) &&
-            ((b1.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER) || (b1.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)) &&
+            ((b1.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER) ||
+             (b1.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)) &&
             (b1.descriptorCount == b2.descriptorCount)) {
+            out_exception = true;  // If here, we might have two VkSampler that are defined the same
             for (uint32_t i = 0; i < b1.descriptorCount; ++i) {
-                if (b1.pImmutableSamplers[i] != b2.pImmutableSamplers[i]) {
-                    return false;
+                if (b1.pImmutableSamplers[i] == b2.pImmutableSamplers[i]) {
+                    continue;  // both null or same pointer
+                }
+                auto sampler_state_1 = Get<vvl::Sampler>(b1.pImmutableSamplers[i]);
+                auto sampler_state_2 = Get<vvl::Sampler>(b2.pImmutableSamplers[i]);
+                if (!sampler_state_1 || !sampler_state_2) {
+                    if (!CompareSamplerCreateInfo(sampler_state_1->create_info, sampler_state_2->create_info)) {
+                        return false;
+                    }
                 }
             }
             return true;
@@ -54,15 +74,15 @@ bool ImmutableSamplersAreEqual(const DSLayoutBindingA &b1, const DSLayoutBinding
 
 // If our layout is compatible with bound_dsl, return true,
 //  else return false and fill in error_msg will description of what causes incompatibility
-bool CoreChecks::VerifySetLayoutCompatibility(const DescriptorSetLayout &layout_dsl, const DescriptorSetLayout &bound_dsl,
+bool CoreChecks::VerifySetLayoutCompatibility(const vvl::DescriptorSetLayout &layout_dsl, const vvl::DescriptorSetLayout &bound_dsl,
                                               std::string &error_msg) const {
     // Short circuit the detailed check.
     if (layout_dsl.IsCompatible(&bound_dsl)) return true;
 
     // Do a detailed compatibility check of this lhs def (referenced by layout_dsl), vs. the rhs (layout and def)
     // Should only be run if trivial accept has failed, and in that context should return false.
-    VkDescriptorSetLayout layout_dsl_handle = layout_dsl.GetDescriptorSetLayout();
-    VkDescriptorSetLayout bound_dsl_handle = bound_dsl.GetDescriptorSetLayout();
+    VkDescriptorSetLayout layout_dsl_handle = layout_dsl.VkHandle();
+    VkDescriptorSetLayout bound_dsl_handle = bound_dsl.VkHandle();
     DescriptorSetLayoutDef const *layout_ds_layout_def = layout_dsl.GetLayoutDef();
     DescriptorSetLayoutDef const *bound_ds_layout_def = bound_dsl.GetLayoutDef();
 
@@ -77,6 +97,7 @@ bool CoreChecks::VerifySetLayoutCompatibility(const DescriptorSetLayout &layout_
         return false;  // trivial fail case
     }
 
+    bool exception = false;
     // Descriptor counts match so need to go through bindings one-by-one
     //  and verify that type and stageFlags match
     for (const auto &layout_binding : layout_ds_layout_def->GetBindings()) {
@@ -92,9 +113,9 @@ bool CoreChecks::VerifySetLayoutCompatibility(const DescriptorSetLayout &layout_
         } else if (layout_binding.descriptorType != bound_binding->descriptorType) {
             std::stringstream error_str;
             error_str << "Binding " << layout_binding.binding << " for " << FormatHandle(layout_dsl_handle)
-                      << " from pipeline layout is type '" << string_VkDescriptorType(layout_binding.descriptorType)
-                      << "' but binding " << layout_binding.binding << " for " << FormatHandle(bound_dsl_handle)
-                      << ", which is bound, is type '" << string_VkDescriptorType(bound_binding->descriptorType) << "'";
+                      << " from pipeline layout is type " << string_VkDescriptorType(layout_binding.descriptorType)
+                      << " but binding " << layout_binding.binding << " for " << FormatHandle(bound_dsl_handle)
+                      << ", which is bound, is type " << string_VkDescriptorType(bound_binding->descriptorType) << "";
             error_msg = error_str.str();
             return false;
         } else if (layout_binding.stageFlags != bound_binding->stageFlags) {
@@ -105,7 +126,7 @@ bool CoreChecks::VerifySetLayoutCompatibility(const DescriptorSetLayout &layout_
                       << ", which is bound, has stageFlags " << string_VkShaderStageFlags(bound_binding->stageFlags);
             error_msg = error_str.str();
             return false;
-        } else if (!ImmutableSamplersAreEqual(layout_binding, *bound_binding)) {
+        } else if (!ImmutableSamplersAreEqual(*layout_binding.ptr(), *bound_binding, exception)) {
             error_msg = "Immutable samplers from binding " + std::to_string(layout_binding.binding) + " in pipeline layout " +
                         FormatHandle(layout_dsl_handle) + " do not match the immutable samplers in the layout currently bound (" +
                         FormatHandle(bound_dsl_handle) + ")";
@@ -129,30 +150,37 @@ bool CoreChecks::VerifySetLayoutCompatibility(const DescriptorSetLayout &layout_
         return false;
     }
 
-    // No detailed check should succeed if the trivial check failed -- or the dictionary has failed somehow.
-    bool compatible = true;
-    assert(!compatible);
-    return compatible;
+    // If we got here, we failed IsCompatible() but didn't find what was different, likely missing a case
+    //
+    // There are exceptions where this is valid, example is the pImmutableSamplers pointing to 2 different handles are not hashed.
+    // It would be ugly to pass in the state object when hashing with hash_utils, so we just defer until here.
+    assert(exception);
+    return true;
 }
 
-// For given cvdescriptorset::DescriptorSet, verify that its Set is compatible w/ the setLayout corresponding to
+// For given vvl::DescriptorSet, verify that its Set is compatible w/ the setLayout corresponding to
 // pipelineLayout[layoutIndex]
-bool CoreChecks::VerifySetLayoutCompatibility(
-    const cvdescriptorset::DescriptorSet &descriptor_set,
-    const std::vector<std::shared_ptr<cvdescriptorset::DescriptorSetLayout const>> &set_layouts, const VulkanTypedHandle &handle,
-    const uint32_t layoutIndex, std::string &errorMsg) const {
-    auto num_sets = set_layouts.size();
+bool CoreChecks::VerifySetLayoutCompatibility(const vvl::DescriptorSet &descriptor_set,
+                                              const std::vector<std::shared_ptr<vvl::DescriptorSetLayout const>> &set_layouts,
+                                              const VulkanTypedHandle &handle, const uint32_t layoutIndex,
+                                              std::string &error_msg) const {
+    size_t num_sets = set_layouts.size();
     if (layoutIndex >= num_sets) {
         std::stringstream error_str;
-        error_str << FormatHandle(handle) << ") only contains " << num_sets << " setLayouts corresponding to sets 0-" << num_sets - 1
-                  << ", but you're attempting to bind set to index " << layoutIndex;
-        errorMsg = error_str.str();
+        error_str << FormatHandle(handle) << ") only contains ";
+        if (num_sets == 1) {
+            error_str << "1 setLayout, corresponding to index 0";
+        } else {
+            error_str << num_sets << " setLayouts, corresponding to index from 0 to " << num_sets - 1;
+        }
+        error_str << ", but you're attempting to bind set to index " << layoutIndex;
+        error_msg = error_str.str();
         return false;
     }
     if (descriptor_set.IsPushDescriptor()) return true;
     const auto *layout_node = set_layouts[layoutIndex].get();
     if (layout_node) {
-        return VerifySetLayoutCompatibility(*layout_node, *descriptor_set.GetLayout(), errorMsg);
+        return VerifySetLayoutCompatibility(*layout_node, *descriptor_set.GetLayout(), error_msg);
     } else {
         // It's possible the DSL is null when creating a graphics pipeline library, in which case we can't verify compatibility
         // here.
@@ -160,7 +188,7 @@ bool CoreChecks::VerifySetLayoutCompatibility(
     }
 }
 
-bool CoreChecks::VerifySetLayoutCompatibility(const PIPELINE_LAYOUT_STATE &layout_a, const PIPELINE_LAYOUT_STATE &layout_b,
+bool CoreChecks::VerifySetLayoutCompatibility(const vvl::PipelineLayout &layout_a, const vvl::PipelineLayout &layout_b,
                                               std::string &error_msg) const {
     const uint32_t num_sets = static_cast<uint32_t>(std::min(layout_a.set_layouts.size(), layout_b.set_layouts.size()));
     for (uint32_t i = 0; i < num_sets; ++i) {
@@ -175,27 +203,52 @@ bool CoreChecks::VerifySetLayoutCompatibility(const PIPELINE_LAYOUT_STATE &layou
     return true;
 }
 
-bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
-                                                      VkPipelineLayout layout, uint32_t firstSet, uint32_t setCount,
-                                                      const VkDescriptorSet *pDescriptorSets, uint32_t dynamicOffsetCount,
-                                                      const uint32_t *pDynamicOffsets, const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
+bool CoreChecks::VerifySetLayoutCompatibilityUnion(const vvl::PipelineLayout &layout, const vvl::PipelineLayout &pre_raster_layout,
+                                                   const vvl::PipelineLayout &fs_layout, std::string &error_msg) const {
+    // When dealing with Graphics Pipeline Library, we need to get the union of pipeline states.
+    // Currently this just means the VkDescriptorSetLayout may be VK_NULL_HANDLE.
+    uint32_t num_sets = static_cast<uint32_t>(std::min(pre_raster_layout.set_layouts.size(), fs_layout.set_layouts.size()));
+    num_sets = std::min(static_cast<uint32_t>(layout.set_layouts.size()), num_sets);
+    for (uint32_t i = 0; i < num_sets; ++i) {
+        const auto ds_a = layout.set_layouts[i];
+        // If Pre-Rasterization is not null, should be good to use
+        auto ds_b = pre_raster_layout.set_layouts[i];
+        if (!ds_b) {
+            ds_b = fs_layout.set_layouts[i];
+        }
+        if (ds_a && ds_b) {
+            if (!VerifySetLayoutCompatibility(*ds_a, *ds_b, error_msg)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool CoreChecks::ValidateCmdBindDescriptorSets(const vvl::CommandBuffer &cb_state, VkPipelineLayout layout, uint32_t firstSet,
+                                               uint32_t setCount, const VkDescriptorSet *pDescriptorSets,
+                                               uint32_t dynamicOffsetCount, const uint32_t *pDynamicOffsets,
+                                               const Location &loc) const {
     bool skip = false;
-    skip |= ValidateCmd(*cb_state, error_obj.location);
+    const bool is_2 = loc.function != Func::vkCmdBindDescriptorSets;
+
+    auto pipeline_layout = Get<vvl::PipelineLayout>(layout);
+    if (!pipeline_layout) return skip;  // dynamicPipelineLayout feature
+
     // Track total count of dynamic descriptor types to make sure we have an offset for each one
     uint32_t total_dynamic_descriptors = 0;
-    std::string error_string = "";
 
-    auto pipeline_layout = Get<PIPELINE_LAYOUT_STATE>(layout);
     for (uint32_t set_idx = 0; set_idx < setCount; set_idx++) {
-        const Location set_loc = error_obj.location.dot(Field::pDescriptorSets, set_idx);
-        auto descriptor_set = Get<cvdescriptorset::DescriptorSet>(pDescriptorSets[set_idx]);
-        if (descriptor_set) {
+        const Location set_loc = loc.dot(Field::pDescriptorSets, set_idx);
+        if (auto descriptor_set = Get<vvl::DescriptorSet>(pDescriptorSets[set_idx])) {
             // Verify that set being bound is compatible with overlapping setLayout of pipelineLayout
-            if (!VerifySetLayoutCompatibility(*descriptor_set, pipeline_layout->set_layouts,
-                                              pipeline_layout->Handle(), set_idx + firstSet, error_string)) {
-                skip |= LogError("VUID-vkCmdBindDescriptorSets-pDescriptorSets-00358", pDescriptorSets[set_idx], set_loc,
+            std::string error_string = "";
+            if (!VerifySetLayoutCompatibility(*descriptor_set, pipeline_layout->set_layouts, pipeline_layout->Handle(),
+                                              set_idx + firstSet, error_string)) {
+                const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx]);
+                const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-00358"
+                                        : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-00358";
+                skip |= LogError(vuid, objlist, set_loc,
                                  "(%s) being bound is not compatible with overlapping "
                                  "descriptorSetLayout at index %" PRIu32
                                  " of "
@@ -204,13 +257,25 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                                  error_string.c_str());
             }
 
+            const auto &dsl = descriptor_set->GetLayout();
+            if (dsl->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
+                const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx], dsl->VkHandle());
+                const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-08010"
+                                        : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-08010";
+                skip |= LogError(vuid, objlist, set_loc, "was allocated from VkDescriptorSetLayout with %s flags.",
+                                 string_VkDescriptorSetLayoutCreateFlags(dsl->GetCreateFlags()).c_str());
+            }
+
             auto set_dynamic_descriptor_count = descriptor_set->GetDynamicDescriptorCount();
             if (set_dynamic_descriptor_count) {
                 // First make sure we won't overstep bounds of pDynamicOffsets array
                 if ((total_dynamic_descriptors + set_dynamic_descriptor_count) > dynamicOffsetCount) {
                     // Test/report this here, such that we don't run past the end of pDynamicOffsets in the else clause
+                    const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx]);
+                    const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-dynamicOffsetCount-00359"
+                                            : "VUID-vkCmdBindDescriptorSets-dynamicOffsetCount-00359";
                     skip |=
-                        LogError("VUID-vkCmdBindDescriptorSets-dynamicOffsetCount-00359", pDescriptorSets[set_idx], set_loc,
+                        LogError(vuid, objlist, set_loc,
                                  "(%s) requires %" PRIu32 " dynamicOffsets, but only %" PRIu32
                                  " "
                                  "dynamicOffsets are left in "
@@ -225,13 +290,12 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                     uint32_t cur_dyn_offset = total_dynamic_descriptors;
                     // offset into this descriptor set
                     uint32_t set_dyn_offset = 0;
-                    const auto &dsl = descriptor_set->GetLayout();
                     const auto binding_count = dsl->GetBindingCount();
                     const auto &limits = phys_dev_props.limits;
                     for (uint32_t i = 0; i < binding_count; i++) {
                         const auto *binding = dsl->GetDescriptorSetLayoutBindingPtrFromIndex(i);
                         // skip checking binding if not needed
-                        if (cvdescriptorset::IsDynamicDescriptor(binding->descriptorType) == false) {
+                        if (vvl::IsDynamicDescriptor(binding->descriptorType) == false) {
                             continue;
                         }
 
@@ -253,8 +317,9 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                             // Validate alignment with limit
                             if ((binding->descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) &&
                                 (SafeModulo(offset, limits.minUniformBufferOffsetAlignment) != 0)) {
-                                skip |= LogError("VUID-vkCmdBindDescriptorSets-pDynamicOffsets-01971", commandBuffer,
-                                                 error_obj.location.dot(Field::pDynamicOffsets, cur_dyn_offset),
+                                const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDynamicOffsets-01971"
+                                                        : "VUID-vkCmdBindDescriptorSets-pDynamicOffsets-01971";
+                                skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pDynamicOffsets, cur_dyn_offset),
                                                  "is %" PRIu32
                                                  ", but must be a multiple of "
                                                  "device limit minUniformBufferOffsetAlignment %" PRIu64 ".",
@@ -262,8 +327,9 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                             }
                             if ((binding->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC) &&
                                 (SafeModulo(offset, limits.minStorageBufferOffsetAlignment) != 0)) {
-                                skip |= LogError("VUID-vkCmdBindDescriptorSets-pDynamicOffsets-01972", commandBuffer,
-                                                 error_obj.location.dot(Field::pDynamicOffsets, cur_dyn_offset),
+                                const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDynamicOffsets-01972"
+                                                        : "VUID-vkCmdBindDescriptorSets-pDynamicOffsets-01972";
+                                skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pDynamicOffsets, cur_dyn_offset),
                                                  "is %" PRIu32
                                                  ", but must be a multiple of "
                                                  "device limit minStorageBufferOffsetAlignment %" PRIu64 ".",
@@ -271,10 +337,10 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                             }
 
                             auto *descriptor = descriptor_set->GetDescriptorFromDynamicOffsetIndex(set_dyn_offset);
-                            assert(descriptor != nullptr);
+                            ASSERT_AND_CONTINUE(descriptor);
                             // Currently only GeneralBuffer are dynamic and need to be checked
-                            if (descriptor->GetClass() == cvdescriptorset::DescriptorClass::GeneralBuffer) {
-                                const auto *buffer_descriptor = static_cast<const cvdescriptorset::BufferDescriptor *>(descriptor);
+                            if (descriptor->GetClass() == vvl::DescriptorClass::GeneralBuffer) {
+                                const auto *buffer_descriptor = static_cast<const vvl::BufferDescriptor *>(descriptor);
                                 const VkDeviceSize bound_range = buffer_descriptor->GetRange();
                                 const VkDeviceSize bound_offset = buffer_descriptor->GetOffset();
                                 // NOTE: null / invalid buffers may show up here, errors are raised elsewhere for this.
@@ -282,10 +348,11 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
 
                                 // Validate offset didn't go over buffer
                                 if ((bound_range == VK_WHOLE_SIZE) && (offset > 0)) {
-                                    const LogObjectList objlist(commandBuffer, pDescriptorSets[set_idx],
+                                    const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx],
                                                                 buffer_descriptor->GetBuffer());
-                                    skip |= LogError("VUID-vkCmdBindDescriptorSets-pDescriptorSets-06715", objlist,
-                                                     error_obj.location.dot(Field::pDynamicOffsets, cur_dyn_offset),
+                                    const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-06715"
+                                                            : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-06715";
+                                    skip |= LogError(vuid, objlist, loc.dot(Field::pDynamicOffsets, cur_dyn_offset),
                                                      "is %" PRIu32
                                                      ", but must be zero since "
                                                      "the buffer descriptor's range is VK_WHOLE_SIZE in descriptorSet #%" PRIu32
@@ -295,48 +362,51 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                                                      offset, set_idx, binding_index, j);
 
                                 } else if (buffer_state && (bound_range != VK_WHOLE_SIZE) &&
-                                           ((offset + bound_range + bound_offset) > buffer_state->createInfo.size)) {
-                                    const LogObjectList objlist(commandBuffer, pDescriptorSets[set_idx],
+                                           ((offset + bound_range + bound_offset) > buffer_state->create_info.size)) {
+                                    const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx],
                                                                 buffer_descriptor->GetBuffer());
+                                    const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-01979"
+                                                            : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-01979";
                                     skip |=
-                                        LogError("VUID-vkCmdBindDescriptorSets-pDescriptorSets-01979", objlist,
-                                                 error_obj.location.dot(Field::pDynamicOffsets, cur_dyn_offset),
+                                        LogError(vuid, objlist, loc.dot(Field::pDynamicOffsets, cur_dyn_offset),
                                                  "is %" PRIu32 ", which when added to the buffer descriptor's range (%" PRIu64
                                                  ") and offset (%" PRIu64 ") is greater than the size of the buffer (%" PRIu64
                                                  ") in descriptorSet #%" PRIu32 " binding #%" PRIu32 " descriptor[%" PRIu32 "].",
-                                                 offset, bound_range, bound_offset, buffer_state->createInfo.size, set_idx,
+                                                 offset, bound_range, bound_offset, buffer_state->create_info.size, set_idx,
                                                  binding_index, j);
                                 }
                             }
                             cur_dyn_offset++;
                             set_dyn_offset++;
                         }  // descriptorCount loop
-                    }      // bindingCount loop
+                    }  // bindingCount loop
                     // Keep running total of dynamic descriptor count to verify at the end
                     total_dynamic_descriptors += set_dynamic_descriptor_count;
                 }
             }
-            if (descriptor_set->GetPoolState()->createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT) {
-                const LogObjectList objlist(pDescriptorSets[set_idx], descriptor_set->GetPoolState()->Handle());
-                skip |= LogError("VUID-vkCmdBindDescriptorSets-pDescriptorSets-04616", objlist, set_loc,
+            auto ds_pool_state = descriptor_set->GetPoolState();
+            if (ds_pool_state && ds_pool_state->create_info.flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT) {
+                const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx], ds_pool_state->Handle());
+                const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-04616"
+                                        : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-04616";
+                skip |= LogError(vuid, objlist, set_loc,
                                  "was allocated from a pool that was created with VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT.");
             }
-            if (descriptor_set->GetLayout()->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
-                const LogObjectList objlist(pDescriptorSets[set_idx], descriptor_set->GetLayout()->Handle());
-                skip |= LogError("VUID-vkCmdBindDescriptorSets-pDescriptorSets-08010", objlist, set_loc,
-                                 "was allocated with a VkDescriptorSetLayout created with the flag "
-                                 "VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT set.");
-            }
-        } else if (!enabled_features.graphics_pipeline_library_features.graphicsPipelineLibrary) {
-            skip |= LogError("VUID-vkCmdBindDescriptorSets-graphicsPipelineLibrary-06754", pDescriptorSets[set_idx], set_loc,
-                             "(%s) that does not exist, and the layout was not created "
+        } else if (!enabled_features.graphicsPipelineLibrary) {
+            const LogObjectList objlist(cb_state.Handle(), pDescriptorSets[set_idx]);
+            const char *vuid =
+                is_2 ? "VUID-VkBindDescriptorSetsInfo-pDescriptorSets-06563" : "VUID-vkCmdBindDescriptorSets-pDescriptorSets-06563";
+            skip |= LogError(vuid, objlist, set_loc,
+                             "(%s) does not exist, and the pipeline layout was not created "
                              "VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT.",
                              FormatHandle(pDescriptorSets[set_idx]).c_str());
         }
     }
     //  dynamicOffsetCount must equal the total number of dynamic descriptors in the sets being bound
     if (total_dynamic_descriptors != dynamicOffsetCount) {
-        skip |= LogError("VUID-vkCmdBindDescriptorSets-dynamicOffsetCount-00359", commandBuffer, error_obj.location,
+        const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-dynamicOffsetCount-00359"
+                                : "VUID-vkCmdBindDescriptorSets-dynamicOffsetCount-00359";
+        skip |= LogError(vuid, cb_state.Handle(), loc,
                          "Attempting to bind %" PRIu32 " descriptorSets with %" PRIu32
                          " dynamic descriptors, but "
                          "dynamicOffsetCount is %" PRIu32
@@ -346,7 +416,8 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
     }
     // firstSet and descriptorSetCount sum must be less than setLayoutCount
     if ((firstSet + setCount) > static_cast<uint32_t>(pipeline_layout->set_layouts.size())) {
-        skip |= LogError("VUID-vkCmdBindDescriptorSets-firstSet-00360", commandBuffer, error_obj.location,
+        const char *vuid = is_2 ? "VUID-VkBindDescriptorSetsInfo-firstSet-00360" : "VUID-vkCmdBindDescriptorSets-firstSet-00360";
+        skip |= LogError(vuid, cb_state.Handle(), loc,
                          "Sum of firstSet (%" PRIu32 ") and descriptorSetCount (%" PRIu32
                          ") is greater than "
                          "VkPipelineLayoutCreateInfo::setLayoutCount "
@@ -354,46 +425,86 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuf
                          firstSet, setCount, pipeline_layout->set_layouts.size());
     }
 
-    static const std::map<VkPipelineBindPoint, std::string> bindpoint_errors = {
-        std::make_pair(VK_PIPELINE_BIND_POINT_GRAPHICS, "VUID-vkCmdBindDescriptorSets-pipelineBindPoint-00361"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_COMPUTE, "VUID-vkCmdBindDescriptorSets-pipelineBindPoint-00361"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, "VUID-vkCmdBindDescriptorSets-pipelineBindPoint-00361")};
-    skip |= ValidatePipelineBindPoint(cb_state.get(), pipelineBindPoint, error_obj.location, bindpoint_errors);
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdBindDescriptorSets(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
+                                                      VkPipelineLayout layout, uint32_t firstSet, uint32_t setCount,
+                                                      const VkDescriptorSet *pDescriptorSets, uint32_t dynamicOffsetCount,
+                                                      const uint32_t *pDynamicOffsets, const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    bool skip = false;
+    skip |= ValidateCmd(*cb_state, error_obj.location);
+    skip |= ValidateCmdBindDescriptorSets(*cb_state, layout, firstSet, setCount, pDescriptorSets, dynamicOffsetCount,
+                                          pDynamicOffsets, error_obj.location);
+    skip |= ValidatePipelineBindPoint(*cb_state, pipelineBindPoint, error_obj.location);
 
     return skip;
 }
 
-bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLayoutCreateInfo *pCreateInfo, uint32_t max_binding,
-                                                         uint32_t *update_after_bind, const Location &loc) const {
+bool CoreChecks::PreCallValidateCmdBindDescriptorSets2(VkCommandBuffer commandBuffer,
+                                                       const VkBindDescriptorSetsInfo *pBindDescriptorSetsInfo,
+                                                       const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
     bool skip = false;
-    const auto *flags_info = vku::FindStructInPNextChain<VkDescriptorSetLayoutBindingFlagsCreateInfo>(pCreateInfo->pNext);
+
+    skip |= ValidateCmd(*cb_state, error_obj.location);
+    skip |= ValidateCmdBindDescriptorSets(*cb_state, pBindDescriptorSetsInfo->layout, pBindDescriptorSetsInfo->firstSet,
+                                          pBindDescriptorSetsInfo->descriptorSetCount, pBindDescriptorSetsInfo->pDescriptorSets,
+                                          pBindDescriptorSetsInfo->dynamicOffsetCount, pBindDescriptorSetsInfo->pDynamicOffsets,
+                                          error_obj.location.dot(Field::pBindDescriptorSetsInfo));
+
+    if (IsStageInPipelineBindPoint(pBindDescriptorSetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_GRAPHICS)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_GRAPHICS, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pBindDescriptorSetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_COMPUTE)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_COMPUTE, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pBindDescriptorSetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, error_obj.location);
+    }
+
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdBindDescriptorSets2KHR(VkCommandBuffer commandBuffer,
+                                                          const VkBindDescriptorSetsInfoKHR *pBindDescriptorSetsInfo,
+                                                          const ErrorObject &error_obj) const {
+    return PreCallValidateCmdBindDescriptorSets2(commandBuffer, pBindDescriptorSetsInfo, error_obj);
+}
+
+bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLayoutCreateInfo &create_info, uint32_t max_binding,
+                                                         uint32_t *update_after_bind, const Location &create_info_loc) const {
+    bool skip = false;
+    const auto *flags_info = vku::FindStructInPNextChain<VkDescriptorSetLayoutBindingFlagsCreateInfo>(create_info.pNext);
     if (!flags_info) {
         return skip;
     }
-    if (flags_info->bindingCount != 0 && flags_info->bindingCount != pCreateInfo->bindingCount) {
+    if (flags_info->bindingCount != 0 && flags_info->bindingCount != create_info.bindingCount) {
         skip |= LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-bindingCount-03002", device,
-                         loc.pNext(Struct::VkDescriptorSetLayoutBindingFlagsCreateInfo, Field::bindingCount),
+                         create_info_loc.pNext(Struct::VkDescriptorSetLayoutBindingFlagsCreateInfo, Field::bindingCount),
                          "(%" PRIu32 ") is different from pCreateInfo->bindingCount (%" PRIu32 ").", flags_info->bindingCount,
-                         pCreateInfo->bindingCount);
+                         create_info.bindingCount);
     }
 
-    if (flags_info->bindingCount != pCreateInfo->bindingCount) {
+    if (flags_info->bindingCount != create_info.bindingCount) {
         return skip;  // nothing left to validate
     }
-    for (uint32_t i = 0; i < pCreateInfo->bindingCount; ++i) {
-        const auto &binding_info = pCreateInfo->pBindings[i];
-        const Location binding_flags_loc = loc.pNext(Struct::VkDescriptorSetLayoutBindingFlagsCreateInfo, Field::pBindingFlags, i);
+    for (uint32_t i = 0; i < create_info.bindingCount; ++i) {
+        const auto &binding_info = create_info.pBindings[i];
+        const Location binding_flags_loc =
+            create_info_loc.pNext(Struct::VkDescriptorSetLayoutBindingFlagsCreateInfo, Field::pBindingFlags, i);
 
         if (flags_info->pBindingFlags[i] & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) {
             *update_after_bind = i;
-            if ((pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) == 0) {
+            if ((create_info.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) == 0) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-flags-03000", device, binding_flags_loc,
                                  "includes VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT but pCreateInfo->flags is %s.",
-                                 string_VkDescriptorSetLayoutCreateFlags(pCreateInfo->flags).c_str());
+                                 string_VkDescriptorSetLayoutCreateFlags(create_info.flags).c_str());
             }
 
             if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
-                !enabled_features.core12.descriptorBindingUniformBufferUpdateAfterBind) {
+                !enabled_features.descriptorBindingUniformBufferUpdateAfterBind) {
                 skip |=
                     LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingUniformBufferUpdateAfterBind-03005",
                              device, binding_flags_loc,
@@ -405,7 +516,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
             if ((binding_info.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ||
                  binding_info.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                  binding_info.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) &&
-                !enabled_features.core12.descriptorBindingSampledImageUpdateAfterBind) {
+                !enabled_features.descriptorBindingSampledImageUpdateAfterBind) {
                 skip |=
                     LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingSampledImageUpdateAfterBind-03006",
                              device, binding_flags_loc,
@@ -415,7 +526,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                              i, string_VkDescriptorType(binding_info.descriptorType));
             }
             if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE &&
-                !enabled_features.core12.descriptorBindingStorageImageUpdateAfterBind) {
+                !enabled_features.descriptorBindingStorageImageUpdateAfterBind) {
                 skip |=
                     LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingStorageImageUpdateAfterBind-03007",
                              device, binding_flags_loc,
@@ -425,7 +536,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                              i);
             }
             if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER &&
-                !enabled_features.core12.descriptorBindingStorageBufferUpdateAfterBind) {
+                !enabled_features.descriptorBindingStorageBufferUpdateAfterBind) {
                 skip |=
                     LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingStorageBufferUpdateAfterBind-03008",
                              device, binding_flags_loc,
@@ -435,7 +546,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                              i);
             }
             if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER &&
-                !enabled_features.core12.descriptorBindingUniformTexelBufferUpdateAfterBind) {
+                !enabled_features.descriptorBindingUniformTexelBufferUpdateAfterBind) {
                 skip |= LogError(
                     "VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingUniformTexelBufferUpdateAfterBind-03009",
                     device, binding_flags_loc,
@@ -445,7 +556,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                     i);
             }
             if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER &&
-                !enabled_features.core12.descriptorBindingStorageTexelBufferUpdateAfterBind) {
+                !enabled_features.descriptorBindingStorageTexelBufferUpdateAfterBind) {
                 skip |= LogError(
                     "VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingStorageTexelBufferUpdateAfterBind-03010",
                     device, binding_flags_loc,
@@ -463,20 +574,19 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                                  i, string_VkDescriptorType(binding_info.descriptorType));
             }
 
-            if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT &&
-                !enabled_features.core13.descriptorBindingInlineUniformBlockUpdateAfterBind) {
+            if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK &&
+                !enabled_features.descriptorBindingInlineUniformBlockUpdateAfterBind) {
                 skip |= LogError(
                     "VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingInlineUniformBlockUpdateAfterBind-02211",
                     device, binding_flags_loc,
                     "includes VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT but pBindings[%" PRIu32
-                    "].descriptorType is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT "
+                    "].descriptorType is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK "
                     "but descriptorBindingInlineUniformBlockUpdateAfterBind was not enabled.",
                     i);
             }
             if ((binding_info.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR ||
                  binding_info.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV) &&
-                !enabled_features.ray_tracing_acceleration_structure_features
-                     .descriptorBindingAccelerationStructureUpdateAfterBind) {
+                !enabled_features.descriptorBindingAccelerationStructureUpdateAfterBind) {
                 skip |= LogError(
                     "VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingAccelerationStructureUpdateAfterBind-03570",
                     device, binding_flags_loc,
@@ -487,7 +597,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
         }
 
         if (flags_info->pBindingFlags[i] & VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT) {
-            if (!enabled_features.core12.descriptorBindingUpdateUnusedWhilePending) {
+            if (!enabled_features.descriptorBindingUpdateUnusedWhilePending) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingUpdateUnusedWhilePending-03012",
                                  device, binding_flags_loc,
                                  "includes VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT but pBindings[%" PRIu32
@@ -497,7 +607,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
         }
 
         if (flags_info->pBindingFlags[i] & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT) {
-            if (!enabled_features.core12.descriptorBindingPartiallyBound) {
+            if (!enabled_features.descriptorBindingPartiallyBound) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingPartiallyBound-03013", device,
                                  binding_flags_loc,
                                  "includes VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT but pBindings[%" PRIu32
@@ -514,7 +624,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
                                  binding_info.binding);
             }
 
-            if (!enabled_features.core12.descriptorBindingVariableDescriptorCount) {
+            if (!enabled_features.descriptorBindingVariableDescriptorCount) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingVariableDescriptorCount-03014",
                                  device, binding_flags_loc,
                                  "includes VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT, but the "
@@ -529,7 +639,7 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
             }
         }
 
-        const bool push_descriptor_set = (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR) != 0;
+        const bool push_descriptor_set = (create_info.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT) != 0;
         if (push_descriptor_set && (flags_info->pBindingFlags[i] & (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                                                     VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT |
                                                                     VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT))) {
@@ -542,25 +652,23 @@ bool CoreChecks::ValidateDescriptorSetLayoutBindingFlags(const VkDescriptorSetLa
     return skip;
 }
 
-bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
-                                                          const VkAllocationCallbacks *pAllocator,
-                                                          VkDescriptorSetLayout *pSetLayout, const ErrorObject &error_obj) const {
+bool CoreChecks::ValidateDescriptorSetLayoutCreateInfo(const VkDescriptorSetLayoutCreateInfo &create_info,
+                                                       const Location &create_info_loc) const {
     bool skip = false;
     vvl::unordered_set<uint32_t> bindings;
     uint64_t total_descriptors = 0;
 
-    const bool push_descriptor_set = (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR) != 0;
+    const bool push_descriptor_set = (create_info.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT) != 0;
 
     uint32_t max_binding = 0;
 
-    uint32_t update_after_bind = pCreateInfo->bindingCount;
-    uint32_t uniform_buffer_dynamic = pCreateInfo->bindingCount;
-    uint32_t storage_buffer_dynamic = pCreateInfo->bindingCount;
-    const Location create_info_loc = error_obj.location.dot(Field::pCreateInfo);
+    uint32_t update_after_bind = create_info.bindingCount;
+    uint32_t uniform_buffer_dynamic = create_info.bindingCount;
+    uint32_t storage_buffer_dynamic = create_info.bindingCount;
 
-    for (uint32_t i = 0; i < pCreateInfo->bindingCount; ++i) {
+    for (uint32_t i = 0; i < create_info.bindingCount; ++i) {
         const Location binding_loc = create_info_loc.dot(Field::pBindings, i);
-        const auto &binding_info = pCreateInfo->pBindings[i];
+        const auto &binding_info = create_info.pBindings[i];
         max_binding = std::max(max_binding, binding_info.binding);
 
         if (!bindings.insert(binding_info.binding).second) {
@@ -568,30 +676,30 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
                              "is duplicated at pBindings[%" PRIu32 "].binding.", binding_info.binding);
         }
 
-        if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT) {
-            if (!enabled_features.core13.inlineUniformBlock) {
-                skip |= LogError(
-                    "VUID-VkDescriptorSetLayoutBinding-descriptorType-04604", device, binding_loc.dot(Field::descriptorType),
-                    "is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but the inlineUniformBlock feature was not enabled.");
+        if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+            if (!enabled_features.inlineUniformBlock) {
+                skip |= LogError("VUID-VkDescriptorSetLayoutBinding-descriptorType-04604", device,
+                                 binding_loc.dot(Field::descriptorType),
+                                 "is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but the inlineUniformBlock feature was not enabled.");
             } else if (push_descriptor_set) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-flags-02208", device, binding_loc.dot(Field::descriptorType),
-                                 "is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT but "
-                                 "pCreateInfo->flags includes VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR.");
+                                 "is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK but "
+                                 "pCreateInfo->flags includes VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT.");
             } else {
                 if ((binding_info.descriptorCount % 4) != 0) {
                     skip |= LogError("VUID-VkDescriptorSetLayoutBinding-descriptorType-02209", device,
                                      binding_loc.dot(Field::descriptorCount), "(%" PRIu32 ") (must be a multiple of 4).",
                                      binding_info.descriptorCount);
                 }
-                if ((binding_info.descriptorCount > phys_dev_ext_props.inline_uniform_block_props.maxInlineUniformBlockSize) &&
-                    !(pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
-                    skip |= LogError(
-                        "VUID-VkDescriptorSetLayoutBinding-descriptorType-08004", device, binding_loc.dot(Field::descriptorCount),
-                        "(%" PRIu32 ") but must be less than or equal to maxInlineUniformBlockSize (%" PRIu32
-                        "), but "
-                        "pCreateInfo->flags is %s.",
-                        binding_info.descriptorCount, phys_dev_ext_props.inline_uniform_block_props.maxInlineUniformBlockSize,
-                        string_VkDescriptorSetLayoutCreateFlags(pCreateInfo->flags).c_str());
+                if ((binding_info.descriptorCount > phys_dev_props_core13.maxInlineUniformBlockSize) &&
+                    !(create_info.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
+                    skip |= LogError("VUID-VkDescriptorSetLayoutBinding-descriptorType-08004", device,
+                                     binding_loc.dot(Field::descriptorCount),
+                                     "(%" PRIu32 ") but must be less than or equal to maxInlineUniformBlockSize (%" PRIu32
+                                     "), but "
+                                     "pCreateInfo->flags is %s.",
+                                     binding_info.descriptorCount, phys_dev_props_core13.maxInlineUniformBlockSize,
+                                     string_VkDescriptorSetLayoutCreateFlags(create_info.flags).c_str());
                 }
             }
         } else if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) {
@@ -599,14 +707,14 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
             if (push_descriptor_set) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-flags-00280", device, binding_loc.dot(Field::descriptorType),
                                  "is VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, but pCreateInfo->flags includes "
-                                 "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR.");
+                                 "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT.");
             }
         } else if (binding_info.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC) {
             storage_buffer_dynamic = i;
             if (push_descriptor_set) {
                 skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-flags-00280", device, binding_loc.dot(Field::descriptorType),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, but pCreateInfo->flags includes "
-                                 "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR.");
+                                 "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT.");
             }
         }
 
@@ -614,9 +722,9 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
              binding_info.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) &&
             binding_info.pImmutableSamplers) {
             for (uint32_t j = 0; j < binding_info.descriptorCount; j++) {
-                auto sampler_state = Get<SAMPLER_STATE>(binding_info.pImmutableSamplers[j]);
-                if (sampler_state && (sampler_state->createInfo.borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
-                                      sampler_state->createInfo.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT)) {
+                auto sampler_state = Get<vvl::Sampler>(binding_info.pImmutableSamplers[j]);
+                if (sampler_state && (sampler_state->create_info.borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
+                                      sampler_state->create_info.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT)) {
                     skip |= LogError("VUID-VkDescriptorSetLayoutBinding-pImmutableSamplers-04009", device,
                                      binding_loc.dot(Field::pImmutableSamplers, j),
                                      "(%s) presented as immutable has a custom border color.",
@@ -631,7 +739,7 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
                          "is VK_DESCRIPTOR_TYPE_MUTABLE_EXT but pImmutableSamplers is not NULL.");
         }
 
-        if (pCreateInfo->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT) {
+        if (create_info.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT) {
             if (binding_info.descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) {
                 skip |= LogError(
                     "VUID-VkDescriptorSetLayoutBinding-flags-08005", device, binding_loc.dot(Field::descriptorType),
@@ -657,17 +765,17 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
         total_descriptors += binding_info.descriptorCount;
     }
 
-    skip |= ValidateDescriptorSetLayoutBindingFlags(pCreateInfo, max_binding, &update_after_bind, create_info_loc);
+    skip |= ValidateDescriptorSetLayoutBindingFlags(create_info, max_binding, &update_after_bind, create_info_loc);
 
-    if (update_after_bind < pCreateInfo->bindingCount) {
-        if (uniform_buffer_dynamic < pCreateInfo->bindingCount) {
+    if (update_after_bind < create_info.bindingCount) {
+        if (uniform_buffer_dynamic < create_info.bindingCount) {
             skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-descriptorType-03001", device,
                              create_info_loc.dot(Field::pBindings, update_after_bind),
                              "has VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT "
                              "flag, but pBindings[%" PRIu32 "] has descriptor type VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC.",
                              uniform_buffer_dynamic);
         }
-        if (storage_buffer_dynamic < pCreateInfo->bindingCount) {
+        if (storage_buffer_dynamic < create_info.bindingCount) {
             skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-descriptorType-03001", device,
                              create_info_loc.dot(Field::pBindings, update_after_bind),
                              "has VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT "
@@ -676,952 +784,81 @@ bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const
         }
     }
 
-    if ((push_descriptor_set) && (total_descriptors > phys_dev_ext_props.push_descriptor_props.maxPushDescriptors)) {
-        skip |= LogError("VUID-VkDescriptorSetLayoutCreateInfo-flags-00281", device, error_obj.location,
-                         "for push descriptor, total descriptor count in layout (%" PRIu64
-                         ") must not be greater than maxPushDescriptors (%" PRIu32 ").",
-                         total_descriptors, phys_dev_ext_props.push_descriptor_props.maxPushDescriptors);
+    if ((push_descriptor_set) && (total_descriptors > phys_dev_props_core14.maxPushDescriptors)) {
+        skip |= LogError(
+            "VUID-VkDescriptorSetLayoutCreateInfo-flags-00281", device, create_info_loc.dot(Field::flags),
+            "contains VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT, but the total descriptor count in layout (%" PRIu64
+            ") must not be greater than maxPushDescriptors (%" PRIu32 ").",
+            total_descriptors, phys_dev_props_core14.maxPushDescriptors);
     }
 
     return skip;
+}
+
+bool CoreChecks::PreCallValidateCreateDescriptorSetLayout(VkDevice device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+                                                          const VkAllocationCallbacks *pAllocator,
+                                                          VkDescriptorSetLayout *pSetLayout, const ErrorObject &error_obj) const {
+    bool skip = false;
+    skip |= ValidateDescriptorSetLayoutCreateInfo(*pCreateInfo, error_obj.location.dot(Field::pCreateInfo));
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateGetDescriptorSetLayoutSupport(VkDevice device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+                                                              VkDescriptorSetLayoutSupport *pSupport,
+                                                              const ErrorObject &error_obj) const {
+    bool skip = false;
+    skip |= ValidateDescriptorSetLayoutCreateInfo(*pCreateInfo, error_obj.location.dot(Field::pCreateInfo));
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateGetDescriptorSetLayoutSupportKHR(VkDevice device,
+                                                                 const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+                                                                 VkDescriptorSetLayoutSupport *pSupport,
+                                                                 const ErrorObject &error_obj) const {
+    return PreCallValidateGetDescriptorSetLayoutSupport(device, pCreateInfo, pSupport, error_obj);
 }
 
 // Validate that the state of this set is appropriate for the given bindings and dynamic_offsets at Draw time
 //  This includes validating that all descriptors in the given bindings are updated,
 //  that any update buffers are valid, and that any dynamic offsets are within the bounds of their buffers.
 // Return true if state is acceptable, or false and write an error message into error string
-bool CoreChecks::ValidateDrawState(const DescriptorSet &descriptor_set, const BindingVariableMap &bindings,
-                                   const std::vector<uint32_t> &dynamic_offsets, const CMD_BUFFER_STATE &cb_state,
-                                   const Location &loc, const DrawDispatchVuid &vuids) const {
-    std::optional<vvl::unordered_map<VkImageView, VkImageLayout>> checked_layouts;
-    if (descriptor_set.GetTotalDescriptorCount() > cvdescriptorset::PrefilterBindRequestMap::kManyDescriptors_) {
-        checked_layouts.emplace();
-    }
+bool CoreChecks::ValidateDrawState(const vvl::DescriptorSet &descriptor_set, uint32_t set_index,
+                                   const BindingVariableMap &binding_req_map, const vvl::CommandBuffer &cb_state,
+                                   const Location &loc, const vvl::DrawDispatchVuid &vuids) const {
     bool result = false;
-    VkFramebuffer framebuffer = cb_state.activeFramebuffer ? cb_state.activeFramebuffer->framebuffer() : VK_NULL_HANDLE;
-    DescriptorContext context{loc, vuids, cb_state, descriptor_set, framebuffer, true, checked_layouts};
+    const VkFramebuffer framebuffer = cb_state.activeFramebuffer ? cb_state.activeFramebuffer->VkHandle() : VK_NULL_HANDLE;
+    // NOTE: GPU-AV needs non-const state objects to do lazy updates of descriptor state of only the dynamically used
+    // descriptors, via the non-const version of ValidateBindingDynamic(), this code uses the const path only even it gives up
+    // non-const versions of its state objects here.
+    const vvl::DescriptorValidator desc_val(const_cast<CoreChecks &>(*this), const_cast<vvl::CommandBuffer &>(cb_state),
+                                            const_cast<vvl::DescriptorSet &>(descriptor_set), set_index, framebuffer, loc);
 
-    for (const auto &binding_pair : bindings) {
-        const auto *binding = descriptor_set.GetBinding(binding_pair.first);
+    for (const auto &[binding_index, desc_set_reqs] : binding_req_map) {
+        ASSERT_AND_CONTINUE(desc_set_reqs.variable);
+        const auto &resource_variable = *desc_set_reqs.variable;
+
+        const vvl::DescriptorBinding *binding = descriptor_set.GetBinding(binding_index);
         if (!binding) {  //  End at construction is the condition for an invalid binding.
-            auto set = descriptor_set.GetSet();
-            result |= LogError(vuids.descriptor_buffer_bit_set_08114, set, loc, "%s binding #%" PRIu32 " is invalid.",
-                               FormatHandle(set).c_str(), binding_pair.first);
+            auto set = descriptor_set.Handle();
+            result |= LogError(vuids.descriptor_buffer_bit_set_08114, set, loc, "%s %s is invalid.", FormatHandle(set).c_str(),
+                               resource_variable.DescribeDescriptor().c_str());
             return result;
         }
 
-        if (binding->IsBindless()) {
-            // Can't validate the descriptor because it may not have been updated,
-            // or the view could have been destroyed
+        if (descriptor_set.ValidateBindingOnGPU(*binding, resource_variable.is_runtime_descriptor_array)) {
             continue;
         }
-        result |= ValidateDescriptorSetBindingData(context, binding_pair, *binding);
+
+        result |= desc_val.ValidateBindingStatic(resource_variable, *binding);
     }
     return result;
-}
-
-template <typename T>
-bool CoreChecks::ValidateDescriptors(const DescriptorContext &context, const DescriptorBindingInfo &binding_info,
-                                     const T &binding) const {
-    bool skip = false;
-    for (uint32_t index = 0; !skip && index < binding.count; index++) {
-        const auto &descriptor = binding.descriptors[index];
-
-        if (!binding.updated[index]) {
-            auto set = context.descriptor_set.GetSet();
-            return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") is being used in draw but has never been updated via vkUpdateDescriptorSets() or a similar call.",
-                            FormatHandle(set).c_str(), binding_info.first, index);
-        }
-        skip = ValidateDescriptor(context, binding_info, index, binding.type, descriptor);
-    }
-    return skip;
-}
-
-bool CoreChecks::ValidateDescriptorSetBindingData(const DescriptorContext &context, const DescriptorBindingInfo &binding_info,
-                                                  const cvdescriptorset::DescriptorBinding &binding) const {
-    using DescriptorClass = cvdescriptorset::DescriptorClass;
-    bool skip = false;
-    switch (binding.descriptor_class) {
-        case DescriptorClass::InlineUniform:
-            // Can't validate the descriptor because it may not have been updated.
-            break;
-        case DescriptorClass::GeneralBuffer:
-            skip = ValidateDescriptors(context, binding_info, static_cast<const cvdescriptorset::BufferBinding &>(binding));
-            break;
-        case DescriptorClass::ImageSampler:
-            skip = ValidateDescriptors(context, binding_info, static_cast<const cvdescriptorset::ImageSamplerBinding &>(binding));
-            break;
-        case DescriptorClass::Image:
-            skip = ValidateDescriptors(context, binding_info, static_cast<const cvdescriptorset::ImageBinding &>(binding));
-            break;
-        case DescriptorClass::PlainSampler:
-            skip = ValidateDescriptors(context, binding_info, static_cast<const cvdescriptorset::SamplerBinding &>(binding));
-            break;
-        case DescriptorClass::TexelBuffer:
-            skip = ValidateDescriptors(context, binding_info, static_cast<const cvdescriptorset::TexelBinding &>(binding));
-            break;
-        case DescriptorClass::AccelerationStructure:
-            skip = ValidateDescriptors(context, binding_info,
-                                       static_cast<const cvdescriptorset::AccelerationStructureBinding &>(binding));
-            break;
-        default:
-            break;
-    }
-    return skip;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type, const cvdescriptorset::BufferDescriptor &descriptor) const {
-    // Verify that buffers are valid
-    const VkBuffer buffer = descriptor.GetBuffer();
-    auto buffer_node = descriptor.GetBufferState();
-    if ((!buffer_node && !enabled_features.robustness2_features.nullDescriptor) || (buffer_node && buffer_node->Destroyed())) {
-        auto set = context.descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") is using buffer %s that is invalid or has been destroyed.",
-                        FormatHandle(set).c_str(), binding_info.first, index, FormatHandle(buffer).c_str());
-    }
-
-    if (buffer == VK_NULL_HANDLE) {
-        return false;
-    }
-    if (buffer_node /* && !buffer_node->sparse*/) {
-        for (const auto &binding : buffer_node->GetInvalidMemory()) {
-            auto set = context.descriptor_set.GetSet();
-            return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") is using buffer %s that references invalid memory %s.",
-                            FormatHandle(set).c_str(), binding_info.first, index, FormatHandle(buffer).c_str(),
-                            FormatHandle(binding->deviceMemory()).c_str());
-        }
-    }
-    if (enabled_features.core11.protectedMemory == VK_TRUE) {
-        if (ValidateProtectedBuffer(context.cb_state, *buffer_node, context.loc, context.vuids.unprotected_command_buffer_02707,
-                                    "Buffer is in a descriptorSet")) {
-            return true;
-        }
-        if (binding_info.second.variable->is_written_to &&
-            ValidateUnprotectedBuffer(context.cb_state, *buffer_node, context.loc, context.vuids.protected_command_buffer_02712,
-                                      "Buffer is in a descriptorSet")) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type,
-                                    const cvdescriptorset::ImageDescriptor &image_descriptor) const {
-    std::vector<const SAMPLER_STATE *> sampler_states;
-    const VkImageView image_view = image_descriptor.GetImageView();
-    const IMAGE_VIEW_STATE *image_view_state = image_descriptor.GetImageViewState();
-    const auto binding = binding_info.first;
-
-    if (image_descriptor.GetClass() == cvdescriptorset::DescriptorClass::ImageSampler) {
-        sampler_states.emplace_back(
-            static_cast<const cvdescriptorset::ImageSamplerDescriptor &>(image_descriptor).GetSamplerState());
-    } else if (binding_info.second.variable->samplers_used_by_image.size() > index) {
-        for (const auto &desc_index : binding_info.second.variable->samplers_used_by_image[index]) {
-            const auto *desc =
-                context.descriptor_set.GetDescriptorFromBinding(desc_index.sampler_slot.binding, desc_index.sampler_index);
-            // TODO: This check _shouldn't_ be necessary due to the checks made in ResourceInterfaceVariable() in
-            //       shader_validation.cpp. However, without this check some traces still crash.
-            if (desc && (desc->GetClass() == cvdescriptorset::DescriptorClass::PlainSampler)) {
-                const auto *sampler_state = static_cast<const cvdescriptorset::SamplerDescriptor *>(desc)->GetSamplerState();
-                if (sampler_state) sampler_states.emplace_back(sampler_state);
-            }
-        }
-    }
-
-    if ((!image_view_state && !enabled_features.robustness2_features.nullDescriptor) ||
-        (image_view_state && image_view_state->Destroyed())) {
-        // Image view must have been destroyed since initial update. Could potentially flag the descriptor
-        //  as "invalid" (updated = false) at DestroyImageView() time and detect this error at bind time
-
-        auto set = context.descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") is using imageView %s that is invalid or has been destroyed.",
-                        FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str());
-    }
-
-    if (image_view == VK_NULL_HANDLE) {
-        return false;
-    }
-    const auto &variable = *binding_info.second.variable;
-    const auto &image_view_ci = image_view_state->create_info;
-
-    // if combined sampler, this variable might not be a OpTypeImage
-    // SubpassData gets validated elsewhere
-    if (variable.IsImage() && variable.image_dim != spv::DimSubpassData) {
-        bool valid_dim = true;
-        // From vkspec.html#textures-operation-validation
-        switch (image_view_ci.viewType) {
-            case VK_IMAGE_VIEW_TYPE_1D:
-                valid_dim = (variable.image_dim == spv::Dim1D) && !variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_2D:
-                valid_dim = (variable.image_dim == spv::Dim2D) && !variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_3D:
-                valid_dim = (variable.image_dim == spv::Dim3D) && !variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_CUBE:
-                valid_dim = (variable.image_dim == spv::DimCube) && !variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_1D_ARRAY:
-                valid_dim = (variable.image_dim == spv::Dim1D) && variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_2D_ARRAY:
-                valid_dim = (variable.image_dim == spv::Dim2D) && variable.is_image_array;
-                break;
-            case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY:
-                valid_dim = (variable.image_dim == spv::DimCube) && variable.is_image_array;
-                break;
-            default:
-                break;  // incase a new VkImageViewType is added, let it be valid by default
-        }
-        if (!valid_dim) {
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, image_view);
-            return LogError(context.vuids.image_view_dim_07752, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") ImageView type is %s but the OpTypeImage has (Dim = %s) and (Arrrayed = %" PRIu32 ").",
-                            FormatHandle(set).c_str(), binding, index, string_VkImageViewType(image_view_ci.viewType),
-                            string_SpvDim(variable.image_dim), variable.is_image_array);
-        }
-
-        if (!(variable.image_format_type & image_view_state->descriptor_format_bits)) {
-            // bad component type
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, image_view);
-            return LogError(context.vuids.image_view_numeric_format_07753, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") requires %s component type, but bound descriptor format is %s.",
-                            FormatHandle(set).c_str(), binding, index, string_NumericType(variable.image_format_type),
-                            string_VkFormat(image_view_ci.format));
-        }
-
-        const bool image_format_width_64 = vkuFormatHasComponentSize(image_view_ci.format, 64);
-        if (image_format_width_64) {
-            if (binding_info.second.variable->image_sampled_type_width != 64) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view);
-                return LogError(
-                    context.vuids.image_view_access_64_04470, objlist, context.loc,
-                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                    ") has a 64-bit component ImageView format (%s) but the OpTypeImage's Sampled Type has a width of %" PRIu32 ".",
-                    FormatHandle(set).c_str(), binding, index, string_VkFormat(image_view_ci.format),
-                    binding_info.second.variable->image_sampled_type_width);
-            } else if (!enabled_features.shader_image_atomic_int64_features.sparseImageInt64Atomics &&
-                       image_view_state->image_state->sparse_residency) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view, image_view_state->image_state->image());
-                return LogError(context.vuids.image_view_sparse_64_04474, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has a OpTypeImage's Sampled Type has a width of 64 backed by a sparse Image, but "
-                                "sparseImageInt64Atomics is not enabled.",
-                                FormatHandle(set).c_str(), binding, index);
-            }
-        } else if (!image_format_width_64 && binding_info.second.variable->image_sampled_type_width != 32) {
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, image_view);
-            return LogError(
-                context.vuids.image_view_access_32_04471, objlist, context.loc,
-                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                ") has a 32-bit component ImageView format (%s) but the OpTypeImage's Sampled Type has a width of %" PRIu32 ".",
-                FormatHandle(set).c_str(), binding, index, string_VkFormat(image_view_ci.format),
-                binding_info.second.variable->image_sampled_type_width);
-        }
-    }
-
-    // NOTE: Submit time validation of UPDATE_AFTER_BIND image layout is not possible with the
-    // image layout tracking as currently implemented, so only record_time_validation is done
-    if (!disabled[image_layout_validation] && context.record_time_validate) {
-        VkImageLayout image_layout = image_descriptor.GetImageLayout();
-        // Verify Image Layout
-        // No "invalid layout" VUID required for this call, since the optimal_layout parameter is UNDEFINED.
-        // The caller provides a checked_layouts map when there are a large number of layouts to check,
-        // making it worthwhile to keep track of verified layouts and not recheck them.
-        bool already_validated = false;
-        if (context.checked_layouts) {
-            auto search = context.checked_layouts->find(image_view);
-            if (search != context.checked_layouts->end() && search->second == image_layout) {
-                already_validated = true;
-            }
-        }
-        if (!already_validated) {
-            bool hit_error = false;
-            VerifyImageLayout(context.cb_state, *image_view_state, image_layout, context.loc,
-                              "VUID-VkDescriptorImageInfo-imageLayout-00344", &hit_error);
-            if (hit_error) {
-                auto set = context.descriptor_set.GetSet();
-                std::stringstream msg;
-                if (!context.descriptor_set.IsPushDescriptor()) {
-                    msg << "Descriptor set " << FormatHandle(set)
-                        << " Image layout specified by vkCmdBindDescriptorSets doesn't match actual image layout at time "
-                           "descriptor is used.";
-                } else {
-                    msg << "Image layout specified by vkCmdPushDescriptorSetKHR doesn't match actual image layout at time "
-                           "descriptor is used";
-                }
-                return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                                "%s. See previous error callback for specific details.", msg.str().c_str());
-            }
-            if (context.checked_layouts) {
-                context.checked_layouts->emplace(image_view, image_layout);
-            }
-        }
-    }
-
-    // Verify Sample counts
-    if (variable.IsImage() && !variable.is_multisampled && image_view_state->samples != VK_SAMPLE_COUNT_1_BIT) {
-        auto set = context.descriptor_set.GetSet();
-        return LogError("VUID-RuntimeSpirv-samples-08725", set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32 ") has image created with %s.",
-                        FormatHandle(set).c_str(), binding, index, string_VkSampleCountFlagBits(image_view_state->samples));
-    }
-    if (variable.IsImage() && variable.is_multisampled && image_view_state->samples == VK_SAMPLE_COUNT_1_BIT) {
-        auto set = context.descriptor_set.GetSet();
-        return LogError("VUID-RuntimeSpirv-samples-08726", set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32 ") has image created with VK_SAMPLE_COUNT_1_BIT.",
-                        FormatHandle(set).c_str(), binding, index);
-    }
-
-    // Verify VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT
-    if (variable.is_atomic_operation && (descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) &&
-        !(image_view_state->format_features & VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT)) {
-        auto set = context.descriptor_set.GetSet();
-        const LogObjectList objlist(set, image_view);
-        return LogError(
-            context.vuids.imageview_atomic_02691, objlist, context.loc,
-            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-            ") has %s with format of %s which is missing VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT in its features (%s).",
-            FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(), string_VkFormat(image_view_ci.format),
-            string_VkFormatFeatureFlags2(image_view_state->format_features).c_str());
-    }
-
-    // When KHR_format_feature_flags2 is supported, the read/write without
-    // format support is reported per format rather than a single physical
-    // device feature.
-    if (has_format_feature2) {
-        const VkFormatFeatureFlags2 format_features = image_view_state->format_features;
-
-        if (descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
-            if ((variable.is_read_without_format) && !(format_features & VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT)) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view);
-                return LogError(context.vuids.storage_image_read_without_format_07028, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s with format of %s which is missing VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT "
-                                "in its features (%s).",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                string_VkFormat(image_view_ci.format), string_VkFormatFeatureFlags2(format_features).c_str());
-            }
-
-            if ((variable.is_write_without_format) && !(format_features & VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT)) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view);
-                return LogError(context.vuids.storage_image_write_without_format_07027, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s with format of %s which is missing VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT "
-                                "in its features (%s).",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                string_VkFormat(image_view_ci.format), string_VkFormatFeatureFlags2(format_features).c_str());
-            }
-        }
-
-        if ((variable.is_dref) && !(format_features & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT)) {
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, image_view);
-            return LogError(context.vuids.depth_compare_sample_06479, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") has %s with format of %s which is missing VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT in "
-                            "its features (%s).",
-                            FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                            string_VkFormat(image_view_ci.format), string_VkFormatFeatureFlags2(format_features).c_str());
-        }
-    }
-
-    // Verify if attachments are used in DescriptorSet
-    const std::vector<IMAGE_VIEW_STATE *> *attachments = context.cb_state.active_attachments.get();
-    const std::vector<SUBPASS_INFO> *subpasses = context.cb_state.active_subpasses.get();
-    if (attachments && attachments->size() > 0 && subpasses && (descriptor_type != VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
-        for (uint32_t att_index = 0; att_index < attachments->size(); ++att_index) {
-            const auto &view_state = (*attachments)[att_index];
-            const SUBPASS_INFO &subpass = (*subpasses)[att_index];
-            if (!view_state || view_state->Destroyed()) {
-                continue;
-            }
-            const bool same_view = view_state->image_view() == image_view;
-            const bool overlapping_view = image_view_state->OverlapSubresource(*view_state);
-            if (!same_view && !overlapping_view) {
-                continue;
-            }
-
-            bool descriptor_read_from = false;
-            bool descriptor_written_to = false;
-            uint32_t set_index = std::numeric_limits<uint32_t>::max();
-            for (uint32_t i = 0; i < context.cb_state.lastBound[VK_PIPELINE_BIND_POINT_GRAPHICS].per_set.size(); ++i) {
-                const auto &set = context.cb_state.lastBound[VK_PIPELINE_BIND_POINT_GRAPHICS].per_set[i];
-                if (set.bound_descriptor_set.get() == &(context.descriptor_set)) {
-                    set_index = i;
-                    break;
-                }
-            }
-            assert(set_index != std::numeric_limits<uint32_t>::max());
-            const auto pipeline = context.cb_state.GetCurrentPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS);
-            for (const auto &stage : pipeline->stage_states) {
-                if (!stage.entrypoint) {
-                    continue;
-                }
-                for (const auto &inteface_variable : stage.entrypoint->resource_interface_variables) {
-                    if (inteface_variable.decorations.set == set_index && inteface_variable.decorations.binding == binding) {
-                        descriptor_written_to |= inteface_variable.is_written_to;
-                        descriptor_read_from |= inteface_variable.is_read_from | inteface_variable.is_sampler_implicitLod_dref_proj;
-                        break;
-                    }
-                }
-            }
-
-            const bool layout_read_only = IsImageLayoutReadOnly(subpass.layout);
-            bool write_attachment =
-                (subpass.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) > 0 &&
-                !layout_read_only;
-            bool feedback_loop = false;
-            for (uint32_t i = 0; i < context.cb_state.activeRenderPass->createInfo.dependencyCount; ++i) {
-                const auto &dep = context.cb_state.activeRenderPass->createInfo.pDependencies[i];
-                if ((dep.dependencyFlags & VK_DEPENDENCY_FEEDBACK_LOOP_BIT_EXT) != 0 &&
-                    dep.srcSubpass == context.cb_state.GetActiveSubpass() &&
-                    dep.dstSubpass == context.cb_state.GetActiveSubpass()) {
-                    feedback_loop = true;
-                    break;
-                }
-            }
-            feedback_loop &= subpass.layout == VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
-                             (pipeline->create_flags & VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT) != 0;
-            if (write_attachment && descriptor_read_from && !feedback_loop) {
-                if (same_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer);
-                    return LogError(context.vuids.image_subresources_subpass_read_09003, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which will be written to as %s attachment %" PRIu32 ".",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(context.framebuffer).c_str(), att_index);
-                } else if (overlapping_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer, view_state->image_view());
-                    return LogError(context.vuids.image_subresources_subpass_read_09003, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which will be overlap written to as %s in %s attachment %" PRIu32 ".",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(view_state->image_view()).c_str(), FormatHandle(context.framebuffer).c_str(),
-                                    att_index);
-                }
-            }
-            const bool read_attachment = (subpass.usage & (VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) > 0;
-            if (read_attachment && descriptor_written_to) {
-                if (same_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer);
-                    return LogError(context.vuids.image_subresources_subpass_write_06539, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which will be read from as %s attachment %" PRIu32 ".",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(context.framebuffer).c_str(), att_index);
-                } else if (overlapping_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer, view_state->image_view());
-                    return LogError(context.vuids.image_subresources_subpass_write_06539, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which will be overlap read from as %s in %s attachment %" PRIu32 " overlap.",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(view_state->image_view()).c_str(), FormatHandle(context.framebuffer).c_str(),
-                                    att_index);
-                }
-            }
-
-            if (descriptor_written_to && !layout_read_only) {
-                if (same_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer);
-                    return LogError(context.vuids.image_subresources_render_pass_write_06537, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which is written to but is also %s attachment %" PRIu32 ".",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(context.framebuffer).c_str(), att_index);
-                } else if (overlapping_view) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, image_view, context.framebuffer, view_state->image_view());
-                    return LogError(context.vuids.image_subresources_render_pass_write_06537, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which overlaps writes to %s but is also %s attachment %" PRIu32 ".",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                    FormatHandle(view_state->image_view()).c_str(), FormatHandle(context.framebuffer).c_str(),
-                                    att_index);
-                }
-            }
-        }
-        if (enabled_features.core11.protectedMemory == VK_TRUE) {
-            if (ValidateProtectedImage(context.cb_state, *image_view_state->image_state, context.loc,
-                                       context.vuids.unprotected_command_buffer_02707, "Image is in a descriptorSet")) {
-                return true;
-            }
-            if (binding_info.second.variable->is_written_to &&
-                ValidateUnprotectedImage(context.cb_state, *image_view_state->image_state, context.loc,
-                                         context.vuids.protected_command_buffer_02712, "Image is in a descriptorSet")) {
-                return true;
-            }
-        }
-    }
-
-    const VkFormat image_view_format = image_view_state->create_info.format;
-    for (const auto *sampler_state : sampler_states) {
-        if (!sampler_state || sampler_state->Destroyed()) {
-            continue;
-        }
-
-        // TODO: Validate 04015 for DescriptorClass::PlainSampler
-        if ((sampler_state->createInfo.borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
-             sampler_state->createInfo.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT) &&
-            (sampler_state->customCreateInfo.format == VK_FORMAT_UNDEFINED)) {
-            if (image_view_format == VK_FORMAT_B4G4R4A4_UNORM_PACK16 || image_view_format == VK_FORMAT_B5G6R5_UNORM_PACK16 ||
-                image_view_format == VK_FORMAT_B5G5R5A1_UNORM_PACK16 || image_view_format == VK_FORMAT_A1B5G5R5_UNORM_PACK16_KHR) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                return LogError(
-                    "VUID-VkSamplerCustomBorderColorCreateInfoEXT-format-04015", objlist, context.loc,
-                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                    ") has %s which has a custom border color with format = VK_FORMAT_UNDEFINED and is used to sample an image "
-                    "view %s with format %s",
-                    FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                    FormatHandle(image_view_state->image_view()).c_str(), string_VkFormat(image_view_format));
-            }
-        }
-        const VkFilter sampler_mag_filter = sampler_state->createInfo.magFilter;
-        const VkFilter sampler_min_filter = sampler_state->createInfo.minFilter;
-        const VkBool32 sampler_compare_enable = sampler_state->createInfo.compareEnable;
-        if ((sampler_compare_enable == VK_FALSE) &&
-            !(image_view_state->format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
-            if (sampler_mag_filter == VK_FILTER_LINEAR || sampler_min_filter == VK_FILTER_LINEAR) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                return LogError(context.vuids.linear_filter_sampler_04553, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s which is set to use VK_FILTER_LINEAR with compareEnable is set "
-                                "to VK_FALSE, but image view's (%s) format (%s) does not contain "
-                                "VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT in its format features.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                FormatHandle(image_view_state->image_view()).c_str(), string_VkFormat(image_view_format));
-            }
-            if (sampler_state->createInfo.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                return LogError(context.vuids.linear_mipmap_sampler_04770, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s which is set to use VK_SAMPLER_MIPMAP_MODE_LINEAR with "
-                                "compareEnable is set to VK_FALSE, but image view's (%s) format (%s) does not contain "
-                                "VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT in its format features.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                FormatHandle(image_view_state->image_view()).c_str(), string_VkFormat(image_view_format));
-            }
-        }
-
-        if (sampler_mag_filter == VK_FILTER_CUBIC_EXT || sampler_min_filter == VK_FILTER_CUBIC_EXT) {
-            if (!(image_view_state->format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_CUBIC_BIT_EXT)) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                return LogError(context.vuids.cubic_sampler_02692, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s which is set to use VK_FILTER_CUBIC_EXT, then image view's (%s) format (%s) "
-                                "MUST contain VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_CUBIC_BIT_EXT in its format features.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                FormatHandle(image_view_state->image_view()).c_str(),
-                                string_VkFormat(image_view_state->create_info.format));
-            }
-
-            if (IsExtEnabled(device_extensions.vk_ext_filter_cubic)) {
-                const auto reduction_mode_info = vku::FindStructInPNextChain<VkSamplerReductionModeCreateInfo>(sampler_state->createInfo.pNext);
-                if (reduction_mode_info &&
-                    (reduction_mode_info->reductionMode == VK_SAMPLER_REDUCTION_MODE_MIN ||
-                     reduction_mode_info->reductionMode == VK_SAMPLER_REDUCTION_MODE_MAX) &&
-                    !image_view_state->filter_cubic_props.filterCubicMinmax) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                    return LogError(context.vuids.filter_cubic_min_max_02695, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which is set to use VK_FILTER_CUBIC_EXT & %s, but image view "
-                                    "(%s) doesn't support filterCubicMinmax.",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                    string_VkSamplerReductionMode(reduction_mode_info->reductionMode),
-                                    FormatHandle(image_view_state->image_view()).c_str());
-                }
-
-                if (!image_view_state->filter_cubic_props.filterCubic) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                    return LogError(context.vuids.filter_cubic_02694, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which is set to use VK_FILTER_CUBIC_EXT, but image view (%s) "
-                                    "doesn't support filterCubic.",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                    FormatHandle(image_view_state->image_view()).c_str());
-                }
-            }
-
-            if (IsExtEnabled(device_extensions.vk_img_filter_cubic)) {
-                if (image_view_state->create_info.viewType == VK_IMAGE_VIEW_TYPE_3D ||
-                    image_view_state->create_info.viewType == VK_IMAGE_VIEW_TYPE_CUBE ||
-                    image_view_state->create_info.viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
-                    auto set = context.descriptor_set.GetSet();
-                    const LogObjectList objlist(set, sampler_state->sampler(), image_view_state->image_view());
-                    return LogError(context.vuids.img_filter_cubic_02693, objlist, context.loc,
-                                    "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                    ") has %s which is set to use VK_FILTER_CUBIC_EXT while the VK_IMG_filter_cubic "
-                                    "extension is enabled, but image view (%s) has an invalid imageViewType (%s).",
-                                    FormatHandle(set).c_str(), binding, index, FormatHandle(sampler_state->sampler()).c_str(),
-                                    FormatHandle(image_view_state->image_view()).c_str(),
-                                    string_VkImageViewType(image_view_state->create_info.viewType));
-                }
-            }
-        }
-        const auto image_state = image_view_state->image_state.get();
-        if ((image_state->createInfo.flags & VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV) &&
-            (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE ||
-             sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE ||
-             sampler_state->createInfo.addressModeW != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)) {
-            std::string address_mode_letter =
-                (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)   ? "U"
-                : (sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) ? "V"
-                                                                                                    : "W";
-            VkSamplerAddressMode address_mode = (sampler_state->createInfo.addressModeU != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-                                                    ? sampler_state->createInfo.addressModeU
-                                                : (sampler_state->createInfo.addressModeV != VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-                                                    ? sampler_state->createInfo.addressModeV
-                                                    : sampler_state->createInfo.addressModeW;
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, sampler_state->sampler(), image_state->image(), image_view_state->image_view());
-            return LogError(context.vuids.corner_sampled_address_mode_02696, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") image (%s) in image view (%s) is created with flag "
-                            "VK_IMAGE_CREATE_CORNER_SAMPLED_BIT_NV and can only be sampled using "
-                            "VK_SAMPLER_ADDRESS_MODE_CLAMP_EDGE, but sampler (%s) has "
-                            "createInfo.addressMode%s set to %s.",
-                            FormatHandle(set).c_str(), binding, index, FormatHandle(image_state->image()).c_str(),
-                            FormatHandle(image_view_state->image_view()).c_str(), FormatHandle(sampler_state->sampler()).c_str(),
-                            address_mode_letter.c_str(), string_VkSamplerAddressMode(address_mode));
-        }
-
-        // UnnormalizedCoordinates sampler validations
-        // only check if sampled as could have a texelFetch on a combined image sampler
-        if (sampler_state->createInfo.unnormalizedCoordinates && variable.is_sampler_sampled) {
-            // If ImageView is used by a unnormalizedCoordinates sampler, it needs to check ImageView type
-            if (image_view_ci.viewType == VK_IMAGE_VIEW_TYPE_3D || image_view_ci.viewType == VK_IMAGE_VIEW_TYPE_CUBE ||
-                image_view_ci.viewType == VK_IMAGE_VIEW_TYPE_1D_ARRAY || image_view_ci.viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY ||
-                image_view_ci.viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view, sampler_state->sampler());
-                return LogError(context.vuids.sampler_imageview_type_08609, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") Image View %s, type %s, is used by %s.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                string_VkImageViewType(image_view_ci.viewType), FormatHandle(sampler_state->sampler()).c_str());
-            }
-
-            // sampler must not be used with any of the SPIR-V OpImageSample* or OpImageSparseSample*
-            // instructions with ImplicitLod, Dref or Proj in their name
-            if (variable.is_sampler_implicitLod_dref_proj) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view, sampler_state->sampler());
-                return LogError(context.vuids.sampler_implicitLod_dref_proj_08610, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") Image View %s is used by %s that uses invalid operator.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                FormatHandle(sampler_state->sampler()).c_str());
-            }
-
-            // sampler must not be used with any of the SPIR-V OpImageSample* or OpImageSparseSample*
-            // instructions that includes a LOD bias or any offset values
-            if (variable.is_sampler_bias_offset) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view, sampler_state->sampler());
-                return LogError(context.vuids.sampler_bias_offset_08611, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") Image View %s is used by %s that uses invalid bias or offset operator.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(image_view).c_str(),
-                                FormatHandle(sampler_state->sampler()).c_str());
-            }
-        }
-    }
-
-    for (const uint32_t texel_component_count : binding_info.second.variable->write_without_formats_component_count_list) {
-        const uint32_t format_component_count = vkuFormatComponentCount(image_view_format);
-        if (image_view_format == VK_FORMAT_A8_UNORM_KHR) {
-            if (texel_component_count != 4) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, image_view);
-                return LogError(context.vuids.storage_image_write_texel_count_08796, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") VkImageView is mapped to a OpImage format of VK_FORMAT_A8_UNORM_KHR, but the OpImageWrite Texel "
-                                "operand only contains %" PRIu32 " components.",
-                                FormatHandle(set).c_str(), binding, index, texel_component_count);
-            }
-        } else if (texel_component_count < format_component_count) {
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, image_view);
-            return LogError(context.vuids.storage_image_write_texel_count_08795, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") VkImageView is mapped to a OpImage format of %s which has %" PRIu32
-                            " components, but the OpImageWrite Texel operand only contains %" PRIu32 " components.",
-                            FormatHandle(set).c_str(), binding, index, string_VkFormat(image_view_format), format_component_count,
-                            texel_component_count);
-        }
-    }
-
-    return false;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type,
-                                    const cvdescriptorset::ImageSamplerDescriptor &descriptor) const {
-    bool skip = ValidateDescriptor(context, binding_info, index, descriptor_type,
-                                   static_cast<const cvdescriptorset::ImageDescriptor &>(descriptor));
-    if (!skip) {
-        skip = ValidateSamplerDescriptor(context, context.descriptor_set, binding_info, index, descriptor.GetSampler(),
-                                         descriptor.IsImmutableSampler(), descriptor.GetSamplerState());
-    }
-    return skip;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type,
-                                    const cvdescriptorset::TexelDescriptor &texel_descriptor) const {
-    const VkBufferView buffer_view = texel_descriptor.GetBufferView();
-    auto buffer_view_state = texel_descriptor.GetBufferViewState();
-    const auto binding = binding_info.first;
-    const auto &variable = *binding_info.second.variable;
-    if ((!buffer_view_state && !enabled_features.robustness2_features.nullDescriptor) ||
-        (buffer_view_state && buffer_view_state->Destroyed())) {
-        auto set = context.descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") is using bufferView %s that is invalid or has been destroyed.",
-                        FormatHandle(set).c_str(), binding, index, FormatHandle(buffer_view).c_str());
-    }
-
-    if (buffer_view == VK_NULL_HANDLE) {
-        return false;
-    }
-    auto buffer = buffer_view_state->create_info.buffer;
-    const auto *buffer_state = buffer_view_state->buffer_state.get();
-    const VkFormat buffer_view_format = buffer_view_state->create_info.format;
-    if (buffer_state->Destroyed()) {
-        auto set = context.descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32 ") is using buffer %s that has been destroyed.",
-                        FormatHandle(set).c_str(), binding, index, FormatHandle(buffer).c_str());
-    }
-    const auto format_bits = GetFormatType(buffer_view_format);
-
-    if (!(variable.image_format_type & format_bits)) {
-        // bad component type
-        auto set = context.descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") requires %s component type, but bound descriptor format is %s.",
-                        FormatHandle(set).c_str(), binding, index, string_NumericType(variable.image_format_type),
-                        string_VkFormat(buffer_view_format));
-    }
-
-    const bool buffer_format_width_64 = vkuFormatHasComponentSize(buffer_view_format, 64);
-    if (buffer_format_width_64 && binding_info.second.variable->image_sampled_type_width != 64) {
-        auto set = context.descriptor_set.GetSet();
-        const LogObjectList objlist(set, buffer_view);
-        return LogError(context.vuids.buffer_view_access_64_04472, objlist, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") has a 64-bit component BufferView format (%s) but the OpTypeImage's Sampled Type has a width of %" PRIu32
-                        ".",
-                        FormatHandle(set).c_str(), binding, index, string_VkFormat(buffer_view_format),
-                        binding_info.second.variable->image_sampled_type_width);
-    } else if (!buffer_format_width_64 && binding_info.second.variable->image_sampled_type_width != 32) {
-        auto set = context.descriptor_set.GetSet();
-        const LogObjectList objlist(set, buffer_view);
-        return LogError(context.vuids.buffer_view_access_32_04473, objlist, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") has a 32-bit component BufferView format (%s) but the OpTypeImage's Sampled Type has a width of %" PRIu32
-                        ".",
-                        FormatHandle(set).c_str(), binding, index, string_VkFormat(buffer_view_format),
-                        binding_info.second.variable->image_sampled_type_width);
-    }
-
-    const VkFormatFeatureFlags2 buf_format_features = buffer_view_state->buf_format_features;
-
-    // Verify VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT
-    if ((variable.is_atomic_operation) && (descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) &&
-        !(buf_format_features & VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT)) {
-        auto set = context.descriptor_set.GetSet();
-        const LogObjectList objlist(set, buffer_view);
-        return LogError(
-            context.vuids.bufferview_atomic_07888, objlist, context.loc,
-            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-            ") has %s with format of %s which is missing VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT in its features (%s).",
-            FormatHandle(set).c_str(), binding, index, FormatHandle(buffer_view).c_str(), string_VkFormat(buffer_view_format),
-            string_VkFormatFeatureFlags2(buf_format_features).c_str());
-    }
-
-    // When KHR_format_feature_flags2 is supported, the read/write without
-    // format support is reported per format rather than a single physical
-    // device feature.
-    if (has_format_feature2) {
-        if (descriptor_type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) {
-            if ((variable.is_read_without_format) &&
-                !(buf_format_features & VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT_KHR)) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, buffer_view);
-                return LogError(context.vuids.storage_texel_buffer_read_without_format_07030, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s with format of %s which is missing "
-                                "VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT_KHR in its features (%s).",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(buffer_view).c_str(),
-                                string_VkFormat(buffer_view_format), string_VkFormatFeatureFlags2(buf_format_features).c_str());
-            }
-
-            if ((variable.is_write_without_format) &&
-                !(buf_format_features & VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT_KHR)) {
-                auto set = context.descriptor_set.GetSet();
-                const LogObjectList objlist(set, buffer_view);
-                return LogError(context.vuids.storage_texel_buffer_write_without_format_07029, objlist, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") has %s with format of %s which is missing "
-                                "VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT_KHR in its features (%s).",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(buffer_view).c_str(),
-                                string_VkFormat(buffer_view_format), string_VkFormatFeatureFlags2(buf_format_features).c_str());
-            }
-        }
-    }
-
-    if (enabled_features.core11.protectedMemory == VK_TRUE) {
-        if (ValidateProtectedBuffer(context.cb_state, *buffer_view_state->buffer_state, context.loc,
-                                    context.vuids.unprotected_command_buffer_02707, "Buffer is in a descriptorSet")) {
-            return true;
-        }
-        if (binding_info.second.variable->is_written_to &&
-            ValidateUnprotectedBuffer(context.cb_state, *buffer_view_state->buffer_state, context.loc,
-                                      context.vuids.protected_command_buffer_02712, "Buffer is in a descriptorSet")) {
-            return true;
-        }
-    }
-
-    for (const uint32_t texel_component_count : binding_info.second.variable->write_without_formats_component_count_list) {
-        const uint32_t format_component_count = vkuFormatComponentCount(buffer_view_format);
-        if (texel_component_count < format_component_count) {
-            auto set = context.descriptor_set.GetSet();
-            const LogObjectList objlist(set, buffer_view);
-            return LogError(context.vuids.storage_texel_buffer_write_texel_count_04469, objlist, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") VkImageView is mapped to a OpImage format of %s which has %" PRIu32
-                            " components, but the OpImageWrite Texel operand only contains %" PRIu32 " components.",
-                            FormatHandle(set).c_str(), binding, index, string_VkFormat(buffer_view_format), format_component_count,
-                            texel_component_count);
-        }
-    }
-
-    return false;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type,
-                                    const cvdescriptorset::AccelerationStructureDescriptor &descriptor) const {
-    // Verify that acceleration structures are valid
-    const auto binding = binding_info.first;
-    if (descriptor.is_khr()) {
-        auto acc = descriptor.GetAccelerationStructure();
-        auto acc_node = descriptor.GetAccelerationStructureStateKHR();
-        if (!acc_node || acc_node->Destroyed()) {
-            if (acc != VK_NULL_HANDLE || !enabled_features.robustness2_features.nullDescriptor) {
-                auto set = context.descriptor_set.GetSet();
-                return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") is using acceleration structure %s that is invalid or has been destroyed.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(acc).c_str());
-            }
-        } else {
-            for (const auto &mem_binding : acc_node->buffer_state->GetInvalidMemory()) {
-                auto set = context.descriptor_set.GetSet();
-                return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") is using acceleration structure %s that references invalid memory %s.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(acc).c_str(),
-                                FormatHandle(mem_binding->deviceMemory()).c_str());
-            }
-        }
-    } else {
-        auto acc = descriptor.GetAccelerationStructureNV();
-        auto acc_node = descriptor.GetAccelerationStructureStateNV();
-        if (!acc_node || acc_node->Destroyed()) {
-            if (acc != VK_NULL_HANDLE || !enabled_features.robustness2_features.nullDescriptor) {
-                auto set = context.descriptor_set.GetSet();
-                return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") is using acceleration structure %s that is invalid or has been destroyed.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(acc).c_str());
-            }
-        } else {
-            for (const auto &mem_binding : acc_node->GetInvalidMemory()) {
-                auto set = context.descriptor_set.GetSet();
-                return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                                "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                                ") is using acceleration structure %s that references invalid memory %s.",
-                                FormatHandle(set).c_str(), binding, index, FormatHandle(acc).c_str(),
-                                FormatHandle(mem_binding->deviceMemory()).c_str());
-            }
-        }
-    }
-    return false;
-}
-
-// If the validation is related to both of image and sampler,
-// please leave it in (descriptor_class == DescriptorClass::ImageSampler || descriptor_class ==
-// DescriptorClass::Image) Here is to validate for only sampler.
-bool CoreChecks::ValidateSamplerDescriptor(const DescriptorContext &context, const cvdescriptorset::DescriptorSet &descriptor_set,
-                                           const DescriptorBindingInfo &binding_info, uint32_t index, VkSampler sampler,
-                                           bool is_immutable, const SAMPLER_STATE *sampler_state) const {
-    // Verify Sampler still valid
-    if (!sampler_state || sampler_state->Destroyed()) {
-        auto set = descriptor_set.GetSet();
-        return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                        "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                        ") is using sampler %s that is invalid or has been destroyed.",
-                        FormatHandle(set).c_str(), binding_info.first, index, FormatHandle(sampler).c_str());
-    } else {
-        if (sampler_state->samplerConversion && !is_immutable) {
-            auto set = descriptor_set.GetSet();
-            return LogError(context.vuids.descriptor_buffer_bit_set_08114, set, context.loc,
-                            "the descriptor (%s, binding %" PRIu32 ", index %" PRIu32
-                            ") sampler (%s) contains a YCBCR conversion (%s), but the sampler is not an "
-                            "immutable sampler.",
-                            FormatHandle(set).c_str(), binding_info.first, index, FormatHandle(sampler).c_str(),
-                            FormatHandle(sampler_state->samplerConversion).c_str());
-        }
-    }
-    return false;
-}
-
-bool CoreChecks::ValidateDescriptor(const DescriptorContext &context, const DescriptorBindingInfo &binding_info, uint32_t index,
-                                    VkDescriptorType descriptor_type, const cvdescriptorset::SamplerDescriptor &descriptor) const {
-    return ValidateSamplerDescriptor(context, context.descriptor_set, binding_info, index, descriptor.GetSampler(),
-                                     descriptor.IsImmutableSampler(), descriptor.GetSamplerState());
 }
 
 // Starting at offset descriptor of given binding, parse over update_count
 //  descriptor updates and verify that for any binding boundaries that are crossed, the next binding(s) are all consistent
 //  Consistency means that their type, stage flags, and whether or not they use immutable samplers matches
-bool CoreChecks::VerifyUpdateConsistency(const DescriptorSet &set, uint32_t binding, uint32_t offset, uint32_t update_count,
-                                         const char *vuid, const Location &set_loc) const {
+bool CoreChecks::VerifyUpdateConsistency(const vvl::DescriptorSet &set, uint32_t binding, uint32_t offset, uint32_t update_count,
+                                         bool is_copy, const Location &set_loc) const {
     bool skip = false;
     auto current_iter = set.FindBinding(binding);
     // Verify consecutive bindings match (if needed)
@@ -1660,9 +897,9 @@ bool CoreChecks::VerifyUpdateConsistency(const DescriptorSet &set, uint32_t bind
     if (skip) {
         std::stringstream error_str;
         if (set.IsPushDescriptor()) {
-            error_str << " push descriptors";
+            error_str << "(push descriptors)";
         } else {
-            error_str << " descriptor set " << FormatHandle(set);
+            error_str << FormatHandle(set);
         }
         error_str << " binding #" << orig_binding.binding << " with #" << update_count
                   << " descriptors being updated but this update oversteps the bounds of this binding and the next binding is "
@@ -1687,145 +924,185 @@ bool CoreChecks::VerifyUpdateConsistency(const DescriptorSet &set, uint32_t bind
         }
 
         error_str << " so this update is invalid";
-        LogError(vuid, set.Handle(), set_loc, "%s", error_str.str().c_str());
+        const char *vuid = is_copy ? "VUID-VkCopyDescriptorSet-srcSet-00349" : "VUID-VkWriteDescriptorSet-dstArrayElement-00321";
+        skip |= LogError(vuid, set.Handle(), set_loc, "%s", error_str.str().c_str());
     }
     return skip;
 }
 
-// Validate Copy update
-bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet &update, const Location& copy_loc) const {
+bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet &update, const Location &copy_loc) const {
     bool skip = false;
-    const auto &src_set = *Get<cvdescriptorset::DescriptorSet>(update.srcSet);
-    const auto &dst_set = *Get<cvdescriptorset::DescriptorSet>(update.dstSet);
-    const auto *dst_layout = dst_set.GetLayout().get();
-    const auto *src_layout = src_set.GetLayout().get();
+    const auto src_set = Get<vvl::DescriptorSet>(update.srcSet);
+    const auto dst_set = Get<vvl::DescriptorSet>(update.dstSet);
+    ASSERT_AND_RETURN_SKIP(src_set && dst_set);
 
-    if (dst_layout->Destroyed()) {
-        const LogObjectList objlist(update.dstSet, dst_layout->GetDescriptorSetLayout());
-        return LogError("VUID-VkCopyDescriptorSet-dstSet-parameter", objlist, copy_loc.dot(Field::dstSet),
-                        "(%s) has been destroyed.", FormatHandle(dst_layout->GetDescriptorSetLayout()).c_str());
+    const auto *src_layout = src_set->GetLayout().get();
+    uint32_t src_start_idx = 0;
+    {
+        if (src_layout->Destroyed()) {
+            const LogObjectList objlist(update.srcSet, src_layout->Handle());
+            return LogError("VUID-VkCopyDescriptorSet-srcSet-parameter", objlist, copy_loc.dot(Field::srcSet),
+                            "(%s) has been destroyed.", FormatHandle(src_layout->Handle()).c_str());
+        }
+        if (!src_set->HasBinding(update.srcBinding)) {
+            const LogObjectList objlist(update.srcSet, src_layout->Handle());
+            return LogError("VUID-VkCopyDescriptorSet-srcBinding-00345", objlist, copy_loc.dot(Field::srcBinding),
+                            "(%" PRIu32 ") does not exist in %s.", update.srcBinding, FormatHandle(src_set->Handle()).c_str());
+        }
+
+        src_start_idx = src_set->GetGlobalIndexRangeFromBinding(update.srcBinding).start + update.srcArrayElement;
+        if ((src_start_idx + update.descriptorCount) > src_set->GetTotalDescriptorCount()) {
+            const LogObjectList objlist(update.srcSet, src_layout->Handle());
+            skip |= LogError(
+                "VUID-VkCopyDescriptorSet-srcArrayElement-00346", objlist, copy_loc.dot(Field::srcArrayElement),
+                "(%" PRIu32 ") + descriptorCount (%" PRIu32 ") + offset index (%" PRIu32
+                ") is larger than the total descriptors count (%" PRIu32 ") for the binding at srcBinding (%" PRIu32 ").",
+                update.srcArrayElement, update.descriptorCount, src_set->GetGlobalIndexRangeFromBinding(update.srcBinding).start,
+                src_set->GetTotalDescriptorCount(), update.srcBinding);
+        }
     }
 
-    if (src_layout->Destroyed()) {
-        const LogObjectList objlist(update.srcSet, src_layout->GetDescriptorSetLayout());
-        return LogError("VUID-VkCopyDescriptorSet-srcSet-parameter", objlist, copy_loc.dot(Field::srcSet),
-                        "(%s) has been destroyed.", FormatHandle(src_layout->GetDescriptorSetLayout()).c_str());
+    const auto *dst_layout = dst_set->GetLayout().get();
+    uint32_t dst_start_idx = 0;
+    {
+        if (dst_layout->Destroyed()) {
+            const LogObjectList objlist(update.dstSet, dst_layout->Handle());
+            return LogError("VUID-VkCopyDescriptorSet-dstSet-parameter", objlist, copy_loc.dot(Field::dstSet),
+                            "(%s) has been destroyed.", FormatHandle(dst_layout->Handle()).c_str());
+        }
+        if (!dst_layout->HasBinding(update.dstBinding)) {
+            const LogObjectList objlist(update.dstSet, dst_layout->Handle());
+            return LogError("VUID-VkCopyDescriptorSet-dstBinding-00347", objlist, copy_loc.dot(Field::dstBinding),
+                            "(%" PRIu32 ") does not exist in %s.", update.dstBinding, FormatHandle(dst_set->Handle()).c_str());
+        }
+
+        dst_start_idx = dst_layout->GetGlobalIndexRangeFromBinding(update.dstBinding).start + update.dstArrayElement;
+        if ((dst_start_idx + update.descriptorCount) > dst_layout->GetTotalDescriptorCount()) {
+            const LogObjectList objlist(update.dstSet, dst_layout->Handle());
+            skip |= LogError(
+                "VUID-VkCopyDescriptorSet-dstArrayElement-00348", objlist, copy_loc.dot(Field::dstArrayElement),
+                "(%" PRIu32 ") + descriptorCount (%" PRIu32 ") + offset index (%" PRIu32
+                ") is larger than the total descriptors count (%" PRIu32 ") for the binding at dstBinding (%" PRIu32 ").",
+                update.dstArrayElement, update.descriptorCount, dst_set->GetGlobalIndexRangeFromBinding(update.dstBinding).start,
+                dst_set->GetTotalDescriptorCount(), update.dstBinding);
+        }
     }
 
-    if (!dst_layout->HasBinding(update.dstBinding)) {
-        const LogObjectList objlist(update.dstSet, dst_layout->GetDescriptorSetLayout());
-        return LogError("VUID-VkCopyDescriptorSet-dstBinding-00347", objlist, copy_loc.dot(Field::dstBinding),
-                        "(%" PRIu32 ") does not exist in %s.", update.dstBinding, FormatHandle(dst_set.GetSet()).c_str());
-    }
-    if (!src_set.HasBinding(update.srcBinding)) {
-        const LogObjectList objlist(update.srcSet, src_layout->GetDescriptorSetLayout());
-        return LogError("VUID-VkCopyDescriptorSet-srcBinding-00345", objlist, copy_loc.dot(Field::srcBinding),
-                        "(%" PRIu32 ") does not exist in %s.", update.srcBinding, FormatHandle(src_set.GetSet()).c_str());
-    }
-
-    // src & dst set bindings are valid
-    // Check bounds of src & dst
-    auto src_start_idx = src_set.GetGlobalIndexRangeFromBinding(update.srcBinding).start + update.srcArrayElement;
-    if ((src_start_idx + update.descriptorCount) > src_set.GetTotalDescriptorCount()) {
-        const LogObjectList objlist(update.srcSet, src_layout->GetDescriptorSetLayout());
-        skip |= LogError("VUID-VkCopyDescriptorSet-srcArrayElement-00346", objlist, copy_loc.dot(Field::srcArrayElement),
-                         "(%" PRIu32 ") plus descriptorCount (%" PRIu32 ") (plus offset index of %" PRIu32
-                         ") is larger than the total descriptors count (%" PRIu32 ") for the binding at srcBinding (%" PRIu32 ").",
-                         update.srcArrayElement, update.descriptorCount,
-                         src_set.GetGlobalIndexRangeFromBinding(update.srcBinding).start, src_set.GetTotalDescriptorCount(),
-                         update.srcBinding);
-    }
-    auto dst_start_idx = dst_layout->GetGlobalIndexRangeFromBinding(update.dstBinding).start + update.dstArrayElement;
-    if ((dst_start_idx + update.descriptorCount) > dst_layout->GetTotalDescriptorCount()) {
-        const LogObjectList objlist(update.dstSet, dst_layout->GetDescriptorSetLayout());
-        skip |= LogError("VUID-VkCopyDescriptorSet-dstArrayElement-00348", objlist, copy_loc.dot(Field::dstArrayElement),
-                         "(%" PRIu32 ") plus descriptorCount (%" PRIu32 ") (plus offset index of %" PRIu32
-                         ") is larger than the total descriptors count (%" PRIu32 ") for the binding at srcBinding (%" PRIu32 ").",
-                         update.dstArrayElement, update.descriptorCount,
-                         dst_set.GetGlobalIndexRangeFromBinding(update.dstBinding).start, dst_set.GetTotalDescriptorCount(),
-                         update.dstBinding);
-    }
-    // Check that types match
-    VkDescriptorType src_type = src_layout->GetTypeFromBinding(update.srcBinding);
-    VkDescriptorType dst_type = dst_layout->GetTypeFromBinding(update.dstBinding);
-    if (src_type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT && dst_type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT && src_type != dst_type) {
-        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                    dst_layout->GetDescriptorSetLayout());
-        skip |= LogError("VUID-VkCopyDescriptorSet-dstBinding-02632", objlist, copy_loc.dot(Field::dstBinding),
-                         "(%" PRIu32 ") (from %s) is %s, but srcBinding (%" PRIu32 ") (from %s) is %s.", update.dstBinding,
-                         FormatHandle(dst_set.GetSet()).c_str(), string_VkDescriptorType(dst_type), update.srcBinding,
-                         FormatHandle(src_set.GetSet()).c_str(), string_VkDescriptorType(src_type));
-    }
+    skip |= ValidateCopyUpdateDescriptorSetLayoutFlags(update, *src_layout, *dst_layout, copy_loc);
+    skip |= ValidateCopyUpdateDescriptorPoolFlags(update, *src_set, *dst_set, copy_loc);
+    skip |= ValidateCopyUpdateDescriptorTypes(update, *src_set, *dst_set, *src_layout, *dst_layout, copy_loc);
 
     if (skip) {
         return skip;  // consistency will likley be wrong if already bad
     }
-    // Verify consistency of src & dst bindings if update crosses binding boundaries
-    skip |= VerifyUpdateConsistency(src_set, update.srcBinding, update.srcArrayElement, update.descriptorCount,
-                                    "VUID-VkCopyDescriptorSet-srcSet-00349", copy_loc.dot(Field::dstSet));
-    skip |= VerifyUpdateConsistency(dst_set, update.dstBinding, update.dstArrayElement, update.descriptorCount,
-                                    "VUID-VkCopyDescriptorSet-srcSet-00349", copy_loc.dot(Field::srcSet));
 
-    if ((src_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) &&
-        !(dst_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
-        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                    dst_layout->GetDescriptorSetLayout());
+    // Verify consistency of src & dst bindings if update crosses binding boundaries
+    skip |= VerifyUpdateConsistency(*src_set, update.srcBinding, update.srcArrayElement, update.descriptorCount, true,
+                                    copy_loc.dot(Field::dstSet));
+    skip |= VerifyUpdateConsistency(*dst_set, update.dstBinding, update.dstArrayElement, update.descriptorCount, true,
+                                    copy_loc.dot(Field::srcSet));
+
+    return skip;
+}
+
+bool CoreChecks::ValidateCopyUpdateDescriptorSetLayoutFlags(const VkCopyDescriptorSet &update,
+                                                            const vvl::DescriptorSetLayout &src_layout,
+                                                            const vvl::DescriptorSetLayout &dst_layout,
+                                                            const Location &copy_loc) const {
+    bool skip = false;
+    const VkDescriptorSetLayoutCreateFlags src_flags = src_layout.GetCreateFlags();
+    const VkDescriptorSetLayoutCreateFlags dst_flags = dst_layout.GetCreateFlags();
+
+    if ((src_flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) &&
+        !(dst_flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
+        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
         skip |= LogError("VUID-VkCopyDescriptorSet-srcSet-01918", objlist, copy_loc.dot(Field::srcSet),
                          "layout was created with %s, but dstSet layout was created with %s.",
-                         string_VkDescriptorSetLayoutCreateFlags(src_layout->GetCreateFlags()).c_str(),
-                         string_VkDescriptorSetLayoutCreateFlags(dst_layout->GetCreateFlags()).c_str());
+                         string_VkDescriptorSetLayoutCreateFlags(src_flags).c_str(),
+                         string_VkDescriptorSetLayoutCreateFlags(dst_flags).c_str());
     }
 
-    if (!(src_layout->GetCreateFlags() &
+    if (!(src_flags &
           (VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT | VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT)) &&
-        (dst_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
-        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                    dst_layout->GetDescriptorSetLayout());
+        (dst_flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
+        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
         skip |= LogError("VUID-VkCopyDescriptorSet-srcSet-04885", objlist, copy_loc.dot(Field::srcSet),
                          "layout was created with %s, but dstSet layout was created with %s.",
-                         string_VkDescriptorSetLayoutCreateFlags(src_layout->GetCreateFlags()).c_str(),
-                         string_VkDescriptorSetLayoutCreateFlags(dst_layout->GetCreateFlags()).c_str());
+                         string_VkDescriptorSetLayoutCreateFlags(src_flags).c_str(),
+                         string_VkDescriptorSetLayoutCreateFlags(dst_flags).c_str());
     }
 
-    const auto &src_pool = *src_set.GetPoolState();
-    const auto &dst_pool = *dst_set.GetPoolState();
-    if ((src_pool.createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT) &&
-        !(dst_pool.createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
-        const LogObjectList objlist(update.srcSet, update.dstSet, src_pool.Handle(), dst_pool.Handle());
-        skip |= LogError("VUID-VkCopyDescriptorSet-srcSet-01920", objlist, copy_loc.dot(Field::srcSet),
-                         "descriptor pool was created with %s, but dstSet descriptor pool was created with %s.",
-                         string_VkDescriptorPoolCreateFlags(src_pool.createInfo.flags).c_str(),
-                         string_VkDescriptorPoolCreateFlags(dst_pool.createInfo.flags).c_str());
+    return skip;
+}
+
+bool CoreChecks::ValidateCopyUpdateDescriptorPoolFlags(const VkCopyDescriptorSet &update, const vvl::DescriptorSet &src_set,
+                                                       const vvl::DescriptorSet &dst_set, const Location &copy_loc) const {
+    bool skip = false;
+
+    const auto src_pool = src_set.GetPoolState();
+    const auto dst_pool = dst_set.GetPoolState();
+    if (!src_pool || !dst_pool) return skip;
+
+    const VkDescriptorPoolResetFlags src_flags = src_pool->create_info.flags;
+    const VkDescriptorPoolResetFlags dst_flags = dst_pool->create_info.flags;
+    if ((src_flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT) &&
+        !(dst_flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
+        const LogObjectList objlist(update.srcSet, update.dstSet, src_pool->Handle(), dst_pool->Handle());
+        skip |=
+            LogError("VUID-VkCopyDescriptorSet-srcSet-01920", objlist, copy_loc.dot(Field::srcSet),
+                     "descriptor pool was created with %s, but dstSet descriptor pool was created with %s.",
+                     string_VkDescriptorPoolCreateFlags(src_flags).c_str(), string_VkDescriptorPoolCreateFlags(dst_flags).c_str());
     }
 
-    if (!(src_pool.createInfo.flags &
-          (VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT)) &&
-        (dst_pool.createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
-        const LogObjectList objlist(update.srcSet, update.dstSet, src_pool.Handle(), dst_pool.Handle());
-        skip |= LogError("VUID-VkCopyDescriptorSet-srcSet-04887", objlist, copy_loc.dot(Field::srcSet),
-                         "descriptor pool was created with %s, but dstSet descriptor pool was created with %s.",
-                         string_VkDescriptorPoolCreateFlags(src_pool.createInfo.flags).c_str(),
-                         string_VkDescriptorPoolCreateFlags(dst_pool.createInfo.flags).c_str());
+    if (!(src_flags & (VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT)) &&
+        (dst_flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
+        const LogObjectList objlist(update.srcSet, update.dstSet, src_pool->Handle(), dst_pool->Handle());
+        skip |=
+            LogError("VUID-VkCopyDescriptorSet-srcSet-04887", objlist, copy_loc.dot(Field::srcSet),
+                     "descriptor pool was created with %s, but dstSet descriptor pool was created with %s.",
+                     string_VkDescriptorPoolCreateFlags(src_flags).c_str(), string_VkDescriptorPoolCreateFlags(dst_flags).c_str());
     }
 
-    if (src_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT && ((update.srcArrayElement % 4) != 0)) {
-        const LogObjectList objlist(update.srcSet, src_layout->GetDescriptorSetLayout());
+    return skip;
+}
+
+bool CoreChecks::ValidateCopyUpdateDescriptorTypes(const VkCopyDescriptorSet &update, const vvl::DescriptorSet &src_set,
+                                                   const vvl::DescriptorSet &dst_set, const vvl::DescriptorSetLayout &src_layout,
+                                                   const vvl::DescriptorSetLayout &dst_layout, const Location &copy_loc) const {
+    bool skip = false;
+
+    // Note - the VkDescriptorType are prior to resolving the Mutable Descriptor Types
+    VkDescriptorType src_type = src_layout.GetTypeFromBinding(update.srcBinding);
+    VkDescriptorType dst_type = dst_layout.GetTypeFromBinding(update.dstBinding);
+
+    if (src_type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT && dst_type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT && src_type != dst_type) {
+        const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
+        skip |= LogError("VUID-VkCopyDescriptorSet-dstBinding-02632", objlist, copy_loc.dot(Field::dstBinding),
+                         "(%" PRIu32 ") (from %s) is %s, but srcBinding (%" PRIu32 ") (from %s) is %s.", update.dstBinding,
+                         FormatHandle(dst_set.Handle()).c_str(), string_VkDescriptorType(dst_type), update.srcBinding,
+                         FormatHandle(src_set.Handle()).c_str(), string_VkDescriptorType(src_type));
+    }
+
+    if (src_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK && ((update.srcArrayElement % 4) != 0)) {
+        const LogObjectList objlist(update.srcSet, src_layout.Handle());
         skip |= LogError("VUID-VkCopyDescriptorSet-srcBinding-02223", objlist, copy_loc.dot(Field::srcArrayElement),
-                         "is %" PRIu32 ", but srcBinding (%" PRIu32 ") type is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT.",
+                         "is %" PRIu32 " (not a multiple of 4), but srcBinding (%" PRIu32
+                         ") type is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK.",
                          update.srcArrayElement, update.srcBinding);
     }
-    if (dst_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT && ((update.dstArrayElement % 4) != 0)) {
-        const LogObjectList objlist(update.dstSet, dst_layout->GetDescriptorSetLayout());
+    if (dst_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK && ((update.dstArrayElement % 4) != 0)) {
+        const LogObjectList objlist(update.dstSet, dst_layout.Handle());
         skip |= LogError("VUID-VkCopyDescriptorSet-dstBinding-02224", objlist, copy_loc.dot(Field::dstArrayElement),
-                         "is %" PRIu32 ", but dstBinding (%" PRIu32 ") type is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT.",
+                         "is %" PRIu32 " (not a multiple of 4), but dstBinding (%" PRIu32
+                         ") type is VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK.",
                          update.dstArrayElement, update.dstBinding);
     }
-    if (src_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT || dst_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT) {
+    if (src_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK || dst_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
         if ((update.descriptorCount % 4) != 0) {
-            const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                        dst_layout->GetDescriptorSetLayout());
+            const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
             skip |= LogError("VUID-VkCopyDescriptorSet-srcBinding-02225", objlist, copy_loc.dot(Field::descriptorCount),
-                             "is %" PRIu32 ", but srcBinding (%" PRIu32 ") type is %s and dstBinding (%" PRIu32 ") type is %s.",
+                             "is %" PRIu32 " (not a multiple of 4), but srcBinding (%" PRIu32
+                             ") type is %s and dstBinding (%" PRIu32 ") type is %s.",
                              update.descriptorCount, update.srcBinding, string_VkDescriptorType(src_type), update.dstBinding,
                              string_VkDescriptorType(dst_type));
         }
@@ -1833,101 +1110,89 @@ bool CoreChecks::ValidateCopyUpdate(const VkCopyDescriptorSet &update, const Loc
 
     if (dst_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
         if (src_type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-            if (!dst_layout->IsTypeMutable(src_type, update.dstBinding)) {
-                const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                            dst_layout->GetDescriptorSetLayout());
+            if (!dst_layout.IsTypeMutable(src_type, update.dstBinding)) {
+                const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
                 skip |= LogError("VUID-VkCopyDescriptorSet-dstSet-04612", objlist, copy_loc.dot(Field::dstBinding),
-                                 "(%" PRIu32
-                                 ") descriptor type  is VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but the new active descriptor type %s is "
-                                 "not in the corresponding pMutableDescriptorTypeLists list.",
-                                 update.dstBinding, string_VkDescriptorType(src_type));
+                                 "(%" PRIu32 ") descriptor type is VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but the srcBinding (%" PRIu32
+                                 ") descriptor type (%s) is "
+                                 "not found in pMutableDescriptorTypeLists list [%s].",
+                                 update.dstBinding, update.srcBinding, string_VkDescriptorType(src_type),
+                                 dst_layout.PrintMutableTypes(update.dstBinding).c_str());
             }
         }
     } else if (src_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
         auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
         for (uint32_t i = 0; i < update.descriptorCount; i++, ++src_iter) {
-            const auto &mutable_src = static_cast<const cvdescriptorset::MutableDescriptor &>(*src_iter);
+            const auto &mutable_src = static_cast<const vvl::MutableDescriptor &>(*src_iter);
             if (mutable_src.ActiveType() != dst_type) {
-                const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                            dst_layout->GetDescriptorSetLayout());
+                const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
                 skip |= LogError("VUID-VkCopyDescriptorSet-srcSet-04613", objlist, copy_loc.dot(Field::srcBinding),
                                  "(%" PRIu32
-                                 ") descriptor type  is VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but the active descriptor type %sdoes not "
-                                 "match the dstBinding descriptor type %s.",
-                                 update.srcBinding, string_VkDescriptorType(mutable_src.ActiveType()),
+                                 ") descriptor type is VK_DESCRIPTOR_TYPE_MUTABLE_EXT and is being updated as descriptor type "
+                                 "(%s), but it doesn't "
+                                 "match the dstBinding (%" PRIu32 ") descriptor type %s.",
+                                 update.srcBinding, string_VkDescriptorType(mutable_src.ActiveType()), update.dstBinding,
                                  string_VkDescriptorType(dst_type));
             }
         }
     }
 
+    if (dst_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT && src_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
+        // These have been sorted already so can direct compare
+        const auto &mutable_src_types = src_layout.GetMutableTypes(update.srcBinding);
+        const auto &mutable_dst_types = dst_layout.GetMutableTypes(update.dstBinding);
+        if (mutable_src_types != mutable_dst_types) {
+            const LogObjectList objlist(update.srcSet, update.dstSet, src_layout.Handle(), dst_layout.Handle());
+            skip |= LogError("VUID-VkCopyDescriptorSet-dstSet-04614", objlist, copy_loc.dot(Field::srcBinding),
+                             "(%" PRIu32 ") and dstBinding (%" PRIu32
+                             ") are both VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but their corresponding pMutableDescriptorTypeLists do "
+                             "not match.\nsrc [%s]\ndst [%s]\n",
+                             update.srcBinding, update.dstBinding, src_layout.PrintMutableTypes(update.srcBinding).c_str(),
+                             dst_layout.PrintMutableTypes(update.dstBinding).c_str());
+        }
+    }
+
     if (dst_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-        if (src_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-            const auto &mutable_src_types = src_layout->GetMutableTypes(update.srcBinding);
-            const auto &mutable_dst_types = dst_layout->GetMutableTypes(update.dstBinding);
-            bool complete_match = mutable_src_types.size() == mutable_dst_types.size();
-            if (complete_match) {
-                for (const auto mutable_src_type : mutable_src_types) {
-                    if (std::find(mutable_dst_types.begin(), mutable_dst_types.end(), mutable_src_type) ==
-                        mutable_dst_types.end()) {
-                        complete_match = false;
-                        break;
-                    }
-                }
-            }
-            if (!complete_match) {
-                const LogObjectList objlist(update.srcSet, update.dstSet, src_layout->GetDescriptorSetLayout(),
-                                            dst_layout->GetDescriptorSetLayout());
+        dst_type =
+            static_cast<const vvl::MutableDescriptor *>(dst_set.GetDescriptorFromBinding(update.dstBinding, update.dstArrayElement))
+                ->ActiveType();
+    }
+    if (dst_type == VK_DESCRIPTOR_TYPE_SAMPLER) {
+        auto dst_iter = dst_set.FindDescriptor(update.dstBinding, update.dstArrayElement);
+        for (uint32_t di = 0; di < update.descriptorCount; ++di, ++dst_iter) {
+            if (dst_iter.updated() && dst_iter->IsImmutableSampler()) {
+                const LogObjectList objlist(update.srcSet, update.dstSet);
                 skip |=
-                    LogError("VUID-VkCopyDescriptorSet-dstSet-04614", objlist, copy_loc,
-                             "Attempting copy update with dstBinding and new active descriptor type being "
-                             "VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but their corresponding pMutableDescriptorTypeLists do not match.");
+                    LogError("VUID-VkCopyDescriptorSet-dstBinding-02753", objlist, copy_loc.dot(Field::dstBinding),
+                             "(%" PRIu32
+                             ") is type VK_DESCRIPTOR_TYPE_SAMPLER, but the dstSet was created with a non-null pImmutableSamplers.",
+                             update.dstBinding);
             }
         }
     }
 
-    // Update mutable types
-    if (src_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-        src_type = static_cast<const cvdescriptorset::MutableDescriptor *>(
-                       src_set.GetDescriptorFromBinding(update.srcBinding, update.srcArrayElement))
-                       ->ActiveType();
-    }
-    if (dst_type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-        dst_type = static_cast<const cvdescriptorset::MutableDescriptor *>(
-                       dst_set.GetDescriptorFromBinding(update.dstBinding, update.dstArrayElement))
-                       ->ActiveType();
-    }
-
-    // Update parameters all look good and descriptor updated so verify update contents
-    skip |= VerifyCopyUpdateContents(update, src_set, src_type, src_start_idx, dst_set, dst_type, dst_start_idx, copy_loc);
-
     return skip;
 }
 
-// Validate given sampler. Currently this only checks to make sure it exists in the samplerMap
-bool CoreChecks::ValidateSampler(const VkSampler sampler) const { return Get<SAMPLER_STATE>(sampler).get() != nullptr; }
-
-bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image_layout, VkDescriptorType type,
+bool CoreChecks::ValidateImageUpdate(const vvl::ImageView &view_state, VkImageLayout image_layout, VkDescriptorType type,
                                      const Location &image_info_loc) const {
     bool skip = false;
-    auto iv_state = Get<IMAGE_VIEW_STATE>(image_view);
 
     // Note that when an imageview is created, we validated that memory is bound so no need to re-check here
     // Validate that imageLayout is compatible with aspect_mask and image format
     //  and validate that image usage bits are correct for given usage
-    VkImageAspectFlags aspect_mask = iv_state->normalized_subresource_range.aspectMask;
-    VkImage image = iv_state->create_info.image;
-    VkFormat format = VK_FORMAT_MAX_ENUM;
+    VkImageAspectFlags aspect_mask = view_state.normalized_subresource_range.aspectMask;
+    VkImage image = view_state.create_info.image;
     VkImageUsageFlags usage = 0;
-    auto *image_node = iv_state->image_state.get();
-    assert(image_node);
+    auto *image_node = view_state.image_state.get();
+    ASSERT_AND_RETURN_SKIP(image_node);
 
-    format = image_node->createInfo.format;
-    const auto image_view_usage_info = vku::FindStructInPNextChain<VkImageViewUsageCreateInfo>(iv_state->create_info.pNext);
-    const auto stencil_usage_info = vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_node->createInfo.pNext);
+    const auto image_view_usage_info = vku::FindStructInPNextChain<VkImageViewUsageCreateInfo>(view_state.create_info.pNext);
+    const auto stencil_usage_info = vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_node->create_info.pNext);
     if (image_view_usage_info) {
         usage = image_view_usage_info->usage;
     } else {
-        usage = image_node->createInfo.usage;
+        usage = image_node->create_info.usage;
     }
     if (stencil_usage_info) {
         const bool stencil_aspect = (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) > 0;
@@ -1940,27 +1205,28 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
     }
 
     // Validate that memory is bound to image
+    // VU being worked on https://gitlab.khronos.org/vulkan/vulkan/-/merge_requests/5598
     skip |= ValidateMemoryIsBoundToImage(LogObjectList(image), *image_node, image_info_loc.dot(Field::image),
-                                         kVUID_Core_Bound_Resource_FreedMemoryAccess);
+                                         "UNASSIGNED-VkDescriptorImageInfo-BoundResourceFreedMemoryAccess");
 
-    const LogObjectList objlist(iv_state->Handle(), image_node->Handle());
+    const LogObjectList objlist(view_state.Handle(), image_node->Handle());
     // KHR_maintenance1 allows rendering into 2D or 2DArray views which slice a 3D image,
     // but not binding them to descriptor sets.
-    if (iv_state->IsDepthSliced() && image_node->createInfo.imageType == VK_IMAGE_TYPE_3D) {
+    if (view_state.IsDepthSliced() && image_node->create_info.imageType == VK_IMAGE_TYPE_3D) {
         // VK_EXT_image_2d_view_of_3d allows use of VIEW_TYPE_2D in descriptor
-        if (iv_state->create_info.viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY) {
+        if (view_state.create_info.viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY) {
             skip |= LogError("VUID-VkDescriptorImageInfo-imageView-06712", objlist, image_info_loc.dot(Field::imageView),
                              "is VK_IMAGE_VIEW_TYPE_2D_ARRAY but the image is VK_IMAGE_TYPE_3D.");
-        } else if (iv_state->create_info.viewType == VK_IMAGE_VIEW_TYPE_2D) {
+        } else if (view_state.create_info.viewType == VK_IMAGE_VIEW_TYPE_2D) {
             // Check 06713/06714 first to alert apps without VK_EXT_image_2d_view_of_3d that the features are needed
-            if (type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && !enabled_features.image_2d_view_of_3d_features.image2DViewOf3D) {
+            if (type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && !enabled_features.image2DViewOf3D) {
                 skip |= LogError("VUID-VkDescriptorImageInfo-descriptorType-06713", objlist, image_info_loc.dot(Field::imageView),
                                  "is VK_IMAGE_VIEW_TYPE_2D, the image is VK_IMAGE_VIEW_TYPE_3D, and the descriptorType is "
                                  "VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, but the image2DViewOf3D feature was not enabled.");
             }
 
             if ((type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) &&
-                !enabled_features.image_2d_view_of_3d_features.sampler2DViewOf3D) {
+                !enabled_features.sampler2DViewOf3D) {
                 skip |= LogError("VUID-VkDescriptorImageInfo-descriptorType-06714", objlist, image_info_loc.dot(Field::imageView),
                                  "is VK_IMAGE_VIEW_TYPE_2D, the image is VK_IMAGE_VIEW_TYPE_3D, and the descriptorType is %s, but "
                                  "the sampler2DViewOf3D feature was not enabled.",
@@ -1974,71 +1240,51 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
                                  string_VkDescriptorType(type));
             }
 
-            if (!(image_node->createInfo.flags & VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT)) {
+            if (!(image_node->create_info.flags & VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT)) {
                 skip |= LogError("VUID-VkDescriptorImageInfo-imageView-07796", objlist, image_info_loc.dot(Field::imageView),
                                  "is VK_IMAGE_VIEW_TYPE_2D, the image is VK_IMAGE_VIEW_TYPE_3D, but the image was created with %s.",
-                                 string_VkImageCreateFlags(image_node->createInfo.flags).c_str());
+                                 string_VkImageCreateFlags(image_node->create_info.flags).c_str());
             }
         }
     }
 
-    const bool ds = vkuFormatIsDepthOrStencil(format);
-    switch (image_layout) {
-        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-            if ((aspect_mask & VK_IMAGE_ASPECT_COLOR_BIT) != VK_IMAGE_ASPECT_COLOR_BIT) {
-                skip |= LogError(kVUID_Core_DrawState_InvalidImageView, objlist, image_info_loc.dot(Field::imageView),
-                                 "uses layout VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL but does not have VK_IMAGE_ASPECT_COLOR_BIT "
-                                 "set (aspectMask = %s).",
-                                 string_VkImageAspectFlags(aspect_mask).c_str());
+    if (image_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
+        if (aspect_mask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+            skip |= LogError("VUID-VkDescriptorImageInfo-imageLayout-09425", objlist, image_info_loc.dot(Field::imageView),
+                             "uses layout VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL but aspectMask (%s) include depth/stencil bit.",
+                             string_VkImageAspectFlags(aspect_mask).c_str());
+        }
+    }
+
+    if (IsValueIn(
+            image_layout,
+            {VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL,
+             VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+             VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL,
+             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL})) {
+        if (aspect_mask & VK_IMAGE_ASPECT_COLOR_BIT) {
+            skip |= LogError("VUID-VkDescriptorImageInfo-imageLayout-09426", objlist, image_info_loc.dot(Field::imageView),
+                             "uses layout %s but aspectMask (%s) includes color bit.", string_VkImageLayout(image_layout),
+                             string_VkImageAspectFlags(aspect_mask).c_str());
+        }
+    }
+
+    if (vkuFormatIsDepthOrStencil(image_node->create_info.format)) {
+        if (aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT) {
+            if (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) {
+                skip |= LogError("VUID-VkDescriptorImageInfo-imageView-01976", objlist, image_info_loc.dot(Field::imageView),
+                                 "use layout %s and the image format (%s), but it has both STENCIL and DEPTH aspects set",
+                                 string_VkImageLayout(image_layout), string_VkFormat(image_node->create_info.format));
             }
-            if (ds) {
-                skip |= LogError(
-                    kVUID_Core_DrawState_InvalidImageView, objlist, image_info_loc.dot(Field::imageView),
-                    "uses layout VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL but the image format (%s) is not a color format.",
-                    string_VkFormat(format));
-            }
-            break;
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
-            // Depth or stencil bit must be set, but both must NOT be set
-            if (aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-                if (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) {
-                    skip |= LogError(kVUID_Core_DrawState_InvalidImageView, objlist, image_info_loc.dot(Field::imageView),
-                                     "use layout %s, but the aspectMask (%s) has both STENCIL and DEPTH aspects set.",
-                                     string_VkImageLayout(image_layout), string_VkImageAspectFlags(aspect_mask).c_str());
-                }
-            } else if (!(aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT)) {
-                skip |= LogError(kVUID_Core_DrawState_InvalidImageView, objlist, image_info_loc.dot(Field::imageView),
-                                 "use layout %s, but the aspectMask (%s) does not have STENCIL or DEPTH aspects set.",
-                                 string_VkImageLayout(image_layout), string_VkImageAspectFlags(aspect_mask).c_str());
-            }
-            if (!ds) {
-                skip |= LogError(kVUID_Core_DrawState_InvalidImageView, objlist, image_info_loc.dot(Field::imageView),
-                                 "use layout %s, but the image format (%s) is not a depth/stencil format.",
-                                 string_VkImageLayout(image_layout), string_VkFormat(format));
-            }
-            break;
-        default:
-            // For other layouts if the source is depth/stencil image, both aspect bits must not be set
-            if (ds) {
-                if (aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-                    if (aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT) {
-                        skip |=
-                            LogError("VUID-VkDescriptorImageInfo-imageView-01976", objlist, image_info_loc.dot(Field::imageView),
-                                     "use layout %s and the image format (%s), but it has both STENCIL and DEPTH aspects set",
-                                     string_VkImageLayout(image_layout), string_VkFormat(format));
-                    }
-                }
-            }
-            break;
+        }
     }
 
     switch (type) {
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-            if (iv_state->samplerConversion != VK_NULL_HANDLE) {
+            if (view_state.samplerConversion != VK_NULL_HANDLE) {
                 skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-01946", objlist, image_info_loc.dot(Field::imageView),
                                  "is used as VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, but was created with %s",
-                                 FormatHandle(iv_state->samplerConversion).c_str());
+                                 FormatHandle(view_state.samplerConversion).c_str());
             }
             [[fallthrough]];
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
@@ -2105,16 +1351,17 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             VkImageLayout layout;
             ExtEnabled DeviceExtensions::*extension;
         };
-        const static std::array<ExtensionLayout, 8> extended_layouts{{
+        const static std::array<ExtensionLayout, 9> extended_layouts{{
             //  Note double brace req'd for aggregate initialization
             {VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR, &DeviceExtensions::vk_khr_shared_presentable_image},
             {VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL, &DeviceExtensions::vk_khr_maintenance2},
             {VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL, &DeviceExtensions::vk_khr_maintenance2},
-            {VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL_KHR, &DeviceExtensions::vk_khr_synchronization2},
-            {VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL_KHR, &DeviceExtensions::vk_khr_synchronization2},
+            {VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL, &DeviceExtensions::vk_khr_synchronization2},
+            {VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, &DeviceExtensions::vk_khr_synchronization2},
             {VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, &DeviceExtensions::vk_khr_separate_depth_stencil_layouts},
             {VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL, &DeviceExtensions::vk_khr_separate_depth_stencil_layouts},
             {VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT, &DeviceExtensions::vk_ext_attachment_feedback_loop_layout},
+            {VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ, &DeviceExtensions::vk_khr_dynamic_rendering_local_read},
         }};
         auto is_layout = [image_layout, this](const ExtensionLayout &ext_layout) {
             return IsExtEnabled(device_extensions.*(ext_layout.extension)) && (ext_layout.layout == image_layout);
@@ -2142,7 +1389,7 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
             std::stringstream error_str;
             error_str << "Descriptor update with descriptorType " << string_VkDescriptorType(type)
                       << " is being updated with invalid imageLayout " << string_VkImageLayout(image_layout) << " for image "
-                      << FormatHandle(image) << " in imageView " << FormatHandle(image_view)
+                      << FormatHandle(image) << " in imageView " << FormatHandle(view_state.Handle())
                       << ". Allowed layouts are: VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, "
                       << "VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL";
             for (auto &ext_layout : extended_layouts) {
@@ -2155,23 +1402,18 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
     }
 
     if ((type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) || (type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
-        const VkComponentMapping components = iv_state->create_info.components;
+        const VkComponentMapping components = view_state.create_info.components;
         if (IsIdentitySwizzle(components) == false) {
             skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00336", objlist, image_info_loc.dot(Field::imageView),
-                             "has a non-identiy swizzle component, here are the actual swizzle values:\n"
-                             "r swizzle = %s\n"
-                             "g swizzle = %s\n"
-                             "b swizzle = %s\n"
-                             "a swizzle = %s\n",
-                             string_VkComponentSwizzle(components.r), string_VkComponentSwizzle(components.g),
-                             string_VkComponentSwizzle(components.b), string_VkComponentSwizzle(components.a));
+                             "has a non-identiy swizzle component, here are the actual swizzle values:\n%s",
+                             string_VkComponentMapping(components).c_str());
         }
     }
 
-    if ((type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) && (iv_state->min_lod != 0.0f)) {
+    if ((type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) && (view_state.min_lod != 0.0f)) {
         skip |=
             LogError("VUID-VkWriteDescriptorSet-descriptorType-06450", objlist, image_info_loc.dot(Field::imageView),
-                     "was created with minLod %f, but descriptorType is VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT.", iv_state->min_lod);
+                     "was created with minLod %f, but descriptorType is VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT.", view_state.min_lod);
     }
 
     return skip;
@@ -2182,44 +1424,17 @@ bool CoreChecks::ValidateImageUpdate(VkImageView image_view, VkImageLayout image
 // If the update hits an issue for which the callback returns "true", meaning that the call down the chain should
 //  be skipped, then true is returned.
 // If there is no issue with the update, then false is returned.
-bool CoreChecks::ValidateUpdateDescriptorSets(uint32_t descriptorWriteCount, const VkWriteDescriptorSet* pDescriptorWrites, uint32_t descriptorCopyCount,
-                                      const VkCopyDescriptorSet* pDescriptorCopies, const Location& loc) const {
+bool CoreChecks::ValidateUpdateDescriptorSets(uint32_t descriptorWriteCount, const VkWriteDescriptorSet *pDescriptorWrites,
+                                              uint32_t descriptorCopyCount, const VkCopyDescriptorSet *pDescriptorCopies,
+                                              const Location &loc) const {
     bool skip = false;
     // Validate Write updates
     for (uint32_t i = 0; i < descriptorWriteCount; i++) {
-        const Location write_loc = loc.dot(Field::pDescriptorWrites, i);
-        auto dst_set = pDescriptorWrites[i].dstSet;
-        const auto &set_node = *Get<cvdescriptorset::DescriptorSet>(dst_set);
-        skip |= ValidateWriteUpdate(set_node, pDescriptorWrites[i], write_loc, false);
-
-        const auto *acceleration_structure_khr = vku::FindStructInPNextChain<VkWriteDescriptorSetAccelerationStructureKHR>(pDescriptorWrites[i].pNext);
-        if (acceleration_structure_khr) {
-            for (uint32_t j = 0; j < acceleration_structure_khr->accelerationStructureCount; ++j) {
-                auto as_state = Get<ACCELERATION_STRUCTURE_STATE_KHR>(acceleration_structure_khr->pAccelerationStructures[j]);
-                if (as_state && (as_state->create_infoKHR.sType == VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR &&
-                                    (as_state->create_infoKHR.type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR &&
-                                    as_state->create_infoKHR.type != VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR))) {
-                    const LogObjectList objlist(dst_set, as_state->Handle());
-                    skip |= LogError(
-                        "VUID-VkWriteDescriptorSetAccelerationStructureKHR-pAccelerationStructures-03579", objlist,
-                        write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureKHR, Field::pAccelerationStructures, j),
-                        "was created with %s.", string_VkAccelerationStructureTypeKHR(as_state->create_infoKHR.type));
-                }
-            }
-        }
-
-        const auto *acceleration_structure_nv = vku::FindStructInPNextChain<VkWriteDescriptorSetAccelerationStructureNV>(pDescriptorWrites[i].pNext);
-        if (acceleration_structure_nv) {
-            for (uint32_t j = 0; j < acceleration_structure_nv->accelerationStructureCount; ++j) {
-                auto as_state = Get<ACCELERATION_STRUCTURE_STATE_NV>(acceleration_structure_nv->pAccelerationStructures[j]);
-                if (as_state && (as_state->create_infoNV.sType == VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_NV &&
-                                    as_state->create_infoNV.info.type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_NV)) {
-                    const LogObjectList objlist(dst_set, as_state->Handle());
-                    skip |= LogError("VUID-VkWriteDescriptorSetAccelerationStructureNV-pAccelerationStructures-03748", objlist,
-                        write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureKHR, Field::pAccelerationStructures, j),
-                        "was created with %s.", string_VkAccelerationStructureTypeKHR(as_state->create_infoNV.info.type));
-                }
-            }
+        if (const auto set_node = Get<vvl::DescriptorSet>(pDescriptorWrites[i].dstSet)) {
+            const Location write_loc = loc.dot(Field::pDescriptorWrites, i);
+            const Location dst_set_loc = write_loc.dot(Field::dstSet);
+            vvl::DslErrorSource dsl_error_source(dst_set_loc, pDescriptorWrites[i].dstSet);
+            skip |= ValidateWriteUpdate(*set_node, pDescriptorWrites[i], write_loc, dsl_error_source);
         }
     }
 
@@ -2227,13 +1442,13 @@ bool CoreChecks::ValidateUpdateDescriptorSets(uint32_t descriptorWriteCount, con
         const Location copy_loc = loc.dot(Field::pDescriptorCopies, i);
         skip |= ValidateCopyUpdate(pDescriptorCopies[i], copy_loc);
     }
+
     return skip;
 }
 
-cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationStateTracker *device_data,
-                                                              VkDescriptorSet descriptorSet,
-                                                              const UPDATE_TEMPLATE_STATE *template_state, const void *pData,
-                                                              VkDescriptorSetLayout push_layout) {
+vvl::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationStateTracker &device_data, VkDescriptorSet descriptorSet,
+                                                  const vvl::DescriptorUpdateTemplate *template_state, const void *pData,
+                                                  VkDescriptorSetLayout push_layout) {
     auto const &create_info = template_state->create_info;
     inline_infos.resize(create_info.descriptorUpdateEntryCount);  // Make sure we have one if we need it
     inline_infos_khr.resize(create_info.descriptorUpdateEntryCount);
@@ -2242,11 +1457,12 @@ cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationSt
     VkDescriptorSetLayout effective_dsl = create_info.templateType == VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET
                                               ? create_info.descriptorSetLayout
                                               : push_layout;
-    auto layout_obj = device_data->Get<cvdescriptorset::DescriptorSetLayout>(effective_dsl);
+    auto ds_layout_state = device_data.Get<vvl::DescriptorSetLayout>(effective_dsl);
+    if (!ds_layout_state) return;
 
     // Create a WriteDescriptorSet struct for each template update entry
     for (uint32_t i = 0; i < create_info.descriptorUpdateEntryCount; i++) {
-        auto binding_count = layout_obj->GetDescriptorCountFromBinding(create_info.pDescriptorUpdateEntries[i].dstBinding);
+        auto binding_count = ds_layout_state->GetDescriptorCountFromBinding(create_info.pDescriptorUpdateEntries[i].dstBinding);
         auto binding_being_updated = create_info.pDescriptorUpdateEntries[i].dstBinding;
         auto dst_array_element = create_info.pDescriptorUpdateEntries[i].dstArrayElement;
 
@@ -2260,7 +1476,7 @@ cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationSt
 
             if (dst_array_element >= binding_count) {
                 dst_array_element = 0;
-                binding_being_updated = layout_obj->GetNextValidBinding(binding_being_updated);
+                binding_being_updated = ds_layout_state->GetNextValidBinding(binding_being_updated);
             }
 
             write_entry.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2291,7 +1507,7 @@ cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationSt
                 case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
                     write_entry.pTexelBufferView = reinterpret_cast<VkBufferView *>(update_entry);
                     break;
-                case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT: {
+                case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK: {
                     VkWriteDescriptorSetInlineUniformBlock *inline_info = &inline_infos[i];
                     inline_info->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_INLINE_UNIFORM_BLOCK_EXT;
                     inline_info->pNext = nullptr;
@@ -2323,7 +1539,7 @@ cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationSt
                     break;
                 }
                 default:
-                    assert(0);
+                    assert(false);
                     break;
             }
             dst_array_element++;
@@ -2331,44 +1547,34 @@ cvdescriptorset::DecodedTemplateUpdate::DecodedTemplateUpdate(const ValidationSt
     }
 }
 
-std::string cvdescriptorset::DescriptorSet::StringifySetAndLayout() const {
-    auto layout_handle = layout_->GetDescriptorSetLayout();
-    std::ostringstream str;
-    if (IsPushDescriptor()) {
-        str << "Push Descriptors defined with " << state_data_->FormatHandle(layout_handle);
-    } else {
-        str << state_data_->FormatHandle(GetSet()) << " allocated with " << state_data_->FormatHandle(layout_handle);
-    }
-    return str.str();
-}
-
 // Loop through the write updates to validate for a push descriptor set, ignoring dstSet
-bool CoreChecks::ValidatePushDescriptorsUpdate(const DescriptorSet &push_set, uint32_t descriptorWriteCount,
-                                               const VkWriteDescriptorSet *pDescriptorWrites, const Location &loc) const {
+bool CoreChecks::ValidatePushDescriptorsUpdate(const vvl::DescriptorSet &push_set, uint32_t descriptorWriteCount,
+                                               const VkWriteDescriptorSet *pDescriptorWrites,
+                                               const vvl::DslErrorSource &dsl_error_source, const Location &loc) const {
     bool skip = false;
     for (uint32_t i = 0; i < descriptorWriteCount; i++) {
-        skip |= ValidateWriteUpdate(push_set, pDescriptorWrites[i], loc.dot(Field::pDescriptorWrites, i), true);
+        skip |= ValidateWriteUpdate(push_set, pDescriptorWrites[i], loc.dot(Field::pDescriptorWrites, i), dsl_error_source);
     }
     return skip;
 }
 
 // For the given buffer, verify that its creation parameters are appropriate for the given type
 //  If there's an error, update the error_msg string with details and return false, else return true
-bool CoreChecks::ValidateBufferUsage(const BUFFER_STATE &buffer_state, VkDescriptorType type, const Location &buffer_loc) const {
+bool CoreChecks::ValidateBufferUsage(const vvl::Buffer &buffer_state, VkDescriptorType type, const Location &buffer_loc) const {
     bool skip = false;
     switch (type) {
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
             if (!(buffer_state.usage & VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT)) {
                 skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-08765", buffer_state.Handle(), buffer_loc,
                                  "was created with %s, but descriptorType is VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER.",
-                                 string_VkBufferUsageFlags2KHR(buffer_state.usage).c_str());
+                                 string_VkBufferUsageFlags2(buffer_state.usage).c_str());
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
             if (!(buffer_state.usage & VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT)) {
                 skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-08766", buffer_state.Handle(), buffer_loc,
                                  "was created with %s, but descriptorType is VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER.",
-                                 string_VkBufferUsageFlags2KHR(buffer_state.usage).c_str());
+                                 string_VkBufferUsageFlags2(buffer_state.usage).c_str());
             }
             break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -2376,7 +1582,7 @@ bool CoreChecks::ValidateBufferUsage(const BUFFER_STATE &buffer_state, VkDescrip
             if (!(buffer_state.usage & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)) {
                 skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00330", buffer_state.Handle(), buffer_loc,
                                  "was created with %s, but descriptorType is %s.",
-                                 string_VkBufferUsageFlags2KHR(buffer_state.usage).c_str(), string_VkDescriptorType(type));
+                                 string_VkBufferUsageFlags2(buffer_state.usage).c_str(), string_VkDescriptorType(type));
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
@@ -2384,7 +1590,7 @@ bool CoreChecks::ValidateBufferUsage(const BUFFER_STATE &buffer_state, VkDescrip
             if (!(buffer_state.usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) {
                 skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00331", buffer_state.Handle(), buffer_loc,
                                  "was created with %s, but descriptorType is %s.",
-                                 string_VkBufferUsageFlags2KHR(buffer_state.usage).c_str(), string_VkDescriptorType(type));
+                                 string_VkBufferUsageFlags2(buffer_state.usage).c_str(), string_VkDescriptorType(type));
             }
             break;
         default:
@@ -2396,25 +1602,29 @@ bool CoreChecks::ValidateBufferUsage(const BUFFER_STATE &buffer_state, VkDescrip
 bool CoreChecks::ValidateBufferUpdate(const VkDescriptorBufferInfo &buffer_info, VkDescriptorType type,
                                       const Location &buffer_info_loc) const {
     bool skip = false;
-    const auto &buffer_state = *Get<BUFFER_STATE>(buffer_info.buffer);
-    skip |= ValidateMemoryIsBoundToBuffer(device, buffer_state, buffer_info_loc.dot(Field::buffer),
-                                          "VUID-VkWriteDescriptorSet-descriptorType-00329");
-    skip |= ValidateBufferUsage(buffer_state, type, buffer_info_loc.dot(Field::buffer));
+    // Invalid handles should be caught by the object tracker, but lets make sure not to crash anyways.
+    if (buffer_info.buffer == VK_NULL_HANDLE) return skip;
+    const auto buffer_state = Get<vvl::Buffer>(buffer_info.buffer);
+    ASSERT_AND_RETURN_SKIP(buffer_state);
 
-    if (buffer_info.offset >= buffer_state.createInfo.size) {
+    skip |= ValidateMemoryIsBoundToBuffer(device, *buffer_state, buffer_info_loc.dot(Field::buffer),
+                                          "VUID-VkWriteDescriptorSet-descriptorType-00329");
+    skip |= ValidateBufferUsage(*buffer_state, type, buffer_info_loc.dot(Field::buffer));
+
+    if (buffer_info.offset >= buffer_state->create_info.size) {
         skip |= LogError("VUID-VkDescriptorBufferInfo-offset-00340", buffer_info.buffer, buffer_info_loc.dot(Field::offset),
                          "(%" PRIu64 ") is greater than or equal to buffer size (%" PRIu64 ").", buffer_info.offset,
-                         buffer_state.createInfo.size);
+                         buffer_state->create_info.size);
     }
     if (buffer_info.range != VK_WHOLE_SIZE) {
         if (buffer_info.range == 0) {
             skip |= LogError("VUID-VkDescriptorBufferInfo-range-00341", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                              "is not VK_WHOLE_SIZE and is zero.");
         }
-        if (buffer_info.range > (buffer_state.createInfo.size - buffer_info.offset)) {
+        if (buffer_info.range > (buffer_state->create_info.size - buffer_info.offset)) {
             skip |= LogError("VUID-VkDescriptorBufferInfo-range-00342", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                              "(%" PRIu64 ") is larger than buffer size (%" PRIu64 ") + offset (%" PRIu64 ").", buffer_info.range,
-                             buffer_state.createInfo.size, buffer_info.offset);
+                             buffer_state->create_info.size, buffer_info.offset);
         }
     }
 
@@ -2425,12 +1635,12 @@ bool CoreChecks::ValidateBufferUpdate(const VkDescriptorBufferInfo &buffer_info,
                 LogError("VUID-VkWriteDescriptorSet-descriptorType-00332", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                          "(%" PRIu64 ") is greater than maxUniformBufferRange (%" PRIu32 ") for descriptorType %s.",
                          buffer_info.range, max_ub_range, string_VkDescriptorType(type));
-        } else if (buffer_info.range == VK_WHOLE_SIZE && (buffer_state.createInfo.size - buffer_info.offset) > max_ub_range) {
+        } else if (buffer_info.range == VK_WHOLE_SIZE && (buffer_state->create_info.size - buffer_info.offset) > max_ub_range) {
             skip |=
                 LogError("VUID-VkWriteDescriptorSet-descriptorType-00332", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                          "is VK_WHOLE_SIZE, but the effective range [size (%" PRIu64 ") - offset (%" PRIu64 ") = %" PRIu64
                          "] is greater than maxUniformBufferRange (%" PRIu32 ") for descriptorType %s.",
-                         buffer_state.createInfo.size, buffer_info.offset, buffer_state.createInfo.size - buffer_info.offset,
+                         buffer_state->create_info.size, buffer_info.offset, buffer_state->create_info.size - buffer_info.offset,
                          max_ub_range, string_VkDescriptorType(type));
         }
     } else if (VK_DESCRIPTOR_TYPE_STORAGE_BUFFER == type || VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC == type) {
@@ -2440,223 +1650,95 @@ bool CoreChecks::ValidateBufferUpdate(const VkDescriptorBufferInfo &buffer_info,
                 LogError("VUID-VkWriteDescriptorSet-descriptorType-00333", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                          "(%" PRIu64 ") is greater than maxStorageBufferRange (%" PRIu32 ") for descriptorType %s.",
                          buffer_info.range, max_sb_range, string_VkDescriptorType(type));
-        } else if (buffer_info.range == VK_WHOLE_SIZE && (buffer_state.createInfo.size - buffer_info.offset) > max_sb_range) {
+        } else if (buffer_info.range == VK_WHOLE_SIZE && (buffer_state->create_info.size - buffer_info.offset) > max_sb_range) {
             skip |=
                 LogError("VUID-VkWriteDescriptorSet-descriptorType-00333", buffer_info.buffer, buffer_info_loc.dot(Field::range),
                          "is VK_WHOLE_SIZE, but the effective range [size (%" PRIu64 ") - offset (%" PRIu64 ") = %" PRIu64
                          "] is greater than maxStorageBufferRange (%" PRIu32 ") for descriptorType %s.",
-                         buffer_state.createInfo.size, buffer_info.offset, buffer_state.createInfo.size - buffer_info.offset,
+                         buffer_state->create_info.size, buffer_info.offset, buffer_state->create_info.size - buffer_info.offset,
                          max_sb_range, string_VkDescriptorType(type));
         }
     }
     return skip;
 }
 
-// Verify that the contents of the update are ok, but don't perform actual update
-bool CoreChecks::VerifyCopyUpdateContents(const VkCopyDescriptorSet &update, const DescriptorSet &src_set,
-                                          VkDescriptorType src_type, uint32_t src_index, const DescriptorSet &dst_set,
-                                          VkDescriptorType dst_type, uint32_t dst_index, const Location &copy_loc) const {
-    // Note : Repurposing some Write update error codes here as specific details aren't called out for copy updates like they are
-    // for write updates
-    using DescriptorClass = cvdescriptorset::DescriptorClass;
-    using BufferDescriptor = cvdescriptorset::BufferDescriptor;
-    using ImageDescriptor = cvdescriptorset::ImageDescriptor;
-    using ImageSamplerDescriptor = cvdescriptorset::ImageSamplerDescriptor;
-    using SamplerDescriptor = cvdescriptorset::SamplerDescriptor;
-    using TexelDescriptor = cvdescriptorset::TexelDescriptor;
+bool CoreChecks::ValidateWriteUpdate(const vvl::DescriptorSet &dst_set, const VkWriteDescriptorSet &update,
+                                     const Location &write_loc, const vvl::DslErrorSource &dsl_error_source) const {
     bool skip = false;
-
-    auto device_data = this;
-
-    if (dst_type == VK_DESCRIPTOR_TYPE_SAMPLER) {
-        auto dst_iter = dst_set.FindDescriptor(update.dstBinding, update.dstArrayElement);
-        for (uint32_t di = 0; di < update.descriptorCount; ++di, ++dst_iter) {
-            if (dst_iter.updated() && dst_iter->IsImmutableSampler()) {
-                const LogObjectList objlist(update.srcSet, update.dstSet);
-                skip |= LogError("VUID-VkCopyDescriptorSet-dstBinding-02753", objlist, copy_loc,
-                                 "Attempted copy update to an immutable sampler descriptor.");
-            }
-        }
-    }
-
-    switch (src_set.GetBinding(update.srcBinding)->descriptor_class) {
-        case DescriptorClass::PlainSampler: {
-            auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
-            for (uint32_t di = 0; di < update.descriptorCount; ++di) {
-                if (src_iter.updated()) {
-                    if (!src_iter->IsImmutableSampler()) {
-                        auto update_sampler = static_cast<const SamplerDescriptor &>(*src_iter).GetSampler();
-                        if (!ValidateSampler(update_sampler)) {
-                            const LogObjectList objlist(update.srcSet, update_sampler);
-                            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00325", objlist, copy_loc,
-                                             "Attempted copy update to sampler descriptor with invalid sampler (%s).",
-                                             FormatHandle(update_sampler).c_str());
-                        }
-                    } else {
-                        // TODO : Warn here
-                    }
-                }
-            }
-            break;
-        }
-        case DescriptorClass::ImageSampler: {
-            auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
-            for (uint32_t di = 0; di < update.descriptorCount; ++di, ++src_iter) {
-                if (!src_iter.updated()) continue;
-                auto img_samp_desc = static_cast<const ImageSamplerDescriptor &>(*src_iter);
-                // First validate sampler
-                if (!img_samp_desc.IsImmutableSampler()) {
-                    auto update_sampler = img_samp_desc.GetSampler();
-                    if (!ValidateSampler(update_sampler)) {
-                        const LogObjectList objlist(update.srcSet);
-                        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00325", objlist, copy_loc,
-                                         "Attempted copy update to sampler descriptor with invalid sampler (%s).",
-                                         FormatHandle(update_sampler).c_str());
-                    }
-                } else {
-                    // TODO : Warn here
-                }
-                // Validate image
-                auto image_view = img_samp_desc.GetImageView();
-                auto image_layout = img_samp_desc.GetImageLayout();
-                if (image_view) {
-                    skip |= ValidateImageUpdate(image_view, image_layout, src_type, copy_loc);
-                }
-            }
-            break;
-        }
-        case DescriptorClass::Image: {
-            auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
-            for (uint32_t di = 0; di < update.descriptorCount; ++di, ++src_iter) {
-                if (!src_iter.updated()) continue;
-                auto img_desc = static_cast<const ImageDescriptor &>(*src_iter);
-                auto image_view = img_desc.GetImageView();
-                auto image_layout = img_desc.GetImageLayout();
-                if (image_view) {
-                    skip |= ValidateImageUpdate(image_view, image_layout, src_type, copy_loc);
-                }
-            }
-            break;
-        }
-        case DescriptorClass::TexelBuffer: {
-            auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
-            for (uint32_t di = 0; di < update.descriptorCount; ++di, ++src_iter) {
-                if (!src_iter.updated()) continue;
-                auto buffer_view = static_cast<const TexelDescriptor &>(*src_iter).GetBufferView();
-                if (buffer_view) {
-                    auto bv_state = device_data->Get<BUFFER_VIEW_STATE>(buffer_view);
-                    if (!bv_state) {
-                        const LogObjectList objlist(update.srcSet);
-                        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02994", objlist, copy_loc,
-                                         "Attempted copy update to texel buffer descriptor with invalid buffer view (%s).",
-                                         FormatHandle(buffer_view).c_str());
-                    } else {
-                        auto buffer_state = Get<BUFFER_STATE>(bv_state->create_info.buffer);
-                        if (buffer_state) {
-                            skip |= ValidateBufferUsage(*buffer_state, src_type, copy_loc);
-                        }
-                    }
-                }
-            }
-            break;
-        }
-        case DescriptorClass::GeneralBuffer: {
-            auto src_iter = src_set.FindDescriptor(update.srcBinding, update.srcArrayElement);
-            for (uint32_t di = 0; di < update.descriptorCount; ++di, ++src_iter) {
-                if (!src_iter.updated()) continue;
-                auto buffer_state = static_cast<const BufferDescriptor &>(*src_iter).GetBufferState();
-                if (buffer_state) {
-                    skip |= ValidateBufferUsage(*buffer_state, src_type, copy_loc);
-                }
-            }
-            break;
-        }
-        case DescriptorClass::InlineUniform:
-        case DescriptorClass::AccelerationStructure:
-        case DescriptorClass::Mutable:
-            break;
-        default:
-            assert(0);  // We've already verified update type so should never get here
-            break;
-    }
-    return skip;
-}
-
-// Validate the state for a given write update but don't actually perform the update
-//  If an error would occur for this update, return false and fill in details in error_msg string
-bool CoreChecks::ValidateWriteUpdate(const DescriptorSet &dst_set, const VkWriteDescriptorSet &update, const Location &write_loc,
-                                     bool push) const {
-    bool skip = false;
-    const auto *dst_layout = dst_set.GetLayout().get();
-    // Even if PushDescriptor, the error logging will remove the null Set handle
-    const LogObjectList objlist(update.dstSet, dst_layout->GetDescriptorSetLayout());
+    const vvl::DescriptorSetLayout *dst_layout = dst_set.GetLayout().get();
 
     // Verify dst layout still valid (ObjectLifetimes only checks if null, we check if valid dstSet here)
     if (dst_layout->Destroyed()) {
-        return LogError("VUID-VkWriteDescriptorSet-dstSet-00320", objlist, write_loc.dot(Field::dstSet), "(%s) has been destroyed.",
-                        dst_set.StringifySetAndLayout().c_str());
+        return LogError("VUID-VkWriteDescriptorSet-dstSet-00320", dst_layout->Handle(), dsl_error_source.ds_loc_,
+                        "%s has been destroyed.%s", FormatHandle(dst_layout->Handle()).c_str(),
+                        dsl_error_source.PrintMessage(*this).c_str());
     }
 
     const Location dst_binding_loc = write_loc.dot(Field::dstBinding);
-    if (update.dstBinding > dst_layout->GetMaxBinding()) {
-        return LogError("VUID-VkWriteDescriptorSet-dstBinding-00315", objlist, dst_binding_loc, "(%" PRIu32 ") is larger than %s binding count (%" PRIu32 ").", update.dstBinding, FormatHandle(dst_layout->GetDescriptorSetLayout()).c_str(), dst_layout->GetBindingCount());
+    if (dst_layout->GetBindingCount() == 0) {
+        return LogError("VUID-VkWriteDescriptorSet-dstBinding-10009", dst_layout->Handle(), dsl_error_source.ds_loc_,
+                        "%s was created with bindingCount of zero.%s", FormatHandle(dst_layout->Handle()).c_str(),
+                        dsl_error_source.PrintMessage(*this).c_str());
+    } else if (update.dstBinding > dst_layout->GetMaxBinding()) {
+        return LogError("VUID-VkWriteDescriptorSet-dstBinding-00315", dst_layout->Handle(), dst_binding_loc,
+                        "(%" PRIu32 ") is larger than bindingCount (%" PRIu32 ") used to create %s.%s", update.dstBinding,
+                        dst_layout->GetBindingCount(), FormatHandle(dst_layout->Handle()).c_str(),
+                        dsl_error_source.PrintMessage(*this).c_str());
     }
 
-    const auto &dest = *dst_set.GetBinding(update.dstBinding);
-    if (0 == dest.count) {
-        skip |= LogError("VUID-VkWriteDescriptorSet-dstBinding-00316", objlist, dst_binding_loc,
-                         "(%" PRIu32 ") has VkDescriptorSetLayoutBinding::descriptorCount of zero in %s.", update.dstBinding,
-                         FormatHandle(dst_layout->GetDescriptorSetLayout()).c_str());
+    const vvl::DescriptorBinding *dst_binding = dst_set.GetBinding(update.dstBinding);
+    if (!dst_binding) {
+        // Spec: "Bindings that are not specified have a descriptorCount and stageFlags of zero"
+        // If we can't find the binding, it means it was not in the layout and is same of having a zero descriptorCount
+        skip |=
+            LogError("VUID-VkWriteDescriptorSet-dstBinding-00316", dst_layout->Handle(), dst_binding_loc,
+                     "(%" PRIu32
+                     ") was never set in any VkDescriptorSetLayoutBinding::binding for %s, therefore the descriptorCount value "
+                     "is considered zero.%s",
+                     update.dstBinding, FormatHandle(dst_layout->Handle()).c_str(), dsl_error_source.PrintMessage(*this).c_str());
+        return skip;  // the rest of checks assume a valid DescriptorBinding state
+    } else if (dst_binding->count == 0) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-dstBinding-00316", dst_layout->Handle(), dst_binding_loc,
+                         "(%" PRIu32 ") has VkDescriptorSetLayoutBinding::descriptorCount of zero in %s.%s", update.dstBinding,
+                         FormatHandle(dst_layout->Handle()).c_str(), dsl_error_source.PrintMessage(*this).c_str());
     }
 
-    const auto *used_handle = dst_set.InUse();
-    if (used_handle && !(dest.IsBindless())) {
-        skip |= LogError("VUID-vkUpdateDescriptorSets-None-03047", objlist, dst_binding_loc,
-                         "(%" PRIu32 ") was created with %s, but %s is in use by %s.", update.dstBinding,
-                         string_VkDescriptorBindingFlags(dest.binding_flags).c_str(), FormatHandle(update.dstSet).c_str(),
-                         FormatHandle(*used_handle).c_str());
-    }
-    // We know that binding is valid, verify update and do update on each descriptor
-    if ((dest.type != VK_DESCRIPTOR_TYPE_MUTABLE_EXT) && (dest.type != update.descriptorType)) {
-        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00319", objlist, write_loc.dot(Field::descriptorType),
-                         "(%s) is different from pBinding[%" PRIu32 "].descriptorType (%s) of %s.",
-                         string_VkDescriptorType(update.descriptorType), update.dstBinding, string_VkDescriptorType(dest.type),
-                         dst_set.StringifySetAndLayout().c_str());
-    }
-    if (dest.type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT) {
-        if ((update.dstArrayElement % 4) != 0) {
-            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02219", objlist, dst_binding_loc,
-                             "(%" PRIu32 ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but dstArrayElement is %" PRIu32
-                             ".",
-                             update.dstBinding, update.dstArrayElement);
-        }
-        if ((update.descriptorCount % 4) != 0) {
-            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02220", objlist, dst_binding_loc,
-                             "(%" PRIu32 ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but descriptorCount is %" PRIu32
-                             ".",
-                             update.dstBinding, update.descriptorCount);
-        }
-        const auto *write_inline_info = vku::FindStructInPNextChain<VkWriteDescriptorSetInlineUniformBlock>(update.pNext);
-        if (!write_inline_info) {
-            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02221", objlist, dst_binding_loc,
-                             "(%" PRIu32
-                             ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but there is no "
-                             "VkWriteDescriptorSetInlineUniformBlock in the pNext chain.",
-                             update.dstBinding);
-        } else if (write_inline_info->dataSize != update.descriptorCount) {
-            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02221", objlist,
-                             write_loc.pNext(Struct::VkWriteDescriptorSetInlineUniformBlock, Field::dataSize),
-                             "(%" PRIu32 ") is different then descriptorCount (%" PRIu32 "), but dstBinding (%" PRIu32
-                             ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT.",
-                             write_inline_info->dataSize, update.descriptorCount, update.dstBinding);
-        } else if ((write_inline_info->dataSize % 4) != 0) {
-            skip |= LogError("VUID-VkWriteDescriptorSetInlineUniformBlock-dataSize-02222", objlist,
-                             write_loc.pNext(Struct::VkWriteDescriptorSetInlineUniformBlock, Field::dataSize), "is %" PRIu32 ".",
-                             write_inline_info->dataSize);
+    if (!vvl::IsBindless(dst_binding->binding_flags)) {
+        if (const auto *used_handle = dst_set.InUse()) {
+            const LogObjectList objlist(update.dstSet, dst_layout->Handle());
+            skip |= LogError("VUID-vkUpdateDescriptorSets-None-03047", objlist, dst_binding_loc,
+                             "(%" PRIu32 ") was created with %s, but %s is in use by %s.", update.dstBinding,
+                             string_VkDescriptorBindingFlags(dst_binding->binding_flags).c_str(),
+                             FormatHandle(update.dstSet).c_str(), FormatHandle(*used_handle).c_str());
         }
     }
 
-    if (update.descriptorCount > 0) {
+    if (dst_binding->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
+        // Check if the new descriptor descriptor type is in the list of allowed mutable types for this binding
+        if (!dst_layout->IsTypeMutable(update.descriptorType, update.dstBinding)) {
+            skip |=
+                LogError("VUID-VkWriteDescriptorSet-dstSet-04611", dst_layout->Handle(), write_loc.dot(Field::dstBinding),
+                         "(%" PRIu32
+                         ") is of type VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but the new descriptorType (%s) was not in "
+                         "VkMutableDescriptorTypeListEXT::pDescriptorTypes (%s).%s",
+                         update.dstBinding, string_VkDescriptorType(update.descriptorType),
+                         dst_layout->PrintMutableTypes(update.dstBinding).c_str(), dsl_error_source.PrintMessage(*this).c_str());
+        }
+    } else if (dst_binding->type != update.descriptorType) {
+        skip |=
+            LogError("VUID-VkWriteDescriptorSet-descriptorType-00319", dst_layout->Handle(), write_loc.dot(Field::descriptorType),
+                     "(%s) is different from pBindings[%" PRIu32 "].descriptorType (%s) of %s.%s",
+                     string_VkDescriptorType(update.descriptorType), update.dstBinding, string_VkDescriptorType(dst_binding->type),
+                     FormatHandle(dst_layout->Handle()).c_str(), dsl_error_source.PrintMessage(*this).c_str());
+    }
+
+    skip |= ValidateWriteUpdateDescriptorType(update, write_loc);
+
+    // descriptorCount must be greater than 0
+    if (update.descriptorCount == 0) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorCount-arraylength", device, write_loc.dot(Field::descriptorCount),
+                         "is zero.");
+    } else {
         // Save first binding information and error if something different is found
         auto current_iter = dst_set.FindBinding(update.dstBinding);
         VkShaderStageFlags stage_flags = (*current_iter)->stage_flags;
@@ -2675,19 +1757,30 @@ bool CoreChecks::ValidateWriteUpdate(const DescriptorSet &dst_set, const VkWrite
             if (current_binding->count > 0) {
                 // Check for consistent stageFlags and descriptorType
                 if ((current_binding->stage_flags != stage_flags) || (current_binding->type != descriptor_type)) {
+                    std::stringstream extra;
+                    // If using inline, easy to go outside of its range and not realize you are in the next descriptor
+                    if (descriptor_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+                        extra << " For inline uniforms blocks, you might have your VkWriteDescriptorSet::dstArrayElement ("
+                              << update.dstArrayElement << ") + VkWriteDescriptorSet::descriptorCount (" << update.descriptorCount
+                              << ") larger than your VkDescriptorSetLayoutBinding::descriptorCount so this is trying to update the "
+                                 "next binding.";
+                    }
+
+                    const LogObjectList objlist(update.dstSet, dst_layout->Handle());
                     skip |= LogError(
                         "VUID-VkWriteDescriptorSet-descriptorCount-00317", objlist, write_loc,
-                        "binding #%" PRIu32 " (started on dstBinding [%" PRIu32 "] plus %" PRIu32
-                        " descriptors offset) has stageFlags of %s and descriptorType of %s, but previous binding was %s and %s.",
+                        "binding #%" PRIu32 " (started on dstBinding [%" PRIu32 "] + %" PRIu32
+                        " descriptors offset) has stageFlags of %s and descriptorType of %s, but previous binding was %s and %s.%s",
                         current_binding->binding, update.dstBinding, i,
                         string_VkShaderStageFlags(current_binding->stage_flags).c_str(),
                         string_VkDescriptorType(current_binding->type), string_VkShaderStageFlags(stage_flags).c_str(),
-                        string_VkDescriptorType(descriptor_type));
+                        string_VkDescriptorType(descriptor_type), extra.str().c_str());
                 }
                 // Check if all immutableSamplers or not
                 if (current_binding->has_immutable_samplers != immutable_samplers) {
+                    const LogObjectList objlist(update.dstSet, dst_layout->Handle());
                     skip |= LogError("VUID-VkWriteDescriptorSet-descriptorCount-00318", objlist, write_loc,
-                                     "binding #%" PRIu32 " (started on dstBinding [%" PRIu32 "] plus %" PRIu32
+                                     "binding #%" PRIu32 " (started on dstBinding [%" PRIu32 "] + %" PRIu32
                                      " descriptors offset) %s Immutable Samplers, which is different from the previous binding.",
                                      current_binding->binding, update.dstBinding, i,
                                      current_binding->has_immutable_samplers ? "has" : "doesn't have");
@@ -2705,31 +1798,212 @@ bool CoreChecks::ValidateWriteUpdate(const DescriptorSet &dst_set, const VkWrite
         return skip;  // consistency will likley be wrong if already bad
     }
 
-    if (dest.IsVariableCount()) {
+    if (dst_binding->IsVariableCount()) {
         if ((update.dstArrayElement + update.descriptorCount) > dst_set.GetVariableDescriptorCount()) {
+            // Can't use Variable Count with PushDescriptors
+            const LogObjectList objlist(update.dstSet, dst_layout->Handle());
             skip |= LogError("VUID-VkWriteDescriptorSet-dstArrayElement-00321", objlist, write_loc.dot(Field::dstArrayElement),
                              "(%" PRIu32 ") + descriptorCount (%" PRIu32 ") is larger than (%" PRIu32 ") for dstBinding (%" PRIu32
-                             ") in %s.",
+                             ") in %s (allocated with %s).",
                              update.dstArrayElement, update.descriptorCount, dst_set.GetVariableDescriptorCount(),
-                             update.dstBinding, dst_set.StringifySetAndLayout().c_str());
+                             update.dstBinding, FormatHandle(dst_set.Handle()).c_str(), FormatHandle(dst_layout->Handle()).c_str());
         }
     } else {
-        skip |= VerifyUpdateConsistency(dst_set, update.dstBinding, update.dstArrayElement, update.descriptorCount,
-                                        "VUID-VkWriteDescriptorSet-dstArrayElement-00321", write_loc.dot(Field::dstBinding));
+        skip |= VerifyUpdateConsistency(dst_set, update.dstBinding, update.dstArrayElement, update.descriptorCount, false,
+                                        dsl_error_source.ds_loc_);
     }
 
-    auto start_idx = dst_set.GetGlobalIndexRangeFromBinding(update.dstBinding).start + update.dstArrayElement;
+    // The pipeline_layout is there for PushDescriptors as the proxy VkDescriptorSet comes from there and not update.dstSet
+    const bool is_push_descriptor = dsl_error_source.pipeline_layout_handle_ != VK_NULL_HANDLE;
     // Update is within bounds and consistent so last step is to validate update contents
-    skip |= VerifyWriteUpdateContents(dst_set, update, start_idx, write_loc, push);
+    skip |= VerifyWriteUpdateContents(dst_set, update, write_loc, is_push_descriptor);
 
-    if (dest.type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
-        // Check if the new descriptor descriptor type is in the list of allowed mutable types for this binding
-        if (!dst_set.Layout().IsTypeMutable(update.descriptorType, update.dstBinding)) {
-            skip |= LogError("VUID-VkWriteDescriptorSet-dstSet-04611", objlist, dst_binding_loc,
-                             "(%" PRIu32
-                             ") is of type VK_DESCRIPTOR_TYPE_MUTABLE_EXT, but the new descriptorType (%s) was not in "
-                             "VkMutableDescriptorTypeListEXT::pDescriptorTypes.",
-                             update.dstBinding, string_VkDescriptorType(update.descriptorType));
+    return skip;
+}
+
+bool CoreChecks::ValidateWriteUpdateDescriptorType(const VkWriteDescriptorSet &update, const Location &write_loc) const {
+    bool skip = false;
+    // Always used unless dealing with Mutable where the type is found in the vvl::DescriptorBinding
+    const VkDescriptorType descriptor_type = update.descriptorType;
+
+    // VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER and VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER
+    // Valid bufferView handles are checked in ObjectLifetimes::ValidateDescriptorWrite.
+    if (descriptor_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+        skip |= ValidateWriteUpdateInlineUniformBlock(update, write_loc);
+    } else if (descriptor_type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
+        skip |= ValidateWriteUpdateAccelerationStructureKHR(update, write_loc);
+    } else if (descriptor_type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV) {
+        skip |= ValidateWriteUpdateAccelerationStructureNV(update, write_loc);
+    } else if (IsValueIn(descriptor_type, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                           VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC})) {
+        skip |= ValidateWriteUpdateBufferInfo(update, write_loc);
+    } else if (IsValueIn(descriptor_type,
+                         {VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT})) {
+        if (update.pImageInfo == nullptr) {
+            const char *vuid =
+                (write_loc.function == Func::vkCmdPushDescriptorSet || write_loc.function == Func::vkCmdPushDescriptorSetKHR)
+                    ? "VUID-vkCmdPushDescriptorSet-pDescriptorWrites-06494"
+                : (write_loc.function == Func::vkCmdPushDescriptorSet2 || write_loc.function == Func::vkCmdPushDescriptorSet2KHR)
+                    ? "VUID-VkPushDescriptorSetInfo-pDescriptorWrites-06494"
+                    : "VUID-vkUpdateDescriptorSets-pDescriptorWrites-06493";
+            skip |= LogError(vuid, device, write_loc.dot(Field::descriptorType), "is %s but pImageInfo is NULL.",
+                             string_VkDescriptorType(descriptor_type));
+        }
+    }
+
+    return skip;
+}
+
+bool CoreChecks::ValidateWriteUpdateBufferInfo(const VkWriteDescriptorSet &update, const Location &write_loc) const {
+    bool skip = false;
+    const VkDescriptorType descriptor_type = update.descriptorType;
+    if (!update.pBufferInfo) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00324", device, write_loc.dot(Field::descriptorType),
+                         "is %s but pBufferInfo is NULL.", string_VkDescriptorType(descriptor_type));
+        return skip;
+    }
+
+    const VkDeviceSize uniform_alignment = phys_dev_props.limits.minUniformBufferOffsetAlignment;
+    const VkDeviceSize storage_alignment = phys_dev_props.limits.minStorageBufferOffsetAlignment;
+
+    for (uint32_t i = 0; i < update.descriptorCount; ++i) {
+        const auto &buffer_info = update.pBufferInfo[i];
+
+        if (enabled_features.nullDescriptor) {
+            if (buffer_info.buffer == VK_NULL_HANDLE && (buffer_info.offset != 0 || buffer_info.range != VK_WHOLE_SIZE)) {
+                skip |= LogError("VUID-VkDescriptorBufferInfo-buffer-02999", device,
+                                 write_loc.dot(Field::pBufferInfo, i).dot(Field::buffer),
+                                 "is VK_NULL_HANDLE, but offset (%" PRIu64 ") is not zero and range (%" PRIu64
+                                 ") is not VK_WHOLE_SIZE when descriptorType is %s.",
+                                 buffer_info.offset, buffer_info.range, string_VkDescriptorType(descriptor_type));
+            }
+        }
+
+        if (IsValueIn(descriptor_type, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC})) {
+            if (SafeModulo(buffer_info.offset, uniform_alignment) != 0) {
+                skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00327", device,
+                                 write_loc.dot(Field::pBufferInfo, i).dot(Field::offset),
+                                 "(%" PRIu64 ") must be a multiple of device limit minUniformBufferOffsetAlignment (%" PRIu64
+                                 ") when descriptorType is %s.",
+                                 buffer_info.offset, uniform_alignment, string_VkDescriptorType(descriptor_type));
+            }
+        } else if (IsValueIn(descriptor_type, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC})) {
+            if (SafeModulo(buffer_info.offset, storage_alignment) != 0) {
+                skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00328", device,
+                                 write_loc.dot(Field::pBufferInfo, i).dot(Field::offset),
+                                 "(%" PRIu64 ") must be a multiple of device limit minStorageBufferOffsetAlignment (%" PRIu64
+                                 ") when descriptorType is %s.",
+                                 buffer_info.offset, storage_alignment, string_VkDescriptorType(descriptor_type));
+            }
+        }
+    }
+
+    return skip;
+}
+
+bool CoreChecks::ValidateWriteUpdateInlineUniformBlock(const VkWriteDescriptorSet &update, const Location &write_loc) const {
+    bool skip = false;
+    if ((update.dstArrayElement % 4) != 0) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02219", device, write_loc.dot(Field::dstBinding),
+                         "(%" PRIu32 ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but dstArrayElement (%" PRIu32
+                         ") is not a multiple of 4.",
+                         update.dstBinding, update.dstArrayElement);
+    }
+    if ((update.descriptorCount % 4) != 0) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02220", device, write_loc.dot(Field::dstBinding),
+                         "(%" PRIu32 ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but descriptorCount (%" PRIu32
+                         ") is not a multiple of 4.",
+                         update.dstBinding, update.descriptorCount);
+    }
+    const auto *write_inline_info = vku::FindStructInPNextChain<VkWriteDescriptorSetInlineUniformBlock>(update.pNext);
+    if (!write_inline_info) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02221", device, write_loc.dot(Field::dstBinding),
+                         "(%" PRIu32
+                         ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but there is no "
+                         "VkWriteDescriptorSetInlineUniformBlock in the pNext chain.",
+                         update.dstBinding);
+    } else if (write_inline_info->dataSize != update.descriptorCount) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02221", device,
+                         write_loc.pNext(Struct::VkWriteDescriptorSetInlineUniformBlock, Field::dataSize),
+                         "(%" PRIu32 ") is different then descriptorCount (%" PRIu32 "), but dstBinding (%" PRIu32
+                         ") is of type VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK.",
+                         write_inline_info->dataSize, update.descriptorCount, update.dstBinding);
+    } else if ((write_inline_info->dataSize % 4) != 0) {
+        skip |= LogError("VUID-VkWriteDescriptorSetInlineUniformBlock-dataSize-02222", device,
+                         write_loc.pNext(Struct::VkWriteDescriptorSetInlineUniformBlock, Field::dataSize), "is %" PRIu32 ".",
+                         write_inline_info->dataSize);
+    }
+    return skip;
+}
+
+bool CoreChecks::ValidateWriteUpdateAccelerationStructureKHR(const VkWriteDescriptorSet &update, const Location &write_loc) const {
+    bool skip = false;
+
+    const auto *pnext_struct = vku::FindStructInPNextChain<VkWriteDescriptorSetAccelerationStructureKHR>(update.pNext);
+    if (!pnext_struct) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02382", device, write_loc.dot(Field::descriptorType),
+                         "is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, but the pNext chain doesn't include "
+                         "VkWriteDescriptorSetAccelerationStructureKHR.");
+        return skip;
+    }
+
+    if (pnext_struct->accelerationStructureCount != update.descriptorCount) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02382", device,
+                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureKHR, Field::accelerationStructureCount),
+                         "(%" PRIu32 ") is not equal to descriptorCount (%" PRIu32 ").", pnext_struct->accelerationStructureCount,
+                         update.descriptorCount);
+    }
+
+    for (uint32_t j = 0; j < pnext_struct->accelerationStructureCount; ++j) {
+        if (pnext_struct->pAccelerationStructures[j] == VK_NULL_HANDLE && !enabled_features.nullDescriptor) {
+            skip |=
+                LogError("VUID-VkWriteDescriptorSetAccelerationStructureKHR-pAccelerationStructures-03580", device,
+                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureKHR, Field::pAccelerationStructures, j),
+                         "is VK_NULL_HANDLE but the nullDescriptor feature was not enabled.");
+        }
+
+        auto as_state = Get<vvl::AccelerationStructureKHR>(pnext_struct->pAccelerationStructures[j]);
+        if (!as_state) continue;
+        if (as_state->create_info.type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR &&
+            as_state->create_info.type != VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR) {
+            skip |=
+                LogError("VUID-VkWriteDescriptorSetAccelerationStructureKHR-pAccelerationStructures-03579", as_state->Handle(),
+                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureKHR, Field::pAccelerationStructures, j),
+                         "was created with %s.", string_VkAccelerationStructureTypeKHR(as_state->create_info.type));
+        }
+    }
+
+    return skip;
+}
+
+bool CoreChecks::ValidateWriteUpdateAccelerationStructureNV(const VkWriteDescriptorSet &update, const Location &write_loc) const {
+    bool skip = false;
+
+    const auto *pnext_struct = vku::FindStructInPNextChain<VkWriteDescriptorSetAccelerationStructureNV>(update.pNext);
+    if (!pnext_struct || (pnext_struct->accelerationStructureCount != update.descriptorCount)) {
+        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-03817", device, write_loc,
+                         "If descriptorType is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV, the pNext"
+                         "chain must include a VkWriteDescriptorSetAccelerationStructureNV structure whose "
+                         "accelerationStructureCount %" PRIu32 " member equals descriptorCount %" PRIu32 ".",
+                         pnext_struct ? pnext_struct->accelerationStructureCount : -1, update.descriptorCount);
+        return skip;
+    }
+
+    for (uint32_t j = 0; j < pnext_struct->accelerationStructureCount; ++j) {
+        if (pnext_struct->pAccelerationStructures[j] == VK_NULL_HANDLE && !enabled_features.nullDescriptor) {
+            skip |=
+                LogError("VUID-VkWriteDescriptorSetAccelerationStructureNV-pAccelerationStructures-03749", device,
+                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureNV, Field::pAccelerationStructures, j),
+                         "is VK_NULL_HANDLE, but the nullDescriptor feature is not enabled.");
+        }
+        auto as_state = Get<vvl::AccelerationStructureNV>(pnext_struct->pAccelerationStructures[j]);
+        if (!as_state) continue;
+        if (as_state->create_info.info.type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_NV) {
+            skip |=
+                LogError("VUID-VkWriteDescriptorSetAccelerationStructureNV-pAccelerationStructures-03748", as_state->Handle(),
+                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureNV, Field::pAccelerationStructures, j),
+                         "was created with %s.", string_VkAccelerationStructureTypeKHR(as_state->create_info.info.type));
         }
     }
 
@@ -2737,60 +2011,69 @@ bool CoreChecks::ValidateWriteUpdate(const DescriptorSet &dst_set, const VkWrite
 }
 
 // Verify that the contents of the update are ok, but don't perform actual update
-bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const VkWriteDescriptorSet &update, const uint32_t index,
-                                           const Location &write_loc, bool push) const {
-    using ImageSamplerDescriptor = cvdescriptorset::ImageSamplerDescriptor;
+bool CoreChecks::VerifyWriteUpdateContents(const vvl::DescriptorSet &dst_set, const VkWriteDescriptorSet &update,
+                                           const Location &write_loc, bool is_push_descriptor) const {
     bool skip = false;
 
     switch (update.descriptorType) {
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
+            if (!update.pImageInfo) break;
             auto iter = dst_set.FindDescriptor(update.dstBinding, update.dstArrayElement);
             for (uint32_t di = 0; di < update.descriptorCount && !iter.AtEnd(); ++di, ++iter) {
+                const vvl::ImageSamplerDescriptor &desc = (const vvl::ImageSamplerDescriptor &)*iter;
+                const Location image_info_loc = write_loc.dot(Field::pImageInfo, di);
                 // Validate image
                 const VkImageView image_view = update.pImageInfo[di].imageView;
                 if (image_view == VK_NULL_HANDLE) {
+                    if (desc.IsImmutableSampler()) {
+                        // Only hit if using nullDescriptor
+                        const LogObjectList objlist(update.dstSet, desc.GetSampler());
+                        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-09506", objlist,
+                                         image_info_loc.dot(Field::imageView), "is VK_NULL_HANDLE.");
+                    }
                     continue;
                 }
-                auto image_layout = update.pImageInfo[di].imageLayout;
-                auto sampler = update.pImageInfo[di].sampler;
-                auto iv_state = Get<IMAGE_VIEW_STATE>(image_view);
-                const ImageSamplerDescriptor &desc = (const ImageSamplerDescriptor &)*iter;
+                const VkImageLayout image_layout = update.pImageInfo[di].imageLayout;
+                const VkSampler sampler = update.pImageInfo[di].sampler;
+                auto iv_state = Get<vvl::ImageView>(image_view);
+                ASSERT_AND_CONTINUE(iv_state);
 
                 const auto *image_state = iv_state->image_state.get();
-                skip |= ValidateImageUpdate(image_view, image_layout, update.descriptorType, write_loc.dot(Field::pImageInfo, di));
+                skip |= ValidateImageUpdate(*iv_state, image_layout, update.descriptorType, image_info_loc);
 
-                if (IsExtEnabled(device_extensions.vk_khr_sampler_ycbcr_conversion)) {
-                    if (desc.IsImmutableSampler()) {
-                        auto sampler_state = Get<SAMPLER_STATE>(desc.GetSampler());
-                        if (iv_state && sampler_state) {
-                            if (iv_state->samplerConversion != sampler_state->samplerConversion) {
-                                const LogObjectList objlist(update.dstSet, desc.GetSampler(), iv_state->image_view());
-                                skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-01948", objlist, write_loc,
-                                                 "Attempted write update to combined image sampler and image view and sampler "
-                                                 "YCbCr conversions are not identical.");
-                            }
+                if (desc.IsImmutableSampler()) {
+                    auto sampler_state = Get<vvl::Sampler>(desc.GetSampler());
+                    if (iv_state && sampler_state) {
+                        if (iv_state->samplerConversion != sampler_state->samplerConversion) {
+                            const LogObjectList objlist(update.dstSet, desc.GetSampler(), iv_state->Handle());
+                            skip |= LogError(
+                                "VUID-VkWriteDescriptorSet-descriptorType-01948", objlist, image_info_loc.dot(Field::sampler),
+                                "was created with %s which is not identical to %s that was used to create the imageView.",
+                                FormatHandle(iv_state->samplerConversion).c_str(),
+                                FormatHandle(sampler_state->samplerConversion).c_str());
                         }
-                    } else if (iv_state && (iv_state->samplerConversion != VK_NULL_HANDLE)) {
-                        const LogObjectList objlist(update.dstSet, iv_state->image_view());
-                        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02738", objlist, write_loc.dot(Field::dstSet),
-                                         "is bound to image view that includes a YCbCr conversion, it must have been allocated "
-                                         "with a layout that includes an immutable sampler.");
                     }
+                } else if (iv_state && (iv_state->samplerConversion != VK_NULL_HANDLE)) {
+                    const LogObjectList objlist(update.dstSet, iv_state->Handle());
+                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02738", objlist, write_loc.dot(Field::dstSet),
+                                     "is bound to image view that includes a YCbCr conversion, it must have been allocated "
+                                     "with a layout that includes an immutable sampler.");
                 }
+
                 // If there is an immutable sampler then |sampler| isn't used, so the following VU does not apply.
-                if (sampler && !desc.IsImmutableSampler() && vkuFormatIsMultiplane(image_state->createInfo.format)) {
+                if (sampler && !desc.IsImmutableSampler() && vkuFormatIsMultiplane(image_state->create_info.format)) {
                     // multiplane formats must be created with mutable format bit
-                    const VkFormat image_format = image_state->createInfo.format;
-                    if (0 == (image_state->createInfo.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
-                        const LogObjectList objlist(update.dstSet, image_state->image());
+                    const VkFormat image_format = image_state->create_info.format;
+                    if (0 == (image_state->create_info.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
+                        const LogObjectList objlist(update.dstSet, image_state->Handle());
                         skip |= LogError("VUID-VkDescriptorImageInfo-sampler-01564", objlist, write_loc,
                                          "combined image sampler is a multi-planar format %s and was created with %s.",
                                          string_VkFormat(image_format),
-                                         string_VkImageCreateFlags(image_state->createInfo.flags).c_str());
+                                         string_VkImageCreateFlags(image_state->create_info.flags).c_str());
                     }
                     const VkImageAspectFlags image_aspect = iv_state->create_info.subresourceRange.aspectMask;
                     if (!IsValidPlaneAspect(image_format, image_aspect)) {
-                        const LogObjectList objlist(update.dstSet, image_state->image(), iv_state->image_view());
+                        const LogObjectList objlist(update.dstSet, image_state->Handle(), iv_state->Handle());
                         skip |= LogError("VUID-VkDescriptorImageInfo-sampler-01564", objlist, write_loc,
                                          "combined image sampler is a multi-planar format %s and imageView aspectMask is %s.",
                                          string_VkFormat(image_format), string_VkImageAspectFlags(image_aspect).c_str());
@@ -2798,11 +2081,10 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
                 }
 
                 // Verify portability
-                auto sampler_state = Get<SAMPLER_STATE>(sampler);
-                if (sampler_state) {
+                if (auto sampler_state = Get<vvl::Sampler>(sampler)) {
                     if (IsExtEnabled(device_extensions.vk_khr_portability_subset)) {
-                        if ((VK_FALSE == enabled_features.portability_subset_features.mutableComparisonSamplers) &&
-                            (VK_FALSE != sampler_state->createInfo.compareEnable)) {
+                        if ((VK_FALSE == enabled_features.mutableComparisonSamplers) &&
+                            (VK_FALSE != sampler_state->create_info.compareEnable)) {
                             skip |= LogError("VUID-VkDescriptorImageInfo-mutableComparisonSamplers-04450", device, write_loc,
                                              "(portability error): sampler comparison not available.");
                         }
@@ -2812,18 +2094,31 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
         }
             [[fallthrough]];
         case VK_DESCRIPTOR_TYPE_SAMPLER: {
+            if (!update.pImageInfo) break;
             auto iter = dst_set.FindDescriptor(update.dstBinding, update.dstArrayElement);
             for (uint32_t di = 0; di < update.descriptorCount && !iter.AtEnd(); ++di, ++iter) {
-                const auto &desc = *iter;
+                const Location image_info_loc = write_loc.dot(Field::pImageInfo, di);
+                const vvl::SamplerDescriptor &desc = (const vvl::SamplerDescriptor &)*iter;
+                // Because we need the descriptor state, can't use the ValidateObject() in ObjectTracker
                 if (!desc.IsImmutableSampler()) {
-                    if (!ValidateSampler(update.pImageInfo[di].sampler)) {
-                        const LogObjectList objlist(update.dstSet, update.pImageInfo[di].sampler);
-                        skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00325", objlist, write_loc,
-                                         "Attempted write update to sampler descriptor with invalid sample (%s).",
-                                         FormatHandle(update.pImageInfo[di].sampler).c_str());
+                    const VkSampler sampler_handle = update.pImageInfo[di].sampler;
+                    if (Get<vvl::Sampler>(sampler_handle).get() == nullptr) {
+                        if (sampler_handle == VK_NULL_HANDLE) {
+                            const LogObjectList objlist(update.dstSet);
+                            skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-00325", objlist,
+                                             image_info_loc.dot(Field::sampler),
+                                             "is VK_NULL_HANDLE but must be valid for a descriptorType of %s.",
+                                             string_VkDescriptorType(update.descriptorType));
+                        } else {
+                            const LogObjectList objlist(update.dstSet, update.pImageInfo[di].sampler);
+                            skip |= LogError("VUID-vkUpdateDescriptorSets-pDescriptorWrites-06238", objlist,
+                                             image_info_loc.dot(Field::sampler),
+                                             "(%s) is an invalid sampler, most likely was created from a different VkDevice.",
+                                             FormatHandle(update.pImageInfo[di].sampler).c_str());
+                        }
                     }
-                } else if (update.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER && !push) {
-                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02752", update.dstSet, write_loc,
+                } else if (update.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER && !is_push_descriptor) {
+                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02752", update.dstSet, image_info_loc,
                                      "Attempted write update to an immutable sampler descriptor.");
                 }
             }
@@ -2834,12 +2129,13 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
         case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
         case VK_DESCRIPTOR_TYPE_SAMPLE_WEIGHT_IMAGE_QCOM:
         case VK_DESCRIPTOR_TYPE_BLOCK_MATCH_IMAGE_QCOM: {
+            if (!update.pImageInfo) break;
             for (uint32_t di = 0; di < update.descriptorCount; ++di) {
                 const VkImageView image_view = update.pImageInfo[di].imageView;
                 auto image_layout = update.pImageInfo[di].imageLayout;
-                if (image_view) {
+                if (auto iv_state = Get<vvl::ImageView>(image_view)) {
                     skip |=
-                        ValidateImageUpdate(image_view, image_layout, update.descriptorType, write_loc.dot(Field::pImageInfo, di));
+                        ValidateImageUpdate(*iv_state, image_layout, update.descriptorType, write_loc.dot(Field::pImageInfo, di));
                 }
             }
             break;
@@ -2847,28 +2143,28 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
             for (uint32_t di = 0; di < update.descriptorCount; ++di) {
-                const VkBufferView buffer_view = update.pTexelBufferView[di];
-                if (buffer_view == VK_NULL_HANDLE) {
-                    continue;
-                }
-                auto bv_state = Get<BUFFER_VIEW_STATE>(buffer_view);
+                const VkBufferView buffer_view_handle = update.pTexelBufferView[di];
+                if (buffer_view_handle == VK_NULL_HANDLE) continue;
+
+                auto bv_state = Get<vvl::BufferView>(buffer_view_handle);
                 if (!bv_state) {
-                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02994", device, write_loc,
-                                     "Attempted write update to texel buffer descriptor with invalid buffer view (%s).",
-                                     FormatHandle(buffer_view).c_str());
+                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02994", device,
+                                     write_loc.dot(Field::pTexelBufferView, di),
+                                     "(%s) is an invalid VkBufferView (while trying to update a descriptorType of %s).",
+                                     FormatHandle(buffer_view_handle).c_str(), string_VkDescriptorType(update.descriptorType));
                     break;
                 }
-                auto buffer = bv_state->create_info.buffer;
-                auto buffer_state = Get<BUFFER_STATE>(buffer);
+                const VkBuffer buffer_handle = bv_state->create_info.buffer;
+                auto buffer_state = Get<vvl::Buffer>(buffer_handle);
                 // Verify that buffer underlying the view hasn't been destroyed prematurely
                 if (!buffer_state) {
-                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02994", device, write_loc,
-                                     "Attempted write update to texel buffer descriptor with invalid buffer (%s).",
-                                     FormatHandle(buffer).c_str());
+                    skip |= LogError("VUID-VkWriteDescriptorSet-descriptorType-02994", buffer_view_handle,
+                                     write_loc.dot(Field::pTexelBufferView, di),
+                                     "was craated with an invalid buffer %s (while trying to update a descriptorType of %s).",
+                                     FormatHandle(buffer_handle).c_str(), string_VkDescriptorType(update.descriptorType));
                     break;
                 }
-                skip |= ValidateBufferUsage(*buffer_state, update.descriptorType,
-                                            write_loc.dot(Field::pBufferInfo, di).dot(Field::buffer));
+                skip |= ValidateBufferUsage(*buffer_state, update.descriptorType, write_loc.dot(Field::pTexelBufferView, di));
             }
             break;
         }
@@ -2876,23 +2172,21 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: {
+            if (!update.pBufferInfo) break;
             for (uint32_t di = 0; di < update.descriptorCount; ++di) {
-                if (update.pBufferInfo[di].buffer) {
-                    skip |=
-                        ValidateBufferUpdate(update.pBufferInfo[di], update.descriptorType, write_loc.dot(Field::pBufferInfo, di));
-                }
+                skip |= ValidateBufferUpdate(update.pBufferInfo[di], update.descriptorType, write_loc.dot(Field::pBufferInfo, di));
             }
             break;
         }
-        case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT:
+        case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
             break;
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV: {
             const auto *acc_info = vku::FindStructInPNextChain<VkWriteDescriptorSetAccelerationStructureNV>(update.pNext);
+            if (!acc_info) break;
             for (uint32_t di = 0; di < update.descriptorCount; ++di) {
                 VkAccelerationStructureNV as = acc_info->pAccelerationStructures[di];
-                auto as_state = Get<ACCELERATION_STRUCTURE_STATE_NV>(as);
                 // nullDescriptor feature allows this to be VK_NULL_HANDLE
-                if (as_state) {
+                if (auto as_state = Get<vvl::AccelerationStructureNV>(as)) {
                     skip |= VerifyBoundMemoryIsValid(
                         as_state->MemState(), LogObjectList(as), as_state->Handle(),
                         write_loc.pNext(Struct::VkWriteDescriptorSetAccelerationStructureNV, Field::pAccelerationStructures, di),
@@ -2903,39 +2197,32 @@ bool CoreChecks::VerifyWriteUpdateContents(const DescriptorSet &dst_set, const V
         } break;
         // KHR acceleration structures don't require memory to be bound manually to them.
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
-            break;
-        default:
-            assert(0);  // We've already verified update type so should never get here
+        case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
+        case VK_DESCRIPTOR_TYPE_MAX_ENUM:
             break;
     }
     return skip;
 }
 
-bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer commandBuffer,
-                                                                 VkPipelineBindPoint pipelineBindPoint, VkPipelineLayout layout,
-                                                                 uint32_t firstSet, uint32_t setCount,
-                                                                 const uint32_t *pBufferIndices, const VkDeviceSize *pOffsets,
-                                                                 const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    auto pipeline_layout = Get<PIPELINE_LAYOUT_STATE>(layout);
-    assert(cb_state);
-    assert(pipeline_layout);
-
+bool CoreChecks::ValidateCmdSetDescriptorBufferOffsets(const vvl::CommandBuffer &cb_state, VkPipelineLayout layout,
+                                                       uint32_t firstSet, uint32_t setCount, const uint32_t *pBufferIndices,
+                                                       const VkDeviceSize *pOffsets, const Location &loc) const {
     bool skip = false;
+    auto pipeline_layout = Get<vvl::PipelineLayout>(layout);
+    if (!pipeline_layout) return skip;  // dynamicPipelineLayout
 
-    static const std::map<VkPipelineBindPoint, std::string> bindpoint_errors = {
-        std::make_pair(VK_PIPELINE_BIND_POINT_GRAPHICS, "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pipelineBindPoint-08067"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_COMPUTE, "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pipelineBindPoint-08067"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pipelineBindPoint-08067")};
-    skip |= ValidatePipelineBindPoint(cb_state.get(), pipelineBindPoint, error_obj.location, bindpoint_errors);
+    const bool is_2 = loc.function != Func::vkCmdSetDescriptorBufferOffsetsEXT;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
-        skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-None-08060", commandBuffer, error_obj.location,
-                         "descriptorBuffer feature was not enabled.");
+    if (!enabled_features.descriptorBuffer) {
+        const char *vuid = is_2 ? "VUID-vkCmdSetDescriptorBufferOffsets2EXT-descriptorBuffer-09470"
+                                : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-None-08060";
+        skip |= LogError(vuid, cb_state.Handle(), loc, "descriptorBuffer feature was not enabled.");
     }
 
     if ((firstSet + setCount) > pipeline_layout->set_layouts.size()) {
-        skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-firstSet-08066", commandBuffer, error_obj.location,
+        const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-firstSet-08066"
+                                : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-firstSet-08066";
+        skip |= LogError(vuid, cb_state.Handle(), loc,
                          "The sum of firstSet (%" PRIu32 ") and setCount (%" PRIu32
                          ") is greater than VkPipelineLayoutCreateInfo::setLayoutCount (%" PRIuLEAST64 ") when layout was created.",
                          firstSet, setCount, (uint64_t)pipeline_layout->set_layouts.size());
@@ -2945,22 +2232,24 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
     }
 
     for (uint32_t i = 0; i < setCount; i++) {
-        const uint32_t bufferIndex = pBufferIndices[i];
-        const VkDeviceAddress offset = pOffsets[i];
-        bool valid_buffer = false;
-        bool valid_binding = false;
-
         const auto set_layout = pipeline_layout->set_layouts[firstSet + i];
         if ((set_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) == 0) {
-            const LogObjectList objlist(commandBuffer, set_layout->GetDescriptorSetLayout(), pipeline_layout->layout());
-            skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-firstSet-09006", objlist, error_obj.location,
+            const LogObjectList objlist(cb_state.Handle(), set_layout->Handle(), pipeline_layout->Handle());
+            const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-firstSet-09006"
+                                    : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-firstSet-09006";
+            skip |= LogError(vuid, objlist, loc,
                              "Descriptor set layout (%s) for set %" PRIu32
                              " was created without VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT flag set.",
-                             FormatHandle(set_layout->GetDescriptorSetLayout()).c_str(), firstSet + i);
+                             FormatHandle(set_layout->Handle()).c_str(), firstSet + i);
+            continue;
         }
 
-        if (bufferIndex < cb_state->descriptor_buffer_binding_info.size()) {
-            const VkDeviceAddress start = cb_state->descriptor_buffer_binding_info[bufferIndex].address;
+        bool valid_buffer = false;
+        const VkDeviceAddress offset = pOffsets[i];
+        const uint32_t buffer_index = pBufferIndices[i];
+        if (buffer_index < cb_state.descriptor_buffer_binding_info.size()) {
+            bool valid_binding = false;
+            const VkDeviceAddress start = cb_state.descriptor_buffer_binding_info[buffer_index].address;
             const auto buffer_states = GetBuffersByAddress(start);
 
             if (!buffer_states.empty()) {
@@ -2972,9 +2261,8 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
                     VkDeviceSize setLayoutSize = 0;
 
                     if (pSetLayoutSize == nullptr) {
-                        const auto pool = cb_state->command_pool;
-                        DispatchGetDescriptorSetLayoutSizeEXT(pool->dev_data->device, set_layout->GetDescriptorSetLayout(),
-                                                              &setLayoutSize);
+                        const auto pool = cb_state.command_pool;
+                        DispatchGetDescriptorSetLayoutSizeEXT(pool->dev_data.device, set_layout->VkHandle(), &setLayoutSize);
                     } else {
                         setLayoutSize = *pSetLayoutSize;
                     }
@@ -2988,10 +2276,10 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
                             if (vdc) {
                                 // If a binding is VARIABLE_DESCRIPTOR_COUNT, the effective setLayoutSize we
                                 // must validate is just the offset of the last binding.
-                                const auto pool = cb_state->command_pool;
+                                const auto pool = cb_state.command_pool;
                                 uint32_t binding = set_layout->GetDescriptorSetLayoutBindingPtrFromIndex(j)->binding;
-                                DispatchGetDescriptorSetLayoutBindingOffsetEXT(
-                                    pool->dev_data->device, set_layout->GetDescriptorSetLayout(), binding, &setLayoutSize);
+                                DispatchGetDescriptorSetLayoutBindingOffsetEXT(pool->dev_data.device, set_layout->VkHandle(),
+                                                                               binding, &setLayoutSize);
 
                                 // If the descriptor set only consists of VARIABLE_DESCRIPTOR_COUNT bindings, the
                                 // offset may be 0. In this case, treat the descriptor set layout as size 1,
@@ -3018,8 +2306,9 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
             }
 
             if (!valid_binding) {
-                skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-pOffsets-08063", commandBuffer,
-                                 error_obj.location.dot(Field::pOffsets, i),
+                const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-pOffsets-08063"
+                                        : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pOffsets-08063";
+                skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pOffsets, i),
                                  "%" PRIuLEAST64
                                  " must be small enough such that any descriptor binding"
                                  " referenced by layout without the VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT"
@@ -3029,8 +2318,9 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
         }
 
         if (!valid_buffer) {
-            skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-pBufferIndices-08065", commandBuffer,
-                             error_obj.location.dot(Field::pBufferIndices, i),
+            const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-pBufferIndices-08065"
+                                    : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pBufferIndices-08065";
+            skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pBufferIndices, i),
                              "(%" PRIu32
                              ") Each element of pBufferIndices must reference a valid descriptor buffer binding "
                              "set by a previous call to vkCmdBindDescriptorBuffersEXT in commandBuffer",
@@ -3038,21 +2328,97 @@ bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer
         }
 
         if (pBufferIndices[i] >= phys_dev_ext_props.descriptor_buffer_props.maxDescriptorBufferBindings) {
-            skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-pBufferIndices-08064", commandBuffer,
-                             error_obj.location.dot(Field::pBufferIndices, i),
+            const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-pBufferIndices-08064"
+                                    : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pBufferIndices-08064";
+            skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pBufferIndices, i),
                              "(%" PRIu32
                              ") "
                              "is greater than maxDescriptorBufferBindings (%" PRIu32 ") ",
                              pBufferIndices[i], phys_dev_ext_props.descriptor_buffer_props.maxDescriptorBufferBindings);
         }
 
-        if (SafeModulo(pOffsets[i], phys_dev_ext_props.descriptor_buffer_props.descriptorBufferOffsetAlignment) != 0) {
-            skip |= LogError("VUID-vkCmdSetDescriptorBufferOffsetsEXT-pOffsets-08061", commandBuffer,
-                             error_obj.location.dot(Field::pOffsets, i),
+        if (SafeModulo(offset, phys_dev_ext_props.descriptor_buffer_props.descriptorBufferOffsetAlignment) != 0) {
+            const char *vuid = is_2 ? "VUID-VkSetDescriptorBufferOffsetsInfoEXT-pOffsets-08061"
+                                    : "VUID-vkCmdSetDescriptorBufferOffsetsEXT-pOffsets-08061";
+            skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::pOffsets, i),
                              "(%" PRIuLEAST64
                              ") is not aligned to descriptorBufferOffsetAlignment"
                              " (%" PRIuLEAST64 ")",
-                             pOffsets[i], phys_dev_ext_props.descriptor_buffer_props.descriptorBufferOffsetAlignment);
+                             offset, phys_dev_ext_props.descriptor_buffer_props.descriptorBufferOffsetAlignment);
+        }
+    }
+
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsetsEXT(VkCommandBuffer commandBuffer,
+                                                                 VkPipelineBindPoint pipelineBindPoint, VkPipelineLayout layout,
+                                                                 uint32_t firstSet, uint32_t setCount,
+                                                                 const uint32_t *pBufferIndices, const VkDeviceSize *pOffsets,
+                                                                 const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+
+    bool skip = false;
+    skip |= ValidatePipelineBindPoint(*cb_state, pipelineBindPoint, error_obj.location);
+    skip |=
+        ValidateCmdSetDescriptorBufferOffsets(*cb_state, layout, firstSet, setCount, pBufferIndices, pOffsets, error_obj.location);
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdSetDescriptorBufferOffsets2EXT(
+    VkCommandBuffer commandBuffer, const VkSetDescriptorBufferOffsetsInfoEXT *pSetDescriptorBufferOffsetsInfo,
+    const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    bool skip = false;
+
+    skip |= ValidateCmdSetDescriptorBufferOffsets(
+        *cb_state, pSetDescriptorBufferOffsetsInfo->layout, pSetDescriptorBufferOffsetsInfo->firstSet,
+        pSetDescriptorBufferOffsetsInfo->setCount, pSetDescriptorBufferOffsetsInfo->pBufferIndices,
+        pSetDescriptorBufferOffsetsInfo->pOffsets, error_obj.location);
+
+    if (IsStageInPipelineBindPoint(pSetDescriptorBufferOffsetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_GRAPHICS)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_GRAPHICS, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pSetDescriptorBufferOffsetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_COMPUTE)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_COMPUTE, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pSetDescriptorBufferOffsetsInfo->stageFlags, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, error_obj.location);
+    }
+
+    return skip;
+}
+
+bool CoreChecks::ValidateCmdBindDescriptorBufferEmbeddedSamplers(const vvl::CommandBuffer &cb_state, VkPipelineLayout layout,
+                                                                 uint32_t set, const Location &loc) const {
+    bool skip = false;
+    const bool is_2 = loc.function != Func::vkCmdBindDescriptorBufferEmbeddedSamplersEXT;
+
+    if (!enabled_features.descriptorBuffer) {
+        const char *vuid = is_2 ? "VUID-vkCmdBindDescriptorBufferEmbeddedSamplers2EXT-descriptorBuffer-09472"
+                                : "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-None-08068";
+        skip |= LogError(vuid, cb_state.Handle(), loc, "descriptorBuffer feature was not enabled.");
+    }
+
+    auto pipeline_layout = Get<vvl::PipelineLayout>(layout);
+    if (!pipeline_layout) return skip;  // dynamicPipelineLayout
+
+    if (set >= pipeline_layout->set_layouts.size()) {
+        const char *vuid = is_2 ? "VUID-VkBindDescriptorBufferEmbeddedSamplersInfoEXT-set-08071"
+                                : "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-set-08071";
+        skip |= LogError(vuid, cb_state.Handle(), loc.dot(Field::set),
+                         "(%" PRIu32
+                         ") is greater than "
+                         "VkPipelineLayoutCreateInfo::setLayoutCount (%" PRIuLEAST64 ") when layout was created.",
+                         set, (uint64_t)pipeline_layout->set_layouts.size());
+    } else {
+        auto set_layout = pipeline_layout->set_layouts[set];
+        if (!(set_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT)) {
+            const char *vuid = is_2 ? "VUID-VkBindDescriptorBufferEmbeddedSamplersInfoEXT-set-08070"
+                                    : "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-set-08070";
+            skip |= LogError(vuid, cb_state.Handle(), loc,
+                             "layout must have been created with the "
+                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT flag set.");
         }
     }
 
@@ -3063,38 +2429,31 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBufferEmbeddedSamplersEXT(VkCom
                                                                            VkPipelineBindPoint pipelineBindPoint,
                                                                            VkPipelineLayout layout, uint32_t set,
                                                                            const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
-
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
-        skip |= LogError("VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-None-08068", device, error_obj.location,
-                         "descriptorBuffer feature was not enabled.");
+    skip |= ValidatePipelineBindPoint(*cb_state, pipelineBindPoint, error_obj.location);
+    skip |= ValidateCmdBindDescriptorBufferEmbeddedSamplers(*cb_state, layout, set, error_obj.location);
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdBindDescriptorBufferEmbeddedSamplers2EXT(
+    VkCommandBuffer commandBuffer, const VkBindDescriptorBufferEmbeddedSamplersInfoEXT *pBindDescriptorBufferEmbeddedSamplersInfo,
+    const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    bool skip = false;
+
+    skip |= ValidateCmdBindDescriptorBufferEmbeddedSamplers(*cb_state, pBindDescriptorBufferEmbeddedSamplersInfo->layout,
+                                                            pBindDescriptorBufferEmbeddedSamplersInfo->set, error_obj.location);
+
+    if (IsStageInPipelineBindPoint(pBindDescriptorBufferEmbeddedSamplersInfo->stageFlags, VK_PIPELINE_BIND_POINT_GRAPHICS)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_GRAPHICS, error_obj.location);
     }
-
-    static const std::map<VkPipelineBindPoint, std::string> bindpoint_errors = {
-        std::make_pair(VK_PIPELINE_BIND_POINT_GRAPHICS,
-                       "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-pipelineBindPoint-08069"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_COMPUTE, "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-pipelineBindPoint-08069"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,
-                       "VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-pipelineBindPoint-08069")};
-    skip |= ValidatePipelineBindPoint(cb_state.get(), pipelineBindPoint, error_obj.location, bindpoint_errors);
-
-    auto pipeline_layout = Get<PIPELINE_LAYOUT_STATE>(layout);
-    if (set >= pipeline_layout->set_layouts.size()) {
-        skip |= LogError("VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-set-08071", commandBuffer, error_obj.location,
-                         "set (%" PRIu32
-                         ") is greater than "
-                         "VkPipelineLayoutCreateInfo::setLayoutCount (%" PRIuLEAST64 ") when layout was created.",
-                         set, (uint64_t)pipeline_layout->set_layouts.size());
-    } else {
-        auto set_layout = pipeline_layout->set_layouts[set];
-        if (!(set_layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT)) {
-            skip |= LogError("VUID-vkCmdBindDescriptorBufferEmbeddedSamplersEXT-set-08070", commandBuffer, error_obj.location,
-                             "layout must have been created with the "
-                             "VK_DESCRIPTOR_SET_LAYOUT_CREATE_EMBEDDED_IMMUTABLE_SAMPLERS_BIT_EXT flag set.");
-        }
+    if (IsStageInPipelineBindPoint(pBindDescriptorBufferEmbeddedSamplersInfo->stageFlags, VK_PIPELINE_BIND_POINT_COMPUTE)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_COMPUTE, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pBindDescriptorBufferEmbeddedSamplersInfo->stageFlags, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, error_obj.location);
     }
 
     return skip;
@@ -3103,41 +2462,32 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBufferEmbeddedSamplersEXT(VkCom
 bool CoreChecks::PreCallValidateCmdBindDescriptorBuffersEXT(VkCommandBuffer commandBuffer, uint32_t bufferCount,
                                                             const VkDescriptorBufferBindingInfoEXT *pBindingInfos,
                                                             const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
 
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
-        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-None-08047", commandBuffer, error_obj.location,
-                         "descriptorBuffer feature was not enabled.");
-    }
-
-    uint32_t num_sampler_buffers = 0;
-    uint32_t num_resource_buffers = 0;
-    uint32_t num_push_descriptor_buffers = 0;
+    // A "descriptor buffer" binding is seperate from a "VkBuffer" so you can have the same address to the same VkBuffer and it will
+    // count as 2, not 1, towards the limit. (more info at https://gitlab.khronos.org/vulkan/vulkan/-/issues/4086)
+    std::vector<VkBuffer> sampler_buffers;
+    std::vector<VkBuffer> resource_buffers;
+    std::vector<VkBuffer> push_descriptor_buffers;
 
     for (uint32_t i = 0; i < bufferCount; i++) {
         const Location binding_loc = error_obj.location.dot(Field::pBindingInfos, i);
-        const VkDescriptorBufferBindingInfoEXT &bindingInfo = pBindingInfos[i];
-        const auto buffer_states = GetBuffersByAddress(bindingInfo.address);
+        const VkDescriptorBufferBindingInfoEXT &binding_info = pBindingInfos[i];
+        const auto buffer_states = GetBuffersByAddress(binding_info.address);
         // Try to find a valid buffer in buffer_states.
         // If none if found, output each violated VUIDs, with the list of buffers that violate it.
         {
-            using BUFFER_STATE_PTR = ValidationStateTracker::BUFFER_STATE_PTR;
             BufferAddressValidation<5> buffer_address_validator = {{{
-                {"VUID-vkCmdBindDescriptorBuffersEXT-pBindingInfos-08052", LogObjectList(device),
-                 [this, commandBuffer, binding_loc](const BUFFER_STATE_PTR &buffer_state, std::string *out_error_msg) {
-                     if (!out_error_msg) {
-                         return !buffer_state->sparse && buffer_state->IsMemoryBound();
-                     } else {
-                         return ValidateMemoryIsBoundToBuffer(commandBuffer, *buffer_state, binding_loc.dot(Field::address),
-                                                              "VUID-vkCmdBindDescriptorBuffersEXT-pBindingInfos-08052");
-                     }
-                 }},
+                {"VUID-vkCmdBindDescriptorBuffersEXT-pBindingInfos-08052",
+                 [this](vvl::Buffer *const buffer_state, std::string *out_error_msg) {
+                     return BufferAddressValidation<1>::ValidateMemoryBoundToBuffer(*this, buffer_state, out_error_msg);
+                 },
+                 []() { return BufferAddressValidation<1>::ValidateMemoryBoundToBufferErrorMsgHeader(); }},
 
-                {"VUID-vkCmdBindDescriptorBuffersEXT-pBindingInfos-08055", LogObjectList(device),
-                 [binding_usage = bindingInfo.usage](const BUFFER_STATE_PTR &buffer_state, std::string *out_error_msg) {
+                {"VUID-vkCmdBindDescriptorBuffersEXT-pBindingInfos-08055",
+                 [binding_usage = binding_info.usage](vvl::Buffer *const buffer_state, std::string *out_error_msg) {
                      if ((buffer_state->usage &
                           (VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT | VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT |
                            VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT)) !=
@@ -3145,43 +2495,41 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBuffersEXT(VkCommandBuffer comm
                           (VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT | VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT |
                            VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT))) {
                          if (out_error_msg) {
-                             *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2KHR(buffer_state->usage);
+                             *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2(buffer_state->usage);
                          }
                          return false;
                      }
                      return true;
                  },
-                 [binding_usage = bindingInfo.usage, i]() {
+                 [binding_usage = binding_info.usage, i]() {
                      return "The following buffers have a usage that does not match pBindingInfos[" + std::to_string(i) +
-                            "].usage (" + string_VkBufferUsageFlags2KHR(binding_usage) + "):\n";
+                            "].usage (" + string_VkBufferUsageFlags2(binding_usage) + "):";
                  }},
 
-                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08122", LogObjectList(device),
-                 [binding_usage = bindingInfo.usage, &num_sampler_buffers](const BUFFER_STATE_PTR &buffer_state,
-                                                                           std::string *out_error_msg) {
+                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08122",
+                 [binding_usage = binding_info.usage, &sampler_buffers](vvl::Buffer *const buffer_state,
+                                                                        std::string *out_error_msg) {
                      if (binding_usage & VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT) {
-                         ++num_sampler_buffers;
+                         sampler_buffers.push_back(buffer_state->VkHandle());
                          if (!(buffer_state->usage & VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT)) {
                              if (out_error_msg) {
-                                 *out_error_msg += "has usage " + string_VkBufferUsageFlags2KHR(buffer_state->usage);
+                                 *out_error_msg += "has usage " + string_VkBufferUsageFlags2(buffer_state->usage);
                              }
                              return false;
                          }
                      }
                      return true;
                  },
-                 []() {
-                     return "The following buffers were not created with VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT:\n";
-                 }},
+                 []() { return "The following buffers were not created with VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT:"; }},
 
-                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08123", LogObjectList(device),
-                 [binding_usage = bindingInfo.usage, &num_resource_buffers](const BUFFER_STATE_PTR &buffer_state,
-                                                                            std::string *out_error_msg) {
+                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08123",
+                 [binding_usage = binding_info.usage, &resource_buffers](vvl::Buffer *const buffer_state,
+                                                                         std::string *out_error_msg) {
                      if (binding_usage & VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT) {
-                         ++num_resource_buffers;
+                         resource_buffers.push_back(buffer_state->VkHandle());
                          if (!(buffer_state->usage & VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT)) {
                              if (out_error_msg) {
-                                 *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2KHR(buffer_state->usage);
+                                 *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2(buffer_state->usage);
                              }
                              return false;
                          }
@@ -3189,17 +2537,17 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBuffersEXT(VkCommandBuffer comm
                      return true;
                  },
                  []() {
-                     return "The following buffers were not created with VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT:\n";
+                     return "The following buffers were not created with VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT:";
                  }},
 
-                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08124", LogObjectList(device),
-                 [binding_usage = bindingInfo.usage, &num_push_descriptor_buffers](const BUFFER_STATE_PTR &buffer_state,
-                                                                                   std::string *out_error_msg) {
+                {"VUID-VkDescriptorBufferBindingInfoEXT-usage-08124",
+                 [binding_usage = binding_info.usage, &push_descriptor_buffers](vvl::Buffer *const buffer_state,
+                                                                                std::string *out_error_msg) {
                      if (binding_usage & VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT) {
-                         ++num_push_descriptor_buffers;
+                         push_descriptor_buffers.push_back(buffer_state->VkHandle());
                          if (!(buffer_state->usage & VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT)) {
                              if (out_error_msg) {
-                                 *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2KHR(buffer_state->usage);
+                                 *out_error_msg += "buffer has usage " + string_VkBufferUsageFlags2(buffer_state->usage);
                              }
                              return false;
                          }
@@ -3208,16 +2556,16 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBuffersEXT(VkCommandBuffer comm
                  },
                  []() {
                      return "The following buffers were not created with "
-                            "VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT:\n";
+                            "VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT:";
                  }},
             }}};
 
-            const std::string address_name = "pBindingInfos[" + std::to_string(i) + "].address";
-            skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkCmdBindDescriptorBuffersEXT()",
-                                                                      address_name, bindingInfo.address);
+            skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, binding_loc.dot(Field::address),
+                                                                      LogObjectList(device), binding_info.address);
         }
 
-        const auto *buffer_handle = vku::FindStructInPNextChain<VkDescriptorBufferBindingPushDescriptorBufferHandleEXT>(pBindingInfos[i].pNext);
+        const auto *buffer_handle =
+            vku::FindStructInPNextChain<VkDescriptorBufferBindingPushDescriptorBufferHandleEXT>(pBindingInfos[i].pNext);
         if (!phys_dev_ext_props.descriptor_buffer_props.bufferlessPushDescriptors &&
             (pBindingInfos[i].usage & VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT) && !buffer_handle) {
             skip |= LogError("VUID-VkDescriptorBufferBindingInfoEXT-bufferlessPushDescriptors-08056", commandBuffer,
@@ -3243,36 +2591,53 @@ bool CoreChecks::PreCallValidateCmdBindDescriptorBuffersEXT(VkCommandBuffer comm
         }
     }
 
-    if (num_sampler_buffers > phys_dev_ext_props.descriptor_buffer_props.maxSamplerDescriptorBufferBindings) {
-        skip |= LogError(
-            "VUID-vkCmdBindDescriptorBuffersEXT-maxSamplerDescriptorBufferBindings-08048", commandBuffer, error_obj.location,
-            "Number of sampler buffers is %" PRIu32
-            ". There must be no more than "
-            "maxSamplerDescriptorBufferBindings (%" PRIu32 ") descriptor buffers containing sampler descriptor data bound. ",
-            num_sampler_buffers, phys_dev_ext_props.descriptor_buffer_props.maxSamplerDescriptorBufferBindings);
+    auto list_buffers = [this](std::vector<VkBuffer> &buffer_list) {
+        vvl::unordered_set<VkBuffer> unique_buffers;
+        std::stringstream msg;
+        for (const VkBuffer &buffer : buffer_list) {
+            msg << FormatHandle(buffer) << '\n';
+            unique_buffers.insert(buffer);
+        }
+        if (unique_buffers.size() != buffer_list.size()) {
+            msg << "Addresses pointing to the same VkBuffer still count as multiple 'descriptor buffer bindings' towards the "
+                   "limits.\n";
+        }
+        return msg.str();
+    };
+
+    if (sampler_buffers.size() > phys_dev_ext_props.descriptor_buffer_props.maxSamplerDescriptorBufferBindings) {
+        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-maxSamplerDescriptorBufferBindings-08048", commandBuffer,
+                         error_obj.location,
+                         "Number of sampler buffers is %zu. There must be no more than "
+                         "maxSamplerDescriptorBufferBindings (%" PRIu32
+                         ") descriptor buffers containing sampler descriptor data bound. List of sampler buffers:\n%s",
+                         sampler_buffers.size(), phys_dev_ext_props.descriptor_buffer_props.maxSamplerDescriptorBufferBindings,
+                         list_buffers(sampler_buffers).c_str());
     }
 
-    if (num_resource_buffers > phys_dev_ext_props.descriptor_buffer_props.maxResourceDescriptorBufferBindings) {
-        skip |= LogError(
-            "VUID-vkCmdBindDescriptorBuffersEXT-maxResourceDescriptorBufferBindings-08049", commandBuffer, error_obj.location,
-            "Number of resource buffers is %" PRIu32
-            ". There must be no more than "
-            "maxResourceDescriptorBufferBindings (%" PRIu32 ") descriptor buffers containing resource descriptor data bound.",
-            num_resource_buffers, phys_dev_ext_props.descriptor_buffer_props.maxResourceDescriptorBufferBindings);
+    if (resource_buffers.size() > phys_dev_ext_props.descriptor_buffer_props.maxResourceDescriptorBufferBindings) {
+        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-maxResourceDescriptorBufferBindings-08049", commandBuffer,
+                         error_obj.location,
+                         "Number of resource buffers is %zu. There must be no more than "
+                         "maxResourceDescriptorBufferBindings (%" PRIu32
+                         ") descriptor buffers containing resource descriptor data bound. List of resource buffers:\n%s",
+                         resource_buffers.size(), phys_dev_ext_props.descriptor_buffer_props.maxResourceDescriptorBufferBindings,
+                         list_buffers(resource_buffers).c_str());
     }
 
-    if (num_push_descriptor_buffers > 1) {
-        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-None-08050", commandBuffer, error_obj.location,
-                         "Number of descriptor buffers is %" PRIu32
-                         ". "
-                         "There must be no more than 1 descriptor buffer bound that was created "
-                         "with the VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT bit set.",
-                         num_push_descriptor_buffers);
+    if (push_descriptor_buffers.size() > 1) {
+        skip |= LogError(
+            "VUID-vkCmdBindDescriptorBuffersEXT-None-08050", commandBuffer, error_obj.location,
+            "Number of push descriptor buffers is %zu. "
+            "There must be no more than 1 push descriptor buffer bound that was created "
+            "with the VK_BUFFER_USAGE_PUSH_DESCRIPTORS_DESCRIPTOR_BUFFER_BIT_EXT bit set. List of push descriptor buffers:\n%s",
+            push_descriptor_buffers.size(), list_buffers(push_descriptor_buffers).c_str());
     }
 
     if (bufferCount > phys_dev_ext_props.descriptor_buffer_props.maxDescriptorBufferBindings) {
-        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-bufferCount-08051", commandBuffer, error_obj.location,
-                         "bufferCount (%" PRIu32
+        skip |= LogError("VUID-vkCmdBindDescriptorBuffersEXT-bufferCount-08051", commandBuffer,
+                         error_obj.location.dot(Field::bufferCount),
+                         "(%" PRIu32
                          ") must be less than or equal to "
                          "VkPhysicalDeviceDescriptorBufferPropertiesEXT::maxDescriptorBufferBindings (%" PRIu32 ").",
                          bufferCount, phys_dev_ext_props.descriptor_buffer_props.maxDescriptorBufferBindings);
@@ -3286,17 +2651,17 @@ bool CoreChecks::PreCallValidateGetDescriptorSetLayoutSizeEXT(VkDevice device, V
                                                               const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
+    if (!enabled_features.descriptorBuffer) {
         skip |= LogError("VUID-vkGetDescriptorSetLayoutSizeEXT-None-08011", device, error_obj.location,
                          "descriptorBuffer feature was not enabled.");
     }
 
-    auto setlayout = Get<cvdescriptorset::DescriptorSetLayout>(layout);
-
-    const auto create_flags = setlayout->GetCreateFlags();
-    if (!(create_flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
-        skip |= LogError("VUID-vkGetDescriptorSetLayoutSizeEXT-layout-08012", device, error_obj.location.dot(Field::layout),
-                         "was created with %s.", string_VkDescriptorSetLayoutCreateFlags(create_flags).c_str());
+    if (auto ds_layout_state = Get<vvl::DescriptorSetLayout>(layout)) {
+        const auto create_flags = ds_layout_state->GetCreateFlags();
+        if (!(create_flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
+            skip |= LogError("VUID-vkGetDescriptorSetLayoutSizeEXT-layout-08012", layout, error_obj.location.dot(Field::layout),
+                             "was created with %s.", string_VkDescriptorSetLayoutCreateFlags(create_flags).c_str());
+        }
     }
 
     return skip;
@@ -3307,18 +2672,18 @@ bool CoreChecks::PreCallValidateGetDescriptorSetLayoutBindingOffsetEXT(VkDevice 
                                                                        const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
+    if (!enabled_features.descriptorBuffer) {
         skip |= LogError("VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-None-08013", device, error_obj.location,
                          "descriptorBuffer feature was not enabled.");
     }
 
-    auto setlayout = Get<cvdescriptorset::DescriptorSetLayout>(layout);
-
-    const auto create_flags = setlayout->GetCreateFlags();
-    if (!(setlayout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
-        skip |=
-            LogError("VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-layout-08014", device, error_obj.location.dot(Field::layout),
-                     "was created with %s.", string_VkDescriptorSetLayoutCreateFlags(create_flags).c_str());
+    if (auto ds_layout_state = Get<vvl::DescriptorSetLayout>(layout)) {
+        const auto create_flags = ds_layout_state->GetCreateFlags();
+        if (!(ds_layout_state->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT)) {
+            skip |= LogError("VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-layout-08014", layout,
+                             error_obj.location.dot(Field::layout), "was created with %s.",
+                             string_VkDescriptorSetLayoutCreateFlags(create_flags).c_str());
+        }
     }
 
     return skip;
@@ -3329,13 +2694,13 @@ bool CoreChecks::PreCallValidateGetBufferOpaqueCaptureDescriptorDataEXT(VkDevice
                                                                         void *pData, const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
+    if (!enabled_features.descriptorBufferCaptureReplay) {
         skip |= LogError("VUID-vkGetBufferOpaqueCaptureDescriptorDataEXT-None-08072", pInfo->buffer, error_obj.location,
                          "descriptorBufferCaptureReplay feature was not enabled.");
     }
 
-    if (physical_device_count > 1 && !enabled_features.core12.bufferDeviceAddressMultiDevice &&
-        !enabled_features.buffer_device_address_ext_features.bufferDeviceAddressMultiDevice) {
+    if (physical_device_count > 1 && !enabled_features.bufferDeviceAddressMultiDevice &&
+        !enabled_features.bufferDeviceAddressMultiDeviceEXT) {
         skip |= LogError("VUID-vkGetBufferOpaqueCaptureDescriptorDataEXT-device-08074", pInfo->buffer, error_obj.location,
                          "device was created with multiple physical devices (%" PRIu32
                          "), but the "
@@ -3343,13 +2708,11 @@ bool CoreChecks::PreCallValidateGetBufferOpaqueCaptureDescriptorDataEXT(VkDevice
                          physical_device_count);
     }
 
-    auto buffer_state = Get<BUFFER_STATE>(pInfo->buffer);
-
-    if (buffer_state) {
-        if (!(buffer_state->createInfo.flags & VK_BUFFER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
+    if (auto buffer_state = Get<vvl::Buffer>(pInfo->buffer)) {
+        if (!(buffer_state->create_info.flags & VK_BUFFER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
             skip |= LogError("VUID-VkBufferCaptureDescriptorDataInfoEXT-buffer-08075", pInfo->buffer,
                              error_obj.location.dot(Field::pInfo).dot(Field::buffer), "was created with %s.",
-                             string_VkBufferCreateFlags(buffer_state->createInfo.flags).c_str());
+                             string_VkBufferCreateFlags(buffer_state->create_info.flags).c_str());
         }
     }
 
@@ -3361,13 +2724,13 @@ bool CoreChecks::PreCallValidateGetImageOpaqueCaptureDescriptorDataEXT(VkDevice 
                                                                        void *pData, const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
+    if (!enabled_features.descriptorBufferCaptureReplay) {
         skip |= LogError("VUID-vkGetImageOpaqueCaptureDescriptorDataEXT-None-08076", pInfo->image, error_obj.location,
                          "descriptorBufferCaptureReplay feature was not enabled.");
     }
 
-    if (physical_device_count > 1 && !enabled_features.core12.bufferDeviceAddressMultiDevice &&
-        !enabled_features.buffer_device_address_ext_features.bufferDeviceAddressMultiDevice) {
+    if (physical_device_count > 1 && !enabled_features.bufferDeviceAddressMultiDevice &&
+        !enabled_features.bufferDeviceAddressMultiDeviceEXT) {
         skip |= LogError("VUID-vkGetImageOpaqueCaptureDescriptorDataEXT-device-08078", pInfo->image, error_obj.location,
                          "device was created with multiple physical devices (%" PRIu32
                          "), but the "
@@ -3375,13 +2738,11 @@ bool CoreChecks::PreCallValidateGetImageOpaqueCaptureDescriptorDataEXT(VkDevice 
                          physical_device_count);
     }
 
-    auto image_state = Get<IMAGE_STATE>(pInfo->image);
-
-    if (image_state) {
-        if (!(image_state->createInfo.flags & VK_IMAGE_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
+    if (auto image_state = Get<vvl::Image>(pInfo->image)) {
+        if (!(image_state->create_info.flags & VK_IMAGE_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
             skip |= LogError("VUID-VkImageCaptureDescriptorDataInfoEXT-image-08079", pInfo->image,
                              error_obj.location.dot(Field::pInfo).dot(Field::image), "is %s.",
-                             string_VkImageCreateFlags(image_state->createInfo.flags).c_str());
+                             string_VkImageCreateFlags(image_state->create_info.flags).c_str());
         }
     }
 
@@ -3393,13 +2754,13 @@ bool CoreChecks::PreCallValidateGetImageViewOpaqueCaptureDescriptorDataEXT(VkDev
                                                                            void *pData, const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
+    if (!enabled_features.descriptorBufferCaptureReplay) {
         skip |= LogError("VUID-vkGetImageViewOpaqueCaptureDescriptorDataEXT-None-08080", pInfo->imageView, error_obj.location,
                          "descriptorBufferCaptureReplay feature was not enabled.");
     }
 
-    if (physical_device_count > 1 && !enabled_features.core12.bufferDeviceAddressMultiDevice &&
-        !enabled_features.buffer_device_address_ext_features.bufferDeviceAddressMultiDevice) {
+    if (physical_device_count > 1 && !enabled_features.bufferDeviceAddressMultiDevice &&
+        !enabled_features.bufferDeviceAddressMultiDeviceEXT) {
         skip |= LogError("VUID-vkGetImageViewOpaqueCaptureDescriptorDataEXT-device-08082", pInfo->imageView, error_obj.location,
                          "device was created with multiple physical devices (%" PRIu32
                          "), but the "
@@ -3407,9 +2768,7 @@ bool CoreChecks::PreCallValidateGetImageViewOpaqueCaptureDescriptorDataEXT(VkDev
                          physical_device_count);
     }
 
-    auto image_view_state = Get<IMAGE_VIEW_STATE>(pInfo->imageView);
-
-    if (image_view_state) {
+    if (auto image_view_state = Get<vvl::ImageView>(pInfo->imageView)) {
         if (!(image_view_state->create_info.flags & VK_IMAGE_VIEW_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
             skip |= LogError("VUID-VkImageViewCaptureDescriptorDataInfoEXT-imageView-08083", pInfo->imageView,
                              error_obj.location.dot(Field::pInfo).dot(Field::imageView), "is %s.",
@@ -3425,13 +2784,13 @@ bool CoreChecks::PreCallValidateGetSamplerOpaqueCaptureDescriptorDataEXT(VkDevic
                                                                          void *pData, const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
+    if (!enabled_features.descriptorBufferCaptureReplay) {
         skip |= LogError("VUID-vkGetSamplerOpaqueCaptureDescriptorDataEXT-None-08084", pInfo->sampler, error_obj.location,
                          "descriptorBufferCaptureReplay feature was not enabled.");
     }
 
-    if (physical_device_count > 1 && !enabled_features.core12.bufferDeviceAddressMultiDevice &&
-        !enabled_features.buffer_device_address_ext_features.bufferDeviceAddressMultiDevice) {
+    if (physical_device_count > 1 && !enabled_features.bufferDeviceAddressMultiDevice &&
+        !enabled_features.bufferDeviceAddressMultiDeviceEXT) {
         skip |= LogError("VUID-vkGetSamplerOpaqueCaptureDescriptorDataEXT-device-08086", pInfo->sampler, error_obj.location,
                          "device was created with multiple physical devices (%" PRIu32
                          "), but the "
@@ -3439,13 +2798,11 @@ bool CoreChecks::PreCallValidateGetSamplerOpaqueCaptureDescriptorDataEXT(VkDevic
                          physical_device_count);
     }
 
-    auto sampler_state = Get<SAMPLER_STATE>(pInfo->sampler);
-
-    if (sampler_state) {
-        if (!(sampler_state->createInfo.flags & VK_SAMPLER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
+    if (auto sampler_state = Get<vvl::Sampler>(pInfo->sampler)) {
+        if (!(sampler_state->create_info.flags & VK_SAMPLER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
             skip |= LogError("VUID-VkSamplerCaptureDescriptorDataInfoEXT-sampler-08087", pInfo->sampler,
                              error_obj.location.dot(Field::pInfo).dot(Field::sampler), "is %s.",
-                             string_VkSamplerCreateFlags(sampler_state->createInfo.flags).c_str());
+                             string_VkSamplerCreateFlags(sampler_state->create_info.flags).c_str());
         }
     }
 
@@ -3457,13 +2814,13 @@ bool CoreChecks::PreCallValidateGetAccelerationStructureOpaqueCaptureDescriptorD
     const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
+    if (!enabled_features.descriptorBufferCaptureReplay) {
         skip |= LogError("VUID-vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT-None-08088", device, error_obj.location,
                          "descriptorBufferCaptureReplay feature was not enabled.");
     }
 
-    if (physical_device_count > 1 && !enabled_features.core12.bufferDeviceAddressMultiDevice &&
-        !enabled_features.buffer_device_address_ext_features.bufferDeviceAddressMultiDevice) {
+    if (physical_device_count > 1 && !enabled_features.bufferDeviceAddressMultiDevice &&
+        !enabled_features.bufferDeviceAddressMultiDeviceEXT) {
         skip |= LogError("VUID-vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT-device-08090", device, error_obj.location,
                          "device was created with multiple physical devices (%" PRIu32
                          "), but the "
@@ -3472,15 +2829,13 @@ bool CoreChecks::PreCallValidateGetAccelerationStructureOpaqueCaptureDescriptorD
     }
 
     if (pInfo->accelerationStructure != VK_NULL_HANDLE) {
-        auto acceleration_structure_state = Get<ACCELERATION_STRUCTURE_STATE_KHR>(pInfo->accelerationStructure);
-
-        if (acceleration_structure_state) {
-            if (!(acceleration_structure_state->create_infoKHR.createFlags &
+        if (auto acceleration_structure_state = Get<vvl::AccelerationStructureKHR>(pInfo->accelerationStructure)) {
+            if (!(acceleration_structure_state->create_info.createFlags &
                   VK_ACCELERATION_STRUCTURE_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
                 skip |= LogError(
                     "VUID-VkAccelerationStructureCaptureDescriptorDataInfoEXT-accelerationStructure-08091",
                     pInfo->accelerationStructure, error_obj.location, "pInfo->accelerationStructure was %s.",
-                    string_VkAccelerationStructureCreateFlagsKHR(acceleration_structure_state->create_infoKHR.createFlags).c_str());
+                    string_VkAccelerationStructureCreateFlagsKHR(acceleration_structure_state->create_info.createFlags).c_str());
             }
         }
 
@@ -3492,15 +2847,13 @@ bool CoreChecks::PreCallValidateGetAccelerationStructureOpaqueCaptureDescriptorD
     }
 
     if (pInfo->accelerationStructureNV != VK_NULL_HANDLE) {
-        auto acceleration_structure_state = Get<ACCELERATION_STRUCTURE_STATE_NV>(pInfo->accelerationStructureNV);
-
-        if (acceleration_structure_state) {
-            if (!(acceleration_structure_state->create_infoNV.info.flags &
+        if (auto acceleration_structure_state = Get<vvl::AccelerationStructureNV>(pInfo->accelerationStructureNV)) {
+            if (!(acceleration_structure_state->create_info.info.flags &
                   VK_ACCELERATION_STRUCTURE_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
                 skip |= LogError(
                     "VUID-VkAccelerationStructureCaptureDescriptorDataInfoEXT-accelerationStructureNV-08092",
                     pInfo->accelerationStructureNV, error_obj.location, "pInfo->accelerationStructure was %s.",
-                    string_VkAccelerationStructureCreateFlagsKHR(acceleration_structure_state->create_infoNV.info.flags).c_str());
+                    string_VkAccelerationStructureCreateFlagsKHR(acceleration_structure_state->create_info.info.flags).c_str());
             }
         }
 
@@ -3523,7 +2876,7 @@ bool CoreChecks::ValidateDescriptorAddressInfoEXT(const VkDescriptorAddressInfoE
     }
 
     if (address_info->address == 0) {
-        if (!enabled_features.robustness2_features.nullDescriptor) {
+        if (!enabled_features.nullDescriptor) {
             skip |= LogError("VUID-VkDescriptorAddressInfoEXT-address-08043", device, address_loc.dot(Field::address),
                              "is zero, but the nullDescriptor feature was not enabled.");
         } else if (address_info->range != VK_WHOLE_SIZE) {
@@ -3542,22 +2895,160 @@ bool CoreChecks::ValidateDescriptorAddressInfoEXT(const VkDescriptorAddressInfoE
         skip |= LogError("VUID-VkDescriptorAddressInfoEXT-None-08044", device, address_loc.dot(Field::address),
                          "(0x%" PRIx64 ") is not a valid buffer address.", address_info->address);
     } else {
-        using BUFFER_STATE_PTR = ValidationStateTracker::BUFFER_STATE_PTR;
         BufferAddressValidation<1> buffer_address_validator = {
-            {{{"VUID-VkDescriptorAddressInfoEXT-range-08045", LogObjectList(device),
-               [&address_info](const BUFFER_STATE_PTR &buffer_state, std::string *out_error_msg) {
+            {{{"VUID-VkDescriptorAddressInfoEXT-range-08045",
+               [&address_info](vvl::Buffer *const buffer_state, std::string *out_error_msg) {
                    if (address_info->range >
-                       buffer_state->createInfo.size - (address_info->address - buffer_state->deviceAddress)) {
+                       buffer_state->create_info.size - (address_info->address - buffer_state->deviceAddress)) {
                        if (out_error_msg) {
-                           *out_error_msg += "range goes past buffer end";
+                           const sparse_container::range<VkDeviceAddress> buffer_address_range{
+                               buffer_state->deviceAddress, buffer_state->deviceAddress + buffer_state->create_info.size};
+                           *out_error_msg += "buffer has range " + string_range_hex(buffer_address_range);
                        }
                        return false;
                    }
                    return true;
+               },
+               [&address_info]() {
+                   const sparse_container::range<VkDeviceAddress> address_range{address_info->address,
+                                                                                address_info->address + address_info->range};
+                   return "The following buffers do not contain address range " + string_range_hex(address_range) + ":";
                }}}}};
 
-        skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkCmdBindDescriptorBuffersEXT", "address",
-                                                                  address_info->address);
+        skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, address_loc.dot(Field::address),
+                                                                  LogObjectList(device), address_info->address);
+    }
+
+    return skip;
+}
+
+bool CoreChecks::ValidateGetDescriptorDataSize(const VkDescriptorGetInfoEXT &descriptor_info, const size_t data_size,
+                                               const Location &descriptor_info_loc) const {
+    bool skip = false;
+
+    size_t size = 0u;
+    Struct struct_name = Struct::VkPhysicalDeviceDescriptorBufferPropertiesEXT;
+    Field field_name = Field::Empty;
+
+    switch (descriptor_info.type) {
+        case VK_DESCRIPTOR_TYPE_SAMPLER:
+            size = phys_dev_ext_props.descriptor_buffer_props.samplerDescriptorSize;
+            field_name = Field::samplerDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+            size = phys_dev_ext_props.descriptor_buffer_props.combinedImageSamplerDescriptorSize;
+            field_name = Field::combinedImageSamplerDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+            size = phys_dev_ext_props.descriptor_buffer_props.sampledImageDescriptorSize;
+            field_name = Field::sampledImageDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+            size = phys_dev_ext_props.descriptor_buffer_props.storageImageDescriptorSize;
+            field_name = Field::storageImageDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+            size = enabled_features.robustBufferAccess
+                       ? phys_dev_ext_props.descriptor_buffer_props.robustUniformTexelBufferDescriptorSize
+                       : phys_dev_ext_props.descriptor_buffer_props.uniformTexelBufferDescriptorSize;
+            field_name = enabled_features.robustBufferAccess ? Field::robustUniformTexelBufferDescriptorSize
+                                                             : Field::uniformTexelBufferDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+            size = enabled_features.robustBufferAccess
+                       ? phys_dev_ext_props.descriptor_buffer_props.robustStorageTexelBufferDescriptorSize
+                       : phys_dev_ext_props.descriptor_buffer_props.storageTexelBufferDescriptorSize;
+            field_name = enabled_features.robustBufferAccess ? Field::robustStorageTexelBufferDescriptorSize
+                                                             : Field::storageTexelBufferDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+            size = enabled_features.robustBufferAccess
+                       ? phys_dev_ext_props.descriptor_buffer_props.robustUniformBufferDescriptorSize
+                       : phys_dev_ext_props.descriptor_buffer_props.uniformBufferDescriptorSize;
+            field_name =
+                enabled_features.robustBufferAccess ? Field::robustUniformBufferDescriptorSize : Field::uniformBufferDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+            size = enabled_features.robustBufferAccess
+                       ? phys_dev_ext_props.descriptor_buffer_props.robustStorageBufferDescriptorSize
+                       : phys_dev_ext_props.descriptor_buffer_props.storageBufferDescriptorSize;
+            field_name =
+                enabled_features.robustBufferAccess ? Field::robustStorageBufferDescriptorSize : Field::storageBufferDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+            size = phys_dev_ext_props.descriptor_buffer_props.inputAttachmentDescriptorSize;
+            field_name = Field::inputAttachmentDescriptorSize;
+            break;
+
+        case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+            size = phys_dev_ext_props.descriptor_buffer_props.accelerationStructureDescriptorSize;
+            field_name = Field::accelerationStructureDescriptorSize;
+            break;
+        default:
+            return skip;  // nothing to check, unknown descriptor ttype
+            break;
+    }
+
+    const VkDescriptorImageInfo *combined_image_sampler = descriptor_info.data.pCombinedImageSampler;
+    if (descriptor_info.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && combined_image_sampler) {
+        if (combined_image_sampler->imageView == VK_NULL_HANDLE) {
+            // Only hit if using nullDescriptor
+            if (size != data_size) {
+                skip |= LogError("VUID-vkGetDescriptorEXT-pDescriptorInfo-09507", device, descriptor_info_loc.dot(Field::type),
+                                 "(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) and combinedImageSamplerDescriptorSize (%zu) not "
+                                 "equal to dataSize %zu",
+                                 phys_dev_ext_props.descriptor_buffer_props.combinedImageSamplerDescriptorSize, data_size);
+            }
+        } else {
+            const auto image_view_state = Get<vvl::ImageView>(combined_image_sampler->imageView);
+            if (image_view_state && image_view_state->samplerConversion != VK_NULL_HANDLE) {
+                auto image_info = image_view_state->image_state->create_info;
+                VkPhysicalDeviceImageFormatInfo2 image_format_info = vku::InitStructHelper();
+                image_format_info.type = image_info.imageType;
+                image_format_info.format = image_info.format;
+                image_format_info.tiling = image_info.tiling;
+                image_format_info.usage = image_view_state->inherited_usage;
+                image_format_info.flags = image_info.flags;
+                VkSamplerYcbcrConversionImageFormatProperties sampler_ycbcr_image_format_info = vku::InitStructHelper();
+                VkImageFormatProperties2 image_format_properties = vku::InitStructHelper(&sampler_ycbcr_image_format_info);
+                DispatchGetPhysicalDeviceImageFormatProperties2Helper(physical_device, &image_format_info,
+                                                                      &image_format_properties);
+                size *= static_cast<size_t>(sampler_ycbcr_image_format_info.combinedImageSamplerDescriptorCount);
+                if (size != data_size) {
+                    skip |= LogError("VUID-vkGetDescriptorEXT-descriptorType-09469", device, descriptor_info_loc.dot(Field::type),
+                                     "(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) has %s and descriptor size is %zu "
+                                     "[combinedImageSamplerDescriptorCount (%" PRIu32
+                                     ") times combinedImageSamplerDescriptorSize (%zu)], but dataSize is %zu",
+                                     FormatHandle(image_view_state->samplerConversion).c_str(), size,
+                                     sampler_ycbcr_image_format_info.combinedImageSamplerDescriptorCount,
+                                     phys_dev_ext_props.descriptor_buffer_props.combinedImageSamplerDescriptorSize, data_size);
+                }
+                return skip;  // the 08125 VU doesn't apply if we are using a SamplerYcbcrConversion
+            }
+        }
+
+        if (combined_image_sampler->sampler != VK_NULL_HANDLE) {
+            const auto sampler_state = Get<vvl::Sampler>(combined_image_sampler->sampler);
+            if (sampler_state && (0 != (sampler_state->create_info.flags & VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT))) {
+                size = phys_dev_ext_props.descriptor_buffer_density_props.combinedImageSamplerDensityMapDescriptorSize;
+                struct_name = Struct::VkPhysicalDeviceDescriptorBufferDensityMapPropertiesEXT;
+                field_name = Field::combinedImageSamplerDensityMapDescriptorSize;
+            }
+        }
+    }
+
+    if (size != data_size) {
+        skip |= LogError("VUID-vkGetDescriptorEXT-dataSize-08125", device, descriptor_info_loc.dot(Field::type),
+                         "(%s) has a size of %zu (determined by %s::%s), but dataSize is %zu",
+                         string_VkDescriptorType(descriptor_info.type), size, String(struct_name), String(field_name), data_size);
     }
 
     return skip;
@@ -3567,104 +3058,109 @@ bool CoreChecks::PreCallValidateGetDescriptorEXT(VkDevice device, const VkDescri
                                                  void *pDescriptor, const ErrorObject &error_obj) const {
     bool skip = false;
 
-    if (!enabled_features.descriptor_buffer_features.descriptorBuffer) {
-        skip |=
-            LogError("VUID-vkGetDescriptorEXT-None-08015", device, error_obj.location, "descriptorBuffer feature was not enabled.");
-    }
+    // update on first pass of switch case
+    const VkDescriptorAddressInfoEXT *address_info = nullptr;
+    Field data_field = Field::Empty;
 
     const Location descriptor_info_loc = error_obj.location.dot(Field::pDescriptorInfo);
     switch (pDescriptorInfo->type) {
-        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-        case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
-            skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08018", device, descriptor_info_loc.dot(Field::type), "is %s.",
-                             string_VkDescriptorType(pDescriptorInfo->type));
-            break;
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-            if (Get<SAMPLER_STATE>(pDescriptorInfo->data.pCombinedImageSampler->sampler).get() == nullptr) {
+            data_field = Field::pCombinedImageSampler;
+            if (Get<vvl::Sampler>(pDescriptorInfo->data.pCombinedImageSampler->sampler).get() == nullptr) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08019", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, but "
                                  "pCombinedImageSampler->sampler is not a valid sampler.");
             }
             if ((pDescriptorInfo->data.pCombinedImageSampler->imageView != VK_NULL_HANDLE) &&
-                (Get<IMAGE_VIEW_STATE>(pDescriptorInfo->data.pCombinedImageSampler->imageView).get() == nullptr)) {
+                (Get<vvl::ImageView>(pDescriptorInfo->data.pCombinedImageSampler->imageView).get() == nullptr)) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08020", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, but "
                                  "pCombinedImageSampler->imageView is not a valid image view.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-            if (Get<IMAGE_VIEW_STATE>(pDescriptorInfo->data.pInputAttachmentImage->imageView).get() == nullptr) {
+            data_field = Field::pInputAttachmentImage;
+            if (Get<vvl::ImageView>(pDescriptorInfo->data.pInputAttachmentImage->imageView).get() == nullptr) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08021", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, but "
                                  "pInputAttachmentImage->imageView is not valid image view.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+            data_field = Field::pSampledImage;
             if (pDescriptorInfo->data.pSampledImage && (pDescriptorInfo->data.pSampledImage->imageView != VK_NULL_HANDLE) &&
-                (Get<IMAGE_VIEW_STATE>(pDescriptorInfo->data.pSampledImage->imageView).get() == nullptr)) {
+                (Get<vvl::ImageView>(pDescriptorInfo->data.pSampledImage->imageView).get() == nullptr)) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08022", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, but "
                                  "pSampledImage->imageView is not a valid image view.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+            data_field = Field::pStorageImage;
             if (pDescriptorInfo->data.pStorageImage && (pDescriptorInfo->data.pStorageImage->imageView != VK_NULL_HANDLE) &&
-                (Get<IMAGE_VIEW_STATE>(pDescriptorInfo->data.pStorageImage->imageView).get() == nullptr)) {
+                (Get<vvl::ImageView>(pDescriptorInfo->data.pStorageImage->imageView).get() == nullptr)) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08023", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, but "
                                  "pStorageImage->imageView is not a valid image view.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pUniformTexelBuffer && (pDescriptorInfo->data.pUniformTexelBuffer->address != 0) &&
-                (GetBuffersByAddress(pDescriptorInfo->data.pUniformTexelBuffer->address).empty())) {
+            data_field = Field::pUniformTexelBuffer;
+            address_info = pDescriptorInfo->data.pUniformTexelBuffer;
+            if (address_info && (address_info->address != 0) && (GetBuffersByAddress(address_info->address).empty())) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08024", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, but "
                                  "pUniformTexelBuffer->address (%" PRIu64
                                  ") is not zero or "
                                  "an address within a buffer.",
-                                 pDescriptorInfo->data.pUniformTexelBuffer->address);
+                                 address_info->address);
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pStorageTexelBuffer && (pDescriptorInfo->data.pStorageTexelBuffer->address != 0) &&
-                (GetBuffersByAddress(pDescriptorInfo->data.pStorageTexelBuffer->address).empty())) {
+            data_field = Field::pStorageTexelBuffer;
+            address_info = pDescriptorInfo->data.pStorageTexelBuffer;
+            if (address_info && (address_info->address != 0) && (GetBuffersByAddress(address_info->address).empty())) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08025", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, but "
                                  "pStorageTexelBuffer->address (%" PRIu64
                                  ") is not zero or "
                                  "an address within a buffer.",
-                                 pDescriptorInfo->data.pStorageTexelBuffer->address);
+                                 address_info->address);
             }
             break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            if (pDescriptorInfo->data.pUniformBuffer && (pDescriptorInfo->data.pUniformBuffer->address != 0) &&
-                (GetBuffersByAddress(pDescriptorInfo->data.pStorageTexelBuffer->address).empty())) {
+            data_field = Field::pUniformBuffer;
+            address_info = pDescriptorInfo->data.pUniformBuffer;
+            if (address_info && (address_info->address != 0) && (GetBuffersByAddress(address_info->address).empty())) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08026", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, but "
                                  "pUniformBuffer->address (%" PRIu64
                                  ") is not zero or "
                                  "an address within a buffer.",
-                                 pDescriptorInfo->data.pUniformBuffer->address);
+                                 address_info->address);
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            if (pDescriptorInfo->data.pStorageBuffer && (pDescriptorInfo->data.pStorageBuffer->address != 0) &&
-                (GetBuffersByAddress(pDescriptorInfo->data.pStorageBuffer->address).empty())) {
+            data_field = Field::pStorageBuffer;
+            address_info = pDescriptorInfo->data.pStorageBuffer;
+            if (address_info && (address_info->address != 0) && (GetBuffersByAddress(address_info->address).empty())) {
                 skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08027", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, but "
                                  "pStorageBuffer->address (%" PRIu64
                                  ") is not zero or "
                                  "an address within a buffer.",
-                                 pDescriptorInfo->data.pStorageBuffer->address);
+                                 address_info->address);
             }
             break;
 
+        case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+            data_field = Field::accelerationStructure;
+            break;
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV:
+            data_field = Field::accelerationStructure;
             if (pDescriptorInfo->data.accelerationStructure) {
                 const VkAccelerationStructureNV as = (VkAccelerationStructureNV)pDescriptorInfo->data.accelerationStructure;
-                auto as_state = Get<ACCELERATION_STRUCTURE_STATE_NV>(as);
+                auto as_state = Get<vvl::AccelerationStructureNV>(as);
 
                 if (!as_state) {
                     skip |= LogError("VUID-VkDescriptorGetInfoEXT-type-08029", device, descriptor_info_loc.dot(Field::type),
@@ -3679,99 +3175,77 @@ bool CoreChecks::PreCallValidateGetDescriptorEXT(VkDevice device, const VkDescri
             break;
     }
 
-    std::string_view vuid_memory_bound = "";
-    using BUFFER_STATE_PTR = ValidationStateTracker::BUFFER_STATE_PTR;
-    BufferAddressValidation<1> buffer_address_validator = {
-        {{{"VUID-VkDescriptorDataEXT-type", LogObjectList(device),
-           [this, device, &vuid_memory_bound, descriptor_info_loc](const BUFFER_STATE_PTR &buffer_state,
-                                                                   std::string *out_error_msg) {
-               if (!out_error_msg) {
-                   return !buffer_state->sparse && buffer_state->IsMemoryBound();
-               } else {
-                   return ValidateMemoryIsBoundToBuffer(
-                       device, *buffer_state, descriptor_info_loc.dot(Field::data).dot(Field::pUniformBuffer).dot(Field::address),
-                       vuid_memory_bound.data());
-               }
-           }}}}};
+    const Location data_loc = descriptor_info_loc.dot(Field::data);
+    if (address_info && address_info->range != VK_WHOLE_SIZE &&
+        (pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER ||
+         pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)) {
+        const VKU_FORMAT_INFO format_info = vkuGetFormatInfo(address_info->format);
+        const VkDeviceSize texels =
+            SafeDivision(address_info->range, format_info.block_size) * static_cast<VkDeviceSize>(format_info.texel_per_block);
+        if (texels > static_cast<VkDeviceSize>(phys_dev_props.limits.maxTexelBufferElements)) {
+            const char *vuid = pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
+                                   ? "VUID-VkDescriptorGetInfoEXT-type-09427"
+                                   : "VUID-VkDescriptorGetInfoEXT-type-09428";
+            skip |= LogError(vuid, device, data_loc.dot(data_field).dot(Field::range),
+                             "(%" PRIuLEAST64 "), %s texel block size (%" PRIu32 "), and texels-per-block (%" PRIu32
+                             ") is a total of (%" PRIuLEAST64
+                             ") texels which is more than VkPhysicalDeviceLimits::maxTexelBufferElements (%" PRIuLEAST32 ").",
+                             address_info->range, string_VkFormat(address_info->format), format_info.block_size,
+                             format_info.texel_per_block, texels, phys_dev_props.limits.maxTexelBufferElements);
+        }
+    }
+
+    const char *buffer_address_vuid = kVUIDUndefined;
 
     switch (pDescriptorInfo->type) {
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            if (pDescriptorInfo->data.pUniformBuffer) {
-                const auto buffer_states = GetBuffersByAddress(pDescriptorInfo->data.pUniformBuffer->address);
-                if (!buffer_states.empty()) {
-                    vuid_memory_bound = "VUID-VkDescriptorDataEXT-type-08030";
-                    skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkGetDescriptorEXT()",
-                                                                              "pDescriptorInfo->data.pUniformBuffer->address",
-                                                                              pDescriptorInfo->data.pUniformBuffer->address);
-                }
-            } else if (!enabled_features.robustness2_features.nullDescriptor) {
+            buffer_address_vuid = "VUID-VkDescriptorDataEXT-type-08030";
+            if (!address_info && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08039", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, but "
                                  "pUniformBuffer is NULL and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            if (pDescriptorInfo->data.pStorageBuffer) {
-                const auto buffer_states = GetBuffersByAddress(pDescriptorInfo->data.pUniformBuffer->address);
-                if (!buffer_states.empty()) {
-                    vuid_memory_bound = "VUID-VkDescriptorDataEXT-type-08031";
-                    skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkGetDescriptorEXT()",
-                                                                              "pDescriptorInfo->data.pUniformBuffer->address",
-                                                                              pDescriptorInfo->data.pUniformBuffer->address);
-                }
-            } else if (!enabled_features.robustness2_features.nullDescriptor) {
+            buffer_address_vuid = "VUID-VkDescriptorDataEXT-type-08031";
+            if (!address_info && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08040", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, but "
                                  "pStorageBuffer is NULL and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pUniformTexelBuffer) {
-                const auto buffer_states = GetBuffersByAddress(pDescriptorInfo->data.pUniformBuffer->address);
-                if (!buffer_states.empty()) {
-                    vuid_memory_bound = "VUID-VkDescriptorDataEXT-type-08032";
-                    skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkGetDescriptorEXT()",
-                                                                              "pDescriptorInfo->data.pUniformBuffer->address",
-                                                                              pDescriptorInfo->data.pUniformBuffer->address);
-                }
-            } else if (!enabled_features.robustness2_features.nullDescriptor) {
+            buffer_address_vuid = "VUID-VkDescriptorDataEXT-type-08032";
+            if (!address_info && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08037", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, but "
                                  "pUniformTexelBuffer is NULL and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pStorageTexelBuffer) {
-                const auto buffer_states = GetBuffersByAddress(pDescriptorInfo->data.pUniformBuffer->address);
-                if (!buffer_states.empty()) {
-                    vuid_memory_bound = "VUID-VkDescriptorDataEXT-type-08033";
-                    skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states, "vkGetDescriptorEXT()",
-                                                                              "pDescriptorInfo->data.pUniformBuffer->address",
-                                                                              pDescriptorInfo->data.pUniformBuffer->address);
-                }
-            } else if (!enabled_features.robustness2_features.nullDescriptor) {
+            buffer_address_vuid = "VUID-VkDescriptorDataEXT-type-08033";
+            if (!address_info && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08038", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, but "
                                  "pStorageTexelBuffer is NULL and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
-            if ((pDescriptorInfo->data.accelerationStructure == 0) && !enabled_features.robustness2_features.nullDescriptor) {
+            if ((pDescriptorInfo->data.accelerationStructure == 0) && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08041", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, but "
                                  "accelerationStructure is 0 and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV:
-            if ((pDescriptorInfo->data.accelerationStructure == 0) && !enabled_features.robustness2_features.nullDescriptor) {
+            if ((pDescriptorInfo->data.accelerationStructure == 0) && !enabled_features.nullDescriptor) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08042", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV, but "
                                  "accelerationStructure is 0 and the nullDescriptor feature was not enabled.");
             }
             break;
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-            if ((pDescriptorInfo->data.pCombinedImageSampler->imageView == VK_NULL_HANDLE) &&
-                !enabled_features.robustness2_features.nullDescriptor) {
+            if ((pDescriptorInfo->data.pCombinedImageSampler->imageView == VK_NULL_HANDLE) && !enabled_features.nullDescriptor) {
                 skip |=
                     LogError("VUID-VkDescriptorDataEXT-type-08034", device, descriptor_info_loc.dot(Field::type),
                              "is VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, but "
@@ -3779,7 +3253,7 @@ bool CoreChecks::PreCallValidateGetDescriptorEXT(VkDevice device, const VkDescri
             }
             break;
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-            if (!enabled_features.robustness2_features.nullDescriptor &&
+            if (!enabled_features.nullDescriptor &&
                 (!pDescriptorInfo->data.pSampledImage || (pDescriptorInfo->data.pSampledImage->imageView == VK_NULL_HANDLE))) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08035", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, but "
@@ -3788,7 +3262,7 @@ bool CoreChecks::PreCallValidateGetDescriptorEXT(VkDevice device, const VkDescri
             }
             break;
         case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-            if (!enabled_features.robustness2_features.nullDescriptor &&
+            if (!enabled_features.nullDescriptor &&
                 (!pDescriptorInfo->data.pStorageImage || (pDescriptorInfo->data.pStorageImage->imageView == VK_NULL_HANDLE))) {
                 skip |= LogError("VUID-VkDescriptorDataEXT-type-08036", device, descriptor_info_loc.dot(Field::type),
                                  "is VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, but "
@@ -3802,117 +3276,31 @@ bool CoreChecks::PreCallValidateGetDescriptorEXT(VkDevice device, const VkDescri
 
     switch (pDescriptorInfo->type) {
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pUniformTexelBuffer) {
-                skip |= ValidateDescriptorAddressInfoEXT(pDescriptorInfo->data.pUniformTexelBuffer,
-                                                         descriptor_info_loc.dot(Field::data).dot(Field::pUniformTexelBuffer));
-            }
-            break;
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-            if (pDescriptorInfo->data.pStorageTexelBuffer) {
-                skip |= ValidateDescriptorAddressInfoEXT(pDescriptorInfo->data.pStorageTexelBuffer,
-                                                         descriptor_info_loc.dot(Field::data).dot(Field::pStorageTexelBuffer));
-            }
-            break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            if (pDescriptorInfo->data.pUniformBuffer) {
-                skip |= ValidateDescriptorAddressInfoEXT(pDescriptorInfo->data.pUniformBuffer,
-                                                         descriptor_info_loc.dot(Field::data).dot(Field::pUniformBuffer));
-            }
-            break;
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            if (pDescriptorInfo->data.pStorageBuffer) {
-                skip |= ValidateDescriptorAddressInfoEXT(pDescriptorInfo->data.pStorageBuffer,
-                                                         descriptor_info_loc.dot(Field::data).dot(Field::pStorageBuffer));
+            if (address_info) {
+                skip |= ValidateDescriptorAddressInfoEXT(address_info, data_loc.dot(data_field));
+
+                const auto buffer_states = GetBuffersByAddress(address_info->address);
+                if (!buffer_states.empty()) {
+                    BufferAddressValidation<1> buffer_address_validator = {
+                        {{{buffer_address_vuid,
+                           [this](vvl::Buffer *const buffer_state, std::string *out_error_msg) {
+                               return BufferAddressValidation<1>::ValidateMemoryBoundToBuffer(*this, buffer_state, out_error_msg);
+                           },
+                           []() { return BufferAddressValidation<1>::ValidateMemoryBoundToBufferErrorMsgHeader(); }}}}};
+                    skip |= buffer_address_validator.LogErrorsIfNoValidBuffer(*this, buffer_states,
+                                                                              data_loc.dot(data_field).dot(Field::address),
+                                                                              LogObjectList(device), address_info->address);
+                }
             }
             break;
         default:
             break;
     }
 
-    bool checkDataSize = false;
-    std::size_t size = 0u;
-
-    switch (pDescriptorInfo->type) {
-        case VK_DESCRIPTOR_TYPE_SAMPLER:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.samplerDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.combinedImageSamplerDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.sampledImageDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.storageImageDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-            checkDataSize = true;
-            size = enabled_features.core.robustBufferAccess
-                       ? phys_dev_ext_props.descriptor_buffer_props.robustUniformTexelBufferDescriptorSize
-                       : phys_dev_ext_props.descriptor_buffer_props.uniformTexelBufferDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-            checkDataSize = true;
-            size = enabled_features.core.robustBufferAccess
-                       ? phys_dev_ext_props.descriptor_buffer_props.robustStorageTexelBufferDescriptorSize
-                       : phys_dev_ext_props.descriptor_buffer_props.storageTexelBufferDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            checkDataSize = true;
-            size = enabled_features.core.robustBufferAccess
-                       ? phys_dev_ext_props.descriptor_buffer_props.robustUniformBufferDescriptorSize
-                       : phys_dev_ext_props.descriptor_buffer_props.uniformBufferDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            checkDataSize = true;
-            size = enabled_features.core.robustBufferAccess
-                       ? phys_dev_ext_props.descriptor_buffer_props.robustStorageBufferDescriptorSize
-                       : phys_dev_ext_props.descriptor_buffer_props.storageBufferDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.inputAttachmentDescriptorSize;
-            break;
-
-        case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
-            checkDataSize = true;
-            size = phys_dev_ext_props.descriptor_buffer_props.accelerationStructureDescriptorSize;
-            break;
-        default:
-            break;
-    }
-
-    if (pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && pDescriptorInfo->data.pSampler != nullptr) {
-        const auto sampler_state = Get<SAMPLER_STATE>(*pDescriptorInfo->data.pSampler);
-
-        if (sampler_state && (0 != (sampler_state->createInfo.flags & VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT))) {
-            dataSize = phys_dev_ext_props.descriptor_buffer_density_props.combinedImageSamplerDensityMapDescriptorSize;
-            checkDataSize = true;
-        }
-    }
-
-    if (checkDataSize && size != dataSize) {
-        skip |= LogError("VUID-vkGetDescriptorEXT-dataSize-08125", device, error_obj.location,
-                         "dataSize (%zu) must equal the size of a descriptor (%zu) of type "
-                         "VkDescriptorGetInfoEXT::type "
-                         "determined by the value in VkPhysicalDeviceDescriptorBufferPropertiesEXT, or "
-                         "VkPhysicalDeviceDescriptorBufferDensityMapPropertiesEXT::combinedImageSamplerDensityMapDescriptorSize if "
-                         "pDescriptorInfo specifies a VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER whose VkSampler was created with "
-                         "VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT set",
-                         dataSize, size);
-    }
+    skip |= ValidateGetDescriptorDataSize(*pDescriptorInfo, dataSize, descriptor_info_loc);
 
     return skip;
 }
@@ -3922,26 +3310,19 @@ bool CoreChecks::PreCallValidateResetDescriptorPool(VkDevice device, VkDescripto
     // Make sure sets being destroyed are not currently in-use
     if (disabled[object_in_use]) return false;
     bool skip = false;
-    auto pool = Get<DESCRIPTOR_POOL_STATE>(descriptorPool);
-    if (!pool) {
-        return false;
-    }
-    const auto *used_handle = pool->InUse();
-    if (used_handle) {
-        skip |= LogError("VUID-vkResetDescriptorPool-descriptorPool-00313", descriptorPool,
-                         error_obj.location.dot(Field::descriptorPool), "descriptor sets in use by %s.",
-                         FormatHandle(*used_handle).c_str());
+    if (auto ds_pool_state = Get<vvl::DescriptorPool>(descriptorPool)) {
+        skip |= ValidateObjectNotInUse(ds_pool_state.get(), error_obj.location.dot(Field::descriptorPool),
+                                       "VUID-vkResetDescriptorPool-descriptorPool-00313");
     }
     return skip;
 }
 
 bool CoreChecks::PreCallValidateDestroyDescriptorPool(VkDevice device, VkDescriptorPool descriptorPool,
                                                       const VkAllocationCallbacks *pAllocator, const ErrorObject &error_obj) const {
-    auto desc_pool_state = Get<DESCRIPTOR_POOL_STATE>(descriptorPool);
     bool skip = false;
-    if (desc_pool_state) {
+    if (auto ds_pool_state = Get<vvl::DescriptorPool>(descriptorPool)) {
         skip |=
-            ValidateObjectNotInUse(desc_pool_state.get(), error_obj.location, "VUID-vkDestroyDescriptorPool-descriptorPool-00303");
+            ValidateObjectNotInUse(ds_pool_state.get(), error_obj.location, "VUID-vkDestroyDescriptorPool-descriptorPool-00303");
     }
     return skip;
 }
@@ -3951,76 +3332,77 @@ bool CoreChecks::PreCallValidateDestroyDescriptorPool(VkDevice device, VkDescrip
 // as well as DescriptorSetLayout ptrs used for later update.
 bool CoreChecks::PreCallValidateAllocateDescriptorSets(VkDevice device, const VkDescriptorSetAllocateInfo *pAllocateInfo,
                                                        VkDescriptorSet *pDescriptorSets, const ErrorObject &error_obj,
-                                                       void *ads_state_data) const {
-    StateTracker::PreCallValidateAllocateDescriptorSets(device, pAllocateInfo, pDescriptorSets, error_obj, ads_state_data);
-
-    cvdescriptorset::AllocateDescriptorSetsData *ds_data =
-        reinterpret_cast<cvdescriptorset::AllocateDescriptorSetsData *>(ads_state_data);
+                                                       vvl::AllocateDescriptorSetsData &ds_data) const {
+    BaseClass::PreCallValidateAllocateDescriptorSets(device, pAllocateInfo, pDescriptorSets, error_obj, ds_data);
 
     bool skip = false;
-    auto pool_state = Get<DESCRIPTOR_POOL_STATE>(pAllocateInfo->descriptorPool);
+    auto ds_pool_state = Get<vvl::DescriptorPool>(pAllocateInfo->descriptorPool);
+    ASSERT_AND_RETURN_SKIP(ds_pool_state);
+
     const Location allocate_info_loc = error_obj.location.dot(Field::pAllocateInfo);
 
     for (uint32_t i = 0; i < pAllocateInfo->descriptorSetCount; i++) {
         const Location set_layout_loc = allocate_info_loc.dot(Field::pSetLayouts, i);
-        auto layout = Get<cvdescriptorset::DescriptorSetLayout>(pAllocateInfo->pSetLayouts[i]);
-        if (!layout) {
-            // nullptr layout indicates no valid layout handle for this device, validated/logged in object_tracker
-            continue;
-        }
-        if (layout->IsPushDescriptor()) {
+        auto ds_layout_state = Get<vvl::DescriptorSetLayout>(pAllocateInfo->pSetLayouts[i]);
+        // nullptr layout indicates no valid layout handle for this device, validated/logged in object_tracker
+        if (!ds_layout_state) continue;
+
+        if (ds_layout_state->IsPushDescriptor()) {
             skip |= LogError("VUID-VkDescriptorSetAllocateInfo-pSetLayouts-00308", pAllocateInfo->pSetLayouts[i], set_layout_loc,
-                             "(%s) was created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR.",
+                             "(%s) was created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT. (For Push Descriptors, "
+                             "you don't allocate a VkDescriptorSet and VkWriteDescriptorSet::dstSet is ignored)",
                              FormatHandle(pAllocateInfo->pSetLayouts[i]).c_str());
         }
-        if (layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
+        if (ds_layout_state->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
             skip |= LogError("VUID-VkDescriptorSetAllocateInfo-pSetLayouts-08009", pAllocateInfo->pSetLayouts[i], set_layout_loc,
                              "(%s) was created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT.",
                              FormatHandle(pAllocateInfo->pSetLayouts[i]).c_str());
         }
-        if (layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT &&
-            !(pool_state->createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
+        if (ds_layout_state->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT &&
+            !(ds_pool_state->create_info.flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)) {
             const LogObjectList objlist(pAllocateInfo->descriptorPool, pAllocateInfo->pSetLayouts[i]);
             skip |= LogError("VUID-VkDescriptorSetAllocateInfo-pSetLayouts-03044", objlist, set_layout_loc,
                              "was created with %s but the descriptorPool was created with %s",
-                             string_VkDescriptorSetLayoutCreateFlags(layout->GetCreateFlags()).c_str(),
-                             string_VkDescriptorPoolCreateFlags(pool_state->createInfo.flags).c_str());
+                             string_VkDescriptorSetLayoutCreateFlags(ds_layout_state->GetCreateFlags()).c_str(),
+                             string_VkDescriptorPoolCreateFlags(ds_pool_state->create_info.flags).c_str());
         }
-        if (layout->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT &&
-            !(pool_state->createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT)) {
+        if (ds_layout_state->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT &&
+            !(ds_pool_state->create_info.flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT)) {
             const LogObjectList objlist(pAllocateInfo->descriptorPool, pAllocateInfo->pSetLayouts[i]);
             skip |= LogError("VUID-VkDescriptorSetAllocateInfo-pSetLayouts-04610", objlist, set_layout_loc,
                              "was created with %s but the descriptorPool was created with %s",
-                             string_VkDescriptorSetLayoutCreateFlags(layout->GetCreateFlags()).c_str(),
-                             string_VkDescriptorPoolCreateFlags(pool_state->createInfo.flags).c_str());
+                             string_VkDescriptorSetLayoutCreateFlags(ds_layout_state->GetCreateFlags()).c_str(),
+                             string_VkDescriptorPoolCreateFlags(ds_pool_state->create_info.flags).c_str());
         }
     }
     if (!IsExtEnabled(device_extensions.vk_khr_maintenance1)) {
         // Track number of descriptorSets allowable in this pool
-        if (pool_state->GetAvailableSets() < pAllocateInfo->descriptorSetCount) {
-            skip |= LogError(pool_state->Handle(), "VUID-VkDescriptorSetAllocateInfo-apiVersion-07895",
-                             "vkAllocateDescriptorSets(): Unable to allocate %" PRIu32
+        if (ds_pool_state->GetAvailableSets() < pAllocateInfo->descriptorSetCount) {
+            skip |= LogError("VUID-VkDescriptorSetAllocateInfo-apiVersion-07895", ds_pool_state->Handle(), error_obj.location,
+                             "Unable to allocate %" PRIu32
                              " descriptorSets from %s"
                              ". This pool only has %" PRIu32 " descriptorSets remaining.",
-                             pAllocateInfo->descriptorSetCount, FormatHandle(*pool_state).c_str(), pool_state->GetAvailableSets());
+                             pAllocateInfo->descriptorSetCount, FormatHandle(*ds_pool_state).c_str(),
+                             ds_pool_state->GetAvailableSets());
         }
         // Determine whether descriptor counts are satisfiable
-        for (auto it = ds_data->required_descriptors_by_type.begin(); it != ds_data->required_descriptors_by_type.end(); ++it) {
-            auto available_count = pool_state->GetAvailableCount(it->first);
+        for (auto it = ds_data.required_descriptors_by_type.begin(); it != ds_data.required_descriptors_by_type.end(); ++it) {
+            auto available_count = ds_pool_state->GetAvailableCount(it->first);
 
-            if (ds_data->required_descriptors_by_type.at(it->first) > available_count) {
-                skip |= LogError(pool_state->Handle(), "VUID-VkDescriptorSetAllocateInfo-apiVersion-07896",
-                                 "vkAllocateDescriptorSets(): Unable to allocate %" PRIu32
+            if (ds_data.required_descriptors_by_type.at(it->first) > available_count) {
+                skip |= LogError("VUID-VkDescriptorSetAllocateInfo-apiVersion-07896", ds_pool_state->Handle(), error_obj.location,
+                                 "Unable to allocate %" PRIu32
                                  " descriptors of type %s from %s"
                                  ". This pool only has %" PRIu32 " descriptors of this type remaining.",
-                                 ds_data->required_descriptors_by_type.at(it->first),
-                                 string_VkDescriptorType(VkDescriptorType(it->first)), FormatHandle(*pool_state).c_str(),
+                                 ds_data.required_descriptors_by_type.at(it->first),
+                                 string_VkDescriptorType(VkDescriptorType(it->first)), FormatHandle(*ds_pool_state).c_str(),
                                  available_count);
             }
         }
     }
 
-    const auto *count_allocate_info = vku::FindStructInPNextChain<VkDescriptorSetVariableDescriptorCountAllocateInfo>(pAllocateInfo->pNext);
+    const auto *count_allocate_info =
+        vku::FindStructInPNextChain<VkDescriptorSetVariableDescriptorCountAllocateInfo>(pAllocateInfo->pNext);
     if (count_allocate_info) {
         if (count_allocate_info->descriptorSetCount != 0 &&
             count_allocate_info->descriptorSetCount != pAllocateInfo->descriptorSetCount) {
@@ -4032,21 +3414,58 @@ bool CoreChecks::PreCallValidateAllocateDescriptorSets(VkDevice device, const Vk
         }
         if (count_allocate_info->descriptorSetCount == pAllocateInfo->descriptorSetCount) {
             for (uint32_t i = 0; i < pAllocateInfo->descriptorSetCount; i++) {
-                auto layout = Get<cvdescriptorset::DescriptorSetLayout>(pAllocateInfo->pSetLayouts[i]);
-                if (count_allocate_info->pDescriptorCounts[i] > layout->GetDescriptorCountFromBinding(layout->GetMaxBinding())) {
-                    skip |= LogError("VUID-VkDescriptorSetVariableDescriptorCountAllocateInfo-pSetLayouts-03046", device,
+                auto ds_layout_state = Get<vvl::DescriptorSetLayout>(pAllocateInfo->pSetLayouts[i]);
+                ASSERT_AND_CONTINUE(ds_layout_state);
+                if (count_allocate_info->pDescriptorCounts[i] >
+                    ds_layout_state->GetDescriptorCountFromBinding(ds_layout_state->GetMaxBinding())) {
+                    skip |= LogError("VUID-VkDescriptorSetAllocateInfo-pSetLayouts-09380", device,
                                      allocate_info_loc.pNext(Struct::VkDescriptorSetVariableDescriptorCountAllocateInfo,
                                                              Field::pDescriptorCounts, i),
                                      "is %" PRIu32 ", but pAllocateInfo->pSetLayouts[%" PRIu32
                                      "] binding's descriptorCount = (%" PRIu32 ")",
                                      count_allocate_info->pDescriptorCounts[i], i,
-                                     layout->GetDescriptorCountFromBinding(layout->GetMaxBinding()));
+                                     ds_layout_state->GetDescriptorCountFromBinding(ds_layout_state->GetMaxBinding()));
                 }
             }
         }
     }
 
     return skip;
+}
+
+void CoreChecks::PostCallRecordAllocateDescriptorSets(VkDevice device, const VkDescriptorSetAllocateInfo *pAllocateInfo,
+                                                      VkDescriptorSet *pDescriptorSets, const RecordObject &record_obj,
+                                                      vvl::AllocateDescriptorSetsData &ads_state) {
+    // Discussed in https://gitlab.khronos.org/vulkan/vulkan/-/issues/3347
+    // The issue if users see VK_ERROR_OUT_OF_POOL_MEMORY they think they over-allocated, but if they instead allocated type not
+    // avaiable (so the pool size is zero), they will just keep getting this error mistakenly thinking they ran out. It was decided
+    // that this deserves to be a Core Validation check
+    if (record_obj.result == VK_ERROR_OUT_OF_POOL_MEMORY && pAllocateInfo) {
+        // result type added in VK_KHR_maintenance1
+        auto ds_pool_state = Get<vvl::DescriptorPool>(pAllocateInfo->descriptorPool);
+        ASSERT_AND_RETURN(ds_pool_state);
+
+        for (uint32_t i = 0; i < pAllocateInfo->descriptorSetCount; i++) {
+            auto ds_layout_state = Get<vvl::DescriptorSetLayout>(pAllocateInfo->pSetLayouts[i]);
+            ASSERT_AND_CONTINUE(ds_layout_state);
+
+            const uint32_t binding_count = ds_layout_state->GetBindingCount();
+            for (uint32_t j = 0; j < binding_count; ++j) {
+                const VkDescriptorType type = ds_layout_state->GetTypeFromIndex(j);
+                if (!ds_pool_state->IsAvailableType(type)) {
+                    // This check would be caught by validation if VK_KHR_maintenance1 was not enabled
+                    LogWarning("WARNING-CoreValidation-AllocateDescriptorSets-WrongType", ds_pool_state->Handle(),
+                               record_obj.location.dot(Field::pAllocateInfo).dot(Field::pSetLayouts, i),
+                               "binding %" PRIu32
+                               " was created with %s but the "
+                               "Descriptor Pool was not created with this type and returned VK_ERROR_OUT_OF_POOL_MEMORY",
+                               j, string_VkDescriptorType(type));
+                }
+            }
+        }
+    }
+
+    BaseClass::PostCallRecordAllocateDescriptorSets(device, pAllocateInfo, pDescriptorSets, record_obj, ads_state);
 }
 
 // Validate that given set is valid and that it's not being used by an in-flight CmdBuffer
@@ -4056,15 +3475,8 @@ bool CoreChecks::PreCallValidateAllocateDescriptorSets(VkDevice device, const Vk
 bool CoreChecks::ValidateIdleDescriptorSet(VkDescriptorSet set, const Location &loc) const {
     if (disabled[object_in_use]) return false;
     bool skip = false;
-    auto set_node = Get<cvdescriptorset::DescriptorSet>(set);
-    if (!set_node) {
-        return false;
-    }
-    // TODO : This covers various error cases so should pass error enum into this function and use passed in enum here
-    const auto *used_handle = set_node->InUse();
-    if (used_handle) {
-        skip |= LogError("VUID-vkFreeDescriptorSets-pDescriptorSets-00309", set, loc, "%s is in use by %s.",
-                         FormatHandle(set).c_str(), FormatHandle(*used_handle).c_str());
+    if (auto set_node = Get<vvl::DescriptorSet>(set)) {
+        skip |= ValidateObjectNotInUse(set_node.get(), loc, "VUID-vkFreeDescriptorSets-pDescriptorSets-00309");
     }
     return skip;
 }
@@ -4079,12 +3491,13 @@ bool CoreChecks::PreCallValidateFreeDescriptorSets(VkDevice device, VkDescriptor
             skip |= ValidateIdleDescriptorSet(pDescriptorSets[i], error_obj.location.dot(Field::pDescriptorSets, i));
         }
     }
-    auto pool_state = Get<DESCRIPTOR_POOL_STATE>(descriptorPool);
-    if (pool_state && !(VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT & pool_state->createInfo.flags)) {
+    auto ds_pool_state = Get<vvl::DescriptorPool>(descriptorPool);
+    ASSERT_AND_RETURN_SKIP(ds_pool_state);
+    if (!(VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT & ds_pool_state->create_info.flags)) {
         // Can't Free from a NON_FREE pool
         skip |= LogError("VUID-vkFreeDescriptorSets-descriptorPool-00312", descriptorPool,
                          error_obj.location.dot(Field::descriptorPool), "with a pool created with %s.",
-                         string_VkDescriptorPoolCreateFlags(pool_state->createInfo.flags).c_str());
+                         string_VkDescriptorPoolCreateFlags(ds_pool_state->create_info.flags).c_str());
     }
     return skip;
 }
@@ -4104,51 +3517,98 @@ bool CoreChecks::PreCallValidateUpdateDescriptorSets(VkDevice device, uint32_t d
                                         error_obj.location);
 }
 
+bool CoreChecks::ValidateCmdPushDescriptorSet(const vvl::CommandBuffer &cb_state, VkPipelineLayout layout, uint32_t set,
+                                              uint32_t descriptorWriteCount, const VkWriteDescriptorSet *pDescriptorWrites,
+                                              const Location &loc) const {
+    bool skip = false;
+    const bool is_2 = loc.function != Func::vkCmdPushDescriptorSetKHR && loc.function != Func::vkCmdPushDescriptorSet;
+
+    auto pipeline_layout = Get<vvl::PipelineLayout>(layout);
+    if (!pipeline_layout) return skip;  // dynamicPipelineLayout
+
+    // Validate the set index points to a push descriptor set and is in range
+    const auto &set_layouts = pipeline_layout->set_layouts;
+    if (set >= set_layouts.size()) {
+        const char *vuid = is_2 ? "VUID-VkPushDescriptorSetInfo-set-00364" : "VUID-vkCmdPushDescriptorSet-set-00364";
+        const LogObjectList objlist(cb_state.Handle(), layout);
+        skip |= LogError(vuid, objlist, loc.dot(Field::set),
+                         "(%" PRIu32 ") is indexing outside the range for %s (which had a setLayoutCount of only %" PRIu32 ").",
+                         set, FormatHandle(layout).c_str(), static_cast<uint32_t>(set_layouts.size()));
+        return skip;
+    }
+
+    const auto &dsl = set_layouts[set];
+    ASSERT_AND_RETURN_SKIP(dsl);
+
+    if (!dsl->IsPushDescriptor()) {
+        const char *vuid = is_2 ? "VUID-VkPushDescriptorSetInfo-set-00365" : "VUID-vkCmdPushDescriptorSet-set-00365";
+        const LogObjectList objlist(cb_state.Handle(), layout);
+        skip |= LogError(vuid, objlist, loc.dot(Field::set),
+                         "(%" PRIu32
+                         ") points to %s inside %s which is not a push descriptor set layout (it was not created with "
+                         "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT).",
+                         set, FormatHandle(dsl->Handle()).c_str(), FormatHandle(layout).c_str());
+    } else {
+        // Create an empty proxy in order to use the existing descriptor set update validation
+        // TODO move the validation (like this) that doesn't need descriptor set state to the DSL object so we
+        // don't have to do this. Note we need to const_cast<>(this) because GPU-AV needs a non-const version of
+        // the state tracker. The proxy here could get away with const.
+        vvl::DescriptorSet proxy_ds(VK_NULL_HANDLE, nullptr, dsl, 0, const_cast<CoreChecks *>(this));
+        vvl::DslErrorSource dsl_error_source(loc, layout, set);
+        skip |= ValidatePushDescriptorsUpdate(proxy_ds, descriptorWriteCount, pDescriptorWrites, dsl_error_source, loc);
+    }
+
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSet(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
+                                                     VkPipelineLayout layout, uint32_t set, uint32_t descriptorWriteCount,
+                                                     const VkWriteDescriptorSet *pDescriptorWrites,
+                                                     const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    bool skip = false;
+    skip |= ValidateCmd(*cb_state, error_obj.location);
+    skip |= ValidatePipelineBindPoint(*cb_state, pipelineBindPoint, error_obj.location);
+    skip |= ValidateCmdPushDescriptorSet(*cb_state, layout, set, descriptorWriteCount, pDescriptorWrites, error_obj.location);
+    return skip;
+}
+
 bool CoreChecks::PreCallValidateCmdPushDescriptorSetKHR(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
                                                         VkPipelineLayout layout, uint32_t set, uint32_t descriptorWriteCount,
                                                         const VkWriteDescriptorSet *pDescriptorWrites,
                                                         const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
+    return PreCallValidateCmdPushDescriptorSet(commandBuffer, pipelineBindPoint, layout, set, descriptorWriteCount,
+                                               pDescriptorWrites, error_obj);
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSet2(VkCommandBuffer commandBuffer,
+                                                      const VkPushDescriptorSetInfo *pPushDescriptorSetInfo,
+                                                      const ErrorObject &error_obj) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
     bool skip = false;
     skip |= ValidateCmd(*cb_state, error_obj.location);
 
-    static const std::map<VkPipelineBindPoint, std::string> bind_errors = {
-        std::make_pair(VK_PIPELINE_BIND_POINT_GRAPHICS, "VUID-vkCmdPushDescriptorSetKHR-pipelineBindPoint-00363"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_COMPUTE, "VUID-vkCmdPushDescriptorSetKHR-pipelineBindPoint-00363"),
-        std::make_pair(VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, "VUID-vkCmdPushDescriptorSetKHR-pipelineBindPoint-00363")};
+    skip |= ValidateCmdPushDescriptorSet(*cb_state, pPushDescriptorSetInfo->layout, pPushDescriptorSetInfo->set,
+                                         pPushDescriptorSetInfo->descriptorWriteCount, pPushDescriptorSetInfo->pDescriptorWrites,
+                                         error_obj.location.dot(Field::pPushDescriptorSetInfo));
 
-    skip |= ValidatePipelineBindPoint(cb_state.get(), pipelineBindPoint, error_obj.location, bind_errors);
-    auto layout_data = Get<PIPELINE_LAYOUT_STATE>(layout);
-
-    // Validate the set index points to a push descriptor set and is in range
-    if (layout_data) {
-        const LogObjectList objlist(commandBuffer, layout);
-        const auto &set_layouts = layout_data->set_layouts;
-        if (set < set_layouts.size()) {
-            const auto &dsl = set_layouts[set];
-            if (dsl) {
-                if (!dsl->IsPushDescriptor()) {
-                    skip = LogError("VUID-vkCmdPushDescriptorSetKHR-set-00365", objlist, error_obj.location,
-                                    "Set index %" PRIu32 " does not match push descriptor set layout index for %s.", set,
-                                    FormatHandle(layout).c_str());
-                } else {
-                    // Create an empty proxy in order to use the existing descriptor set update validation
-                    // TODO move the validation (like this) that doesn't need descriptor set state to the DSL object so we
-                    // don't have to do this. Note we need to const_cast<>(this) because GPU-AV needs a non-const version of
-                    // the state tracker. The proxy here could get away with const.
-                    cvdescriptorset::DescriptorSet proxy_ds(VK_NULL_HANDLE, nullptr, dsl, 0, const_cast<CoreChecks *>(this));
-                    skip |= ValidatePushDescriptorsUpdate(proxy_ds, descriptorWriteCount, pDescriptorWrites, error_obj.location);
-                }
-            }
-        } else {
-            skip = LogError("VUID-vkCmdPushDescriptorSetKHR-set-00364", objlist, error_obj.location,
-                            "Set index %" PRIu32 " is outside of range for %s (set < %" PRIu32 ").", set,
-                            FormatHandle(layout).c_str(), static_cast<uint32_t>(set_layouts.size()));
-        }
+    if (IsStageInPipelineBindPoint(pPushDescriptorSetInfo->stageFlags, VK_PIPELINE_BIND_POINT_GRAPHICS)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_GRAPHICS, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pPushDescriptorSetInfo->stageFlags, VK_PIPELINE_BIND_POINT_COMPUTE)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_COMPUTE, error_obj.location);
+    }
+    if (IsStageInPipelineBindPoint(pPushDescriptorSetInfo->stageFlags, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR)) {
+        skip |= ValidatePipelineBindPoint(*cb_state, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, error_obj.location);
     }
 
     return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSet2KHR(VkCommandBuffer commandBuffer,
+                                                         const VkPushDescriptorSetInfoKHR *pPushDescriptorSetInfo,
+                                                         const ErrorObject &error_obj) const {
+    return PreCallValidateCmdPushDescriptorSet2(commandBuffer, pPushDescriptorSetInfo, error_obj);
 }
 
 bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
@@ -4158,12 +3618,12 @@ bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
                                                                const ErrorObject &error_obj) const {
     bool skip = false;
     const Location create_info_loc = error_obj.location.dot(Field::pCreateInfo);
-    auto layout = Get<cvdescriptorset::DescriptorSetLayout>(pCreateInfo->descriptorSetLayout);
-    if (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET == pCreateInfo->templateType && !layout) {
+    auto ds_layout_state = Get<vvl::DescriptorSetLayout>(pCreateInfo->descriptorSetLayout);
+    if (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET == pCreateInfo->templateType && !ds_layout_state) {
         skip |= LogError("VUID-VkDescriptorUpdateTemplateCreateInfo-templateType-00350", pCreateInfo->descriptorSetLayout,
                          create_info_loc.dot(Field::descriptorSetLayout), "(%s) is invalid.",
                          FormatHandle(pCreateInfo->descriptorSetLayout).c_str());
-    } else if (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR == pCreateInfo->templateType) {
+    } else if (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS == pCreateInfo->templateType) {
         auto bind_point = pCreateInfo->pipelineBindPoint;
         const bool valid_bp = (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) || (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) ||
                               (bind_point == VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
@@ -4171,7 +3631,7 @@ bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
             skip |= LogError("VUID-VkDescriptorUpdateTemplateCreateInfo-templateType-00351", device,
                              create_info_loc.dot(Field::pipelineBindPoint), "is %s.", string_VkPipelineBindPoint(bind_point));
         }
-        auto pipeline_layout = Get<PIPELINE_LAYOUT_STATE>(pCreateInfo->pipelineLayout);
+        auto pipeline_layout = Get<vvl::PipelineLayout>(pCreateInfo->pipelineLayout);
         if (!pipeline_layout) {
             skip |= LogError("VUID-VkDescriptorUpdateTemplateCreateInfo-templateType-00352", pCreateInfo->pipelineLayout,
                              create_info_loc.dot(Field::pipelineLayout), "(%s) is invalid.",
@@ -4187,8 +3647,8 @@ bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
                              pd_set, FormatHandle(pCreateInfo->pipelineLayout).c_str());
             }
         }
-    } else if (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET == pCreateInfo->templateType) {
-        for (const auto &binding : layout->GetBindings()) {
+    } else if (ds_layout_state && (VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET == pCreateInfo->templateType)) {
+        for (const auto &binding : ds_layout_state->GetBindings()) {
             if (binding.descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
                 skip |= LogError(
                     "VUID-VkDescriptorUpdateTemplateCreateInfo-templateType-04615", device,
@@ -4200,11 +3660,11 @@ bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
     }
     for (uint32_t i = 0; i < pCreateInfo->descriptorUpdateEntryCount; ++i) {
         const auto &descriptor_update = pCreateInfo->pDescriptorUpdateEntries[i];
-        if (descriptor_update.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT) {
+        if (descriptor_update.descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
             if (descriptor_update.dstArrayElement & 3) {
                 skip |= LogError("VUID-VkDescriptorUpdateTemplateEntry-descriptor-02226", pCreateInfo->pipelineLayout,
                                  create_info_loc.dot(Field::pDescriptorUpdateEntries, i),
-                                 "has descriptorType VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but dstArrayElement (%" PRIu32
+                                 "has descriptorType VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but dstArrayElement (%" PRIu32
                                  ") is not a "
                                  "multiple of 4).",
                                  descriptor_update.dstArrayElement);
@@ -4212,7 +3672,7 @@ bool CoreChecks::PreCallValidateCreateDescriptorUpdateTemplate(VkDevice device,
             if (descriptor_update.descriptorCount & 3) {
                 skip |= LogError("VUID-VkDescriptorUpdateTemplateEntry-descriptor-02227", pCreateInfo->pipelineLayout,
                                  create_info_loc.dot(Field::pDescriptorUpdateEntries, i),
-                                 "has descriptorType VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT, but descriptorCount (%" PRIu32
+                                 "has descriptorType VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK, but descriptorCount (%" PRIu32
                                  ") is not a "
                                  "multiple of 4).",
                                  descriptor_update.descriptorCount);
@@ -4234,17 +3694,18 @@ bool CoreChecks::PreCallValidateUpdateDescriptorSetWithTemplate(VkDevice device,
                                                                 VkDescriptorUpdateTemplate descriptorUpdateTemplate,
                                                                 const void *pData, const ErrorObject &error_obj) const {
     bool skip = false;
-    auto template_state = Get<UPDATE_TEMPLATE_STATE>(descriptorUpdateTemplate);
+    auto template_state = Get<vvl::DescriptorUpdateTemplate>(descriptorUpdateTemplate);
     // Object tracker will report errors for invalid descriptorUpdateTemplate values, avoiding a crash in release builds
     // but retaining the assert as template support is new enough to want to investigate these in debug builds.
-    assert(template_state);
+    if (!template_state) return skip;
+
     // TODO: Validate template push descriptor updates
     if (template_state->create_info.templateType == VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET) {
         // decode the templatized data and leverage the non-template UpdateDescriptor helper functions.
         // Translate the templated update into a normal update for validation...
-        cvdescriptorset::DecodedTemplateUpdate decoded_update(this, descriptorSet, template_state.get(), pData);
-        return ValidateUpdateDescriptorSets(static_cast<uint32_t>(decoded_update.desc_writes.size()), decoded_update.desc_writes.data(),
-                                            0, nullptr, error_obj.location);
+        vvl::DecodedTemplateUpdate decoded_update(*this, descriptorSet, template_state.get(), pData);
+        return ValidateUpdateDescriptorSets(static_cast<uint32_t>(decoded_update.desc_writes.size()),
+                                            decoded_update.desc_writes.data(), 0, nullptr, error_obj.location);
     }
     return skip;
 }
@@ -4255,86 +3716,129 @@ bool CoreChecks::PreCallValidateUpdateDescriptorSetWithTemplateKHR(VkDevice devi
     return PreCallValidateUpdateDescriptorSetWithTemplate(device, descriptorSet, descriptorUpdateTemplate, pData, error_obj);
 }
 
+bool CoreChecks::ValidateCmdPushDescriptorSetWithTemplate(VkCommandBuffer commandBuffer,
+                                                          VkDescriptorUpdateTemplate descriptorUpdateTemplate,
+                                                          VkPipelineLayout layout, uint32_t set, const void *pData,
+                                                          const Location &loc) const {
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    bool skip = false;
+    skip |= ValidateCmd(*cb_state, loc);
+
+    const bool is_2 =
+        loc.function != Func::vkCmdPushDescriptorSetWithTemplateKHR && loc.function != Func::vkCmdPushDescriptorSetWithTemplate;
+    auto pipeline_layout = Get<vvl::PipelineLayout>(layout);
+    if (!pipeline_layout) return skip;  // dynamicPipelineLayout
+    const auto &set_layouts = pipeline_layout->set_layouts;
+    if (set >= set_layouts.size()) {
+        const char *vuid =
+            is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-set-07304" : "VUID-vkCmdPushDescriptorSetWithTemplate-set-07304";
+        const LogObjectList objlist(commandBuffer, layout);
+        skip |= LogError(vuid, objlist, loc.dot(Field::set),
+                         "(%" PRIu32 ") is indexing outside the range for %s (which had a setLayoutCount of only %" PRIu32 ").",
+                         set, FormatHandle(layout).c_str(), static_cast<uint32_t>(set_layouts.size()));
+        return skip;
+    }
+
+    const auto &dsl = set_layouts[set];
+    ASSERT_AND_RETURN_SKIP(dsl);
+
+    if (!dsl->IsPushDescriptor()) {
+        const char *vuid =
+            is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-set-07305" : "VUID-vkCmdPushDescriptorSetWithTemplate-set-07305";
+        const LogObjectList objlist(commandBuffer, layout);
+        skip |= LogError(vuid, objlist, loc.dot(Field::set),
+                         "(%" PRIu32
+                         ") points to %s inside %s which is not a push descriptor set layout (it was not created with "
+                         "VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT).",
+                         set, FormatHandle(dsl->Handle()).c_str(), FormatHandle(layout).c_str());
+    }
+
+    auto template_state = Get<vvl::DescriptorUpdateTemplate>(descriptorUpdateTemplate);
+    if (!template_state) return skip;
+    const auto &template_ci = template_state->create_info;
+
+    skip |= ValidatePipelineBindPoint(*cb_state, template_ci.pipelineBindPoint, loc);
+
+    if (template_ci.templateType != VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS) {
+        const char *vuid = is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-descriptorUpdateTemplate-07994"
+                                : "VUID-vkCmdPushDescriptorSetWithTemplate-descriptorUpdateTemplate-07994";
+        skip |= LogError(vuid, commandBuffer, loc.dot(Field::descriptorUpdateTemplate),
+                         "(%s) was not created with VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS.",
+                         FormatHandle(descriptorUpdateTemplate).c_str());
+    }
+    if (template_ci.set != set) {
+        const char *vuid =
+            is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-set-07995" : "VUID-vkCmdPushDescriptorSetWithTemplate-set-07995";
+        skip |=
+            LogError(vuid, commandBuffer, loc.dot(Field::set),
+                     "(%" PRIu32 ") does not match the set (%" PRIu32 ") that the descriptorUpdateTemplate (%s) was created with.",
+                     set, template_ci.set, FormatHandle(descriptorUpdateTemplate).c_str());
+    }
+    auto template_layout = Get<vvl::PipelineLayout>(template_ci.pipelineLayout);
+    if (!IsPipelineLayoutSetCompatible(set, pipeline_layout.get(), template_layout.get())) {
+        const LogObjectList objlist(commandBuffer, descriptorUpdateTemplate, template_ci.pipelineLayout, layout);
+        const char *vuid =
+            is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-layout-07993" : "VUID-vkCmdPushDescriptorSetWithTemplate-layout-07993";
+        skip |= LogError(vuid, objlist, loc.dot(Field::descriptorUpdateTemplate),
+                         "%s created with %s is incompatible "
+                         "with command parameter "
+                         "%s for set %" PRIu32 ".\n%s",
+                         FormatHandle(descriptorUpdateTemplate).c_str(), FormatHandle(template_ci.pipelineLayout).c_str(),
+                         FormatHandle(layout).c_str(), set,
+                         DescribePipelineLayoutSetNonCompatible(set, pipeline_layout.get(), template_layout.get()).c_str());
+    }
+
+    if (!Get<vvl::DescriptorSetLayout>(dsl->VkHandle())) {
+        const LogObjectList objlist(commandBuffer, descriptorUpdateTemplate, layout);
+        const char *vuid =
+            is_2 ? "VUID-VkPushDescriptorSetWithTemplateInfo-pData-01686" : "VUID-vkCmdPushDescriptorSetWithTemplate-pData-01686";
+        skip |= LogError(vuid, objlist, loc.dot(Field::pData),
+                         "does not point to a valid layout, it possible the "
+                         "VkDescriptorUpdateTemplateCreateInfo::descriptorSetLayout was accidentally destroy.");
+    } else {
+        // Create an empty proxy in order to use the existing descriptor set update validation
+        vvl::DescriptorSet proxy_ds(VK_NULL_HANDLE, nullptr, dsl, 0, const_cast<CoreChecks *>(this));
+        // Decode the template into a set of write updates
+        vvl::DecodedTemplateUpdate decoded_template(*this, VK_NULL_HANDLE, template_state.get(), pData, dsl->VkHandle());
+        // Validate the decoded update against the proxy_ds
+        vvl::DslErrorSource dsl_error_source(loc, layout, set);
+        skip |= ValidatePushDescriptorsUpdate(proxy_ds, static_cast<uint32_t>(decoded_template.desc_writes.size()),
+                                              decoded_template.desc_writes.data(), dsl_error_source, loc);
+    }
+
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSetWithTemplate(VkCommandBuffer commandBuffer,
+                                                                 VkDescriptorUpdateTemplate descriptorUpdateTemplate,
+                                                                 VkPipelineLayout layout, uint32_t set, const void *pData,
+                                                                 const ErrorObject &error_obj) const {
+    return ValidateCmdPushDescriptorSetWithTemplate(commandBuffer, descriptorUpdateTemplate, layout, set, pData,
+                                                    error_obj.location);
+}
+
 bool CoreChecks::PreCallValidateCmdPushDescriptorSetWithTemplateKHR(VkCommandBuffer commandBuffer,
                                                                     VkDescriptorUpdateTemplate descriptorUpdateTemplate,
                                                                     VkPipelineLayout layout, uint32_t set, const void *pData,
                                                                     const ErrorObject &error_obj) const {
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
+    return PreCallValidateCmdPushDescriptorSetWithTemplate(commandBuffer, descriptorUpdateTemplate, layout, set, pData, error_obj);
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSetWithTemplate2(
+    VkCommandBuffer commandBuffer, const VkPushDescriptorSetWithTemplateInfo *pPushDescriptorSetWithTemplateInfo,
+    const ErrorObject &error_obj) const {
     bool skip = false;
-    skip |= ValidateCmd(*cb_state, error_obj.location);
-
-    auto layout_data = Get<PIPELINE_LAYOUT_STATE>(layout);
-    const auto dsl = layout_data ? layout_data->GetDsl(set) : nullptr;
-    // Validate the set index points to a push descriptor set and is in range
-    if (dsl) {
-        if (!dsl->IsPushDescriptor()) {
-            skip = LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-set-07305", layout, error_obj.location,
-                            "Set index %" PRIu32 " does not match push descriptor set layout index for %s.", set,
-                            FormatHandle(layout).c_str());
-        }
-    } else if (layout_data && (set >= layout_data->set_layouts.size())) {
-        skip = LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-set-07304", layout, error_obj.location,
-                        "Set index %" PRIu32 " is outside of range for %s (set < %" PRIu32 ").", set, FormatHandle(layout).c_str(),
-                        static_cast<uint32_t>(layout_data->set_layouts.size()));
-    }
-
-    auto template_state = Get<UPDATE_TEMPLATE_STATE>(descriptorUpdateTemplate);
-    if (template_state) {
-        const auto &template_ci = template_state->create_info;
-        static const std::map<VkPipelineBindPoint, std::string> bind_errors = {
-            std::make_pair(VK_PIPELINE_BIND_POINT_GRAPHICS, "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-00366"),
-            std::make_pair(VK_PIPELINE_BIND_POINT_COMPUTE, "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-00366"),
-            std::make_pair(VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,
-                           "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-00366")};
-        skip |= ValidatePipelineBindPoint(cb_state.get(), template_ci.pipelineBindPoint, error_obj.location, bind_errors);
-
-        if (template_ci.templateType != VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR) {
-            skip |= LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-descriptorUpdateTemplate-07994", commandBuffer,
-                             error_obj.location.dot(Field::descriptorUpdateTemplate),
-                             "%s was not created with flag "
-                             "VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR.",
-                             FormatHandle(descriptorUpdateTemplate).c_str());
-        }
-        if (template_ci.set != set) {
-            skip |= LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-set-07995", commandBuffer,
-                             error_obj.location.dot(Field::descriptorUpdateTemplate),
-                             "%s created with set %" PRIu32 " does not match command parameter set %" PRIu32 ".",
-                             FormatHandle(descriptorUpdateTemplate).c_str(), template_ci.set, set);
-        }
-        auto template_layout = Get<PIPELINE_LAYOUT_STATE>(template_ci.pipelineLayout);
-        if (!IsPipelineLayoutSetCompat(set, layout_data.get(), template_layout.get())) {
-            const LogObjectList objlist(commandBuffer, descriptorUpdateTemplate, template_ci.pipelineLayout, layout);
-            skip |= LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-layout-07993", objlist,
-                             error_obj.location.dot(Field::descriptorUpdateTemplate),
-                             "%s created with %s is incompatible "
-                             "with command parameter "
-                             "%s for set %" PRIu32,
-                             FormatHandle(descriptorUpdateTemplate).c_str(), FormatHandle(template_ci.pipelineLayout).c_str(),
-                             FormatHandle(layout).c_str(), set);
-        }
-    }
-
-    if (dsl && template_state) {
-        if (!Get<cvdescriptorset::DescriptorSetLayout>(dsl->GetDescriptorSetLayout())) {
-            const LogObjectList objlist(commandBuffer, descriptorUpdateTemplate, layout);
-            skip |=
-                LogError("VUID-vkCmdPushDescriptorSetWithTemplateKHR-pData-01686", objlist, error_obj.location.dot(Field::pData),
-                         "does not point to a valid layout, it possible the "
-                         "VkDescriptorUpdateTemplateCreateInfo::descriptorSetLayout was accidentally destroy.");
-        } else {
-            // Create an empty proxy in order to use the existing descriptor set update validation
-            cvdescriptorset::DescriptorSet proxy_ds(VK_NULL_HANDLE, nullptr, dsl, 0, const_cast<CoreChecks *>(this));
-            // Decode the template into a set of write updates
-            cvdescriptorset::DecodedTemplateUpdate decoded_template(this, VK_NULL_HANDLE, template_state.get(), pData,
-                                                                    dsl->GetDescriptorSetLayout());
-            // Validate the decoded update against the proxy_ds
-            skip |= ValidatePushDescriptorsUpdate(proxy_ds, static_cast<uint32_t>(decoded_template.desc_writes.size()),
-                                                  decoded_template.desc_writes.data(), error_obj.location);
-        }
-    }
-
+    skip |= ValidateCmdPushDescriptorSetWithTemplate(
+        commandBuffer, pPushDescriptorSetWithTemplateInfo->descriptorUpdateTemplate, pPushDescriptorSetWithTemplateInfo->layout,
+        pPushDescriptorSetWithTemplateInfo->set, pPushDescriptorSetWithTemplateInfo->pData,
+        error_obj.location.dot(Field::pPushDescriptorSetWithTemplateInfo));
     return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushDescriptorSetWithTemplate2KHR(
+    VkCommandBuffer commandBuffer, const VkPushDescriptorSetWithTemplateInfoKHR *pPushDescriptorSetWithTemplateInfo,
+    const ErrorObject &error_obj) const {
+    return PreCallValidateCmdPushDescriptorSetWithTemplate2(commandBuffer, pPushDescriptorSetWithTemplateInfo, error_obj);
 }
 
 enum DSL_DESCRIPTOR_GROUPS {
@@ -4353,19 +3857,19 @@ enum DSL_DESCRIPTOR_GROUPS {
 // Used by PreCallValidateCreatePipelineLayout.
 // Returns an array of size DSL_NUM_DESCRIPTOR_GROUPS of the maximum number of descriptors used in any single pipeline stage
 std::valarray<uint32_t> GetDescriptorCountMaxPerStage(
-    const DeviceFeatures *enabled_features,
-    const std::vector<std::shared_ptr<cvdescriptorset::DescriptorSetLayout const>> &set_layouts, bool skip_update_after_bind) {
+    const DeviceFeatures *enabled_features, const std::vector<std::shared_ptr<vvl::DescriptorSetLayout const>> &set_layouts,
+    bool skip_update_after_bind) {
     // Identify active pipeline stages
     std::vector<VkShaderStageFlags> stage_flags = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT,
                                                    VK_SHADER_STAGE_COMPUTE_BIT};
-    if (enabled_features->core.geometryShader) {
+    if (enabled_features->geometryShader) {
         stage_flags.push_back(VK_SHADER_STAGE_GEOMETRY_BIT);
     }
-    if (enabled_features->core.tessellationShader) {
+    if (enabled_features->tessellationShader) {
         stage_flags.push_back(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
         stage_flags.push_back(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
     }
-    if (enabled_features->ray_tracing_pipeline_features.rayTracingPipeline) {
+    if (enabled_features->rayTracingPipeline) {
         stage_flags.push_back(VK_SHADER_STAGE_RAYGEN_BIT_KHR);
         stage_flags.push_back(VK_SHADER_STAGE_ANY_HIT_BIT_KHR);
         stage_flags.push_back(VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR);
@@ -4432,7 +3936,7 @@ std::valarray<uint32_t> GetDescriptorCountMaxPerStage(
                         case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
                             stage_sum[DSL_TYPE_INPUT_ATTACHMENTS] += binding->descriptorCount;
                             break;
-                        case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT:
+                        case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
                             // count one block per binding. descriptorCount is number of bytes
                             stage_sum[DSL_TYPE_INLINE_UNIFORM_BLOCK]++;
                             break;
@@ -4458,8 +3962,8 @@ std::valarray<uint32_t> GetDescriptorCountMaxPerStage(
 // Used by PreCallValidateCreatePipelineLayout.
 // Returns a map indexed by VK_DESCRIPTOR_TYPE_* enum of the summed descriptors by type.
 // Note: descriptors only count against the limit once even if used by multiple stages.
-std::map<uint32_t, uint32_t> GetDescriptorSum(
-    const std::vector<std::shared_ptr<cvdescriptorset::DescriptorSetLayout const>> &set_layouts, bool skip_update_after_bind) {
+std::map<uint32_t, uint32_t> GetDescriptorSum(const std::vector<std::shared_ptr<vvl::DescriptorSetLayout const>> &set_layouts,
+                                              bool skip_update_after_bind) {
     std::map<uint32_t, uint32_t> sum_by_type;
     for (const auto &dsl : set_layouts) {
         if (!dsl) {
@@ -4473,16 +3977,33 @@ std::map<uint32_t, uint32_t> GetDescriptorSum(
             const VkDescriptorSetLayoutBinding *binding = dsl->GetDescriptorSetLayoutBindingPtrFromIndex(binding_idx);
             // Bindings with a descriptorCount of 0 are "reserved" and should be skipped
             if (binding->descriptorCount > 0) {
-                if (binding->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT) {
-                    // count one block per binding. descriptorCount is number of bytes
-                    sum_by_type[binding->descriptorType]++;
-                } else {
-                    sum_by_type[binding->descriptorType] += binding->descriptorCount;
-                }
+                sum_by_type[binding->descriptorType] += binding->descriptorCount;
             }
         }
     }
     return sum_by_type;
+}
+
+uint32_t GetInlineUniformBlockBindingCount(const std::vector<std::shared_ptr<vvl::DescriptorSetLayout const>> &set_layouts,
+                                           bool skip_update_after_bind) {
+    uint32_t sum = 0;
+    for (const auto &dsl : set_layouts) {
+        if (!dsl) {
+            continue;
+        }
+        if (skip_update_after_bind && (dsl->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
+            continue;
+        }
+
+        for (uint32_t binding_idx = 0; binding_idx < dsl->GetBindingCount(); binding_idx++) {
+            const VkDescriptorSetLayoutBinding *binding = dsl->GetDescriptorSetLayoutBindingPtrFromIndex(binding_idx);
+            // Bindings with a descriptorCount of 0 are "reserved" and should be skipped
+            if (binding->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK && binding->descriptorCount > 0) {
+                ++sum;
+            }
+        }
+    }
+    return sum;
 }
 
 bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPipelineLayoutCreateInfo *pCreateInfo,
@@ -4491,27 +4012,26 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
     bool skip = false;
 
     const Location create_info_loc = error_obj.location.dot(Field::pCreateInfo);
-    std::vector<std::shared_ptr<cvdescriptorset::DescriptorSetLayout const>> set_layouts(pCreateInfo->setLayoutCount, nullptr);
+    std::vector<std::shared_ptr<vvl::DescriptorSetLayout const>> set_layouts(pCreateInfo->setLayoutCount, nullptr);
     uint32_t descriptor_buffer_set_count = 0;
     uint32_t valid_set_count = 0;
     uint32_t push_descriptor_set_found = pCreateInfo->setLayoutCount;
     for (uint32_t i = 0; i < pCreateInfo->setLayoutCount; ++i) {
-        set_layouts[i] = Get<cvdescriptorset::DescriptorSetLayout>(pCreateInfo->pSetLayouts[i]);
-        if (!set_layouts[i]) {
-            continue;
-        }
+        set_layouts[i] = Get<vvl::DescriptorSetLayout>(pCreateInfo->pSetLayouts[i]);
+        if (!set_layouts[i]) continue;
+
         if (set_layouts[i]->IsPushDescriptor()) {
             if (push_descriptor_set_found < pCreateInfo->setLayoutCount) {
-                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-00293", device,
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-00293", set_layouts[i]->VkHandle(),
                                  create_info_loc.dot(Field::pSetLayouts, i),
                                  "and pSetLayouts[%" PRIu32 "] both have push descriptor sets.", push_descriptor_set_found);
             }
             push_descriptor_set_found = i;
         }
         if (set_layouts[i]->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT) {
-            skip |=
-                LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-04606", device, create_info_loc.dot(Field::pSetLayouts, i),
-                         "was created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT bit.");
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-04606", set_layouts[i]->VkHandle(),
+                             create_info_loc.dot(Field::pSetLayouts, i),
+                             "was created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT bit.");
         }
         ++valid_set_count;
         if (set_layouts[i]->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
@@ -4587,14 +4107,13 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
     }
 
     // Inline uniform blocks
-    if (max_descriptors_per_stage[DSL_TYPE_INLINE_UNIFORM_BLOCK] >
-        phys_dev_ext_props.inline_uniform_block_props.maxPerStageDescriptorInlineUniformBlocks) {
+    if (max_descriptors_per_stage[DSL_TYPE_INLINE_UNIFORM_BLOCK] > phys_dev_props_core13.maxPerStageDescriptorInlineUniformBlocks) {
         skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-02214", device, error_obj.location,
                          "max per-stage inline uniform block bindings count (%" PRIu32
                          ") exceeds device "
                          "maxPerStageDescriptorInlineUniformBlocks limit (%" PRIu32 ").",
                          max_descriptors_per_stage[DSL_TYPE_INLINE_UNIFORM_BLOCK],
-                         phys_dev_ext_props.inline_uniform_block_props.maxPerStageDescriptorInlineUniformBlocks);
+                         phys_dev_props_core13.maxPerStageDescriptorInlineUniformBlocks);
     }
 
     // Acceleration structures
@@ -4609,8 +4128,8 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
     }
 
     // Total descriptors by type
-    //
     std::map<uint32_t, uint32_t> sum_all_stages = GetDescriptorSum(set_layouts, true);
+    const uint32_t inline_uniform_block_bindings_all_stages = GetInlineUniformBlockBindingCount(set_layouts, true);
     // Samplers
     uint32_t sum = sum_all_stages[VK_DESCRIPTOR_TYPE_SAMPLER] + sum_all_stages[VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER];
     if (sum > phys_dev_props.limits.maxDescriptorSetSamplers) {
@@ -4630,16 +4149,6 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                          sum_all_stages[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER], phys_dev_props.limits.maxDescriptorSetUniformBuffers);
     }
 
-    // Dynamic uniform buffers
-    if (sum_all_stages[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC] > phys_dev_props.limits.maxDescriptorSetUniformBuffersDynamic) {
-        skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03030", device, error_obj.location,
-                         "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
-                         ") exceeds device "
-                         "maxDescriptorSetUniformBuffersDynamic limit (%" PRIu32 ").",
-                         sum_all_stages[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC],
-                         phys_dev_props.limits.maxDescriptorSetUniformBuffersDynamic);
-    }
-
     // Storage buffers
     if (sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] > phys_dev_props.limits.maxDescriptorSetStorageBuffers) {
         skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03031", device, error_obj.location,
@@ -4649,17 +4158,62 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                          sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER], phys_dev_props.limits.maxDescriptorSetStorageBuffers);
     }
 
-    // Dynamic storage buffers
-    if (sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC] > phys_dev_props.limits.maxDescriptorSetStorageBuffersDynamic) {
-        skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03032", device, error_obj.location,
-                         "sum of dynamic storage buffer bindings among all stages (%" PRIu32
-                         ") exceeds device "
-                         "maxDescriptorSetStorageBuffersDynamic limit (%" PRIu32 ").",
-                         sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC],
-                         phys_dev_props.limits.maxDescriptorSetStorageBuffersDynamic);
+    const uint32_t sum_all_uniform_buffer_dynamic = sum_all_stages[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC];
+    const uint32_t sum_all_storage_buffer_dynamic = sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC];
+    if (enabled_features.maintenance7) {
+        // Dynamic uniform buffers
+        if (sum_all_uniform_buffer_dynamic > phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalUniformBuffersDynamic) {
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-maintenance7-10003", device, error_obj.location,
+                             "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
+                             ") exceeds device "
+                             "maxDescriptorSetTotalUniformBuffersDynamic limit (%" PRIu32 ").",
+                             sum_all_uniform_buffer_dynamic,
+                             phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalUniformBuffersDynamic);
+        }
+
+        // Dynamic storage buffers
+        if (sum_all_storage_buffer_dynamic > phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalStorageBuffersDynamic) {
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-maintenance7-10004", device, error_obj.location,
+                             "sum of dynamic storage buffer bindings among all stages (%" PRIu32
+                             ") exceeds device "
+                             "maxDescriptorSetTotalStorageBuffersDynamic limit (%" PRIu32 ").",
+                             sum_all_storage_buffer_dynamic,
+                             phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalStorageBuffersDynamic);
+        }
+
+        // prevent overflow
+        const uint64_t total_sum =
+            static_cast<uint64_t>(sum_all_uniform_buffer_dynamic) + static_cast<uint64_t>(sum_all_storage_buffer_dynamic);
+        if (total_sum > phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalBuffersDynamic) {
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-None-10005", device, error_obj.location,
+                             "sum of both dynamic storage buffer bindings (%" PRIu32
+                             ") and dynamic uniform buffer bindings (%" PRIu32 ") among all stages (%" PRIu64
+                             ") exceeds device "
+                             "maxDescriptorSetTotalBuffersDynamic limit (%" PRIu32 ").",
+                             sum_all_uniform_buffer_dynamic, sum_all_storage_buffer_dynamic, total_sum,
+                             phys_dev_ext_props.maintenance7_props.maxDescriptorSetTotalBuffersDynamic);
+        }
+    } else {
+        // Dynamic uniform buffers
+        if (sum_all_uniform_buffer_dynamic > phys_dev_props.limits.maxDescriptorSetUniformBuffersDynamic) {
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03030", device, error_obj.location,
+                             "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
+                             ") exceeds device "
+                             "maxDescriptorSetUniformBuffersDynamic limit (%" PRIu32 ").",
+                             sum_all_uniform_buffer_dynamic, phys_dev_props.limits.maxDescriptorSetUniformBuffersDynamic);
+        }
+
+        // Dynamic storage buffers
+        if (sum_all_storage_buffer_dynamic > phys_dev_props.limits.maxDescriptorSetStorageBuffersDynamic) {
+            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03032", device, error_obj.location,
+                             "sum of dynamic storage buffer bindings among all stages (%" PRIu32
+                             ") exceeds device "
+                             "maxDescriptorSetStorageBuffersDynamic limit (%" PRIu32 ").",
+                             sum_all_storage_buffer_dynamic, phys_dev_props.limits.maxDescriptorSetStorageBuffersDynamic);
+        }
     }
 
-    //  Sampled images
+    // Sampled images
     sum = sum_all_stages[VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE] + sum_all_stages[VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER] +
           sum_all_stages[VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER];
     if (sum > phys_dev_props.limits.maxDescriptorSetSampledImages) {
@@ -4670,7 +4224,7 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                          sum, phys_dev_props.limits.maxDescriptorSetSampledImages);
     }
 
-    //  Storage images
+    // Storage images
     sum = sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_IMAGE] + sum_all_stages[VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER];
     if (sum > phys_dev_props.limits.maxDescriptorSetStorageImages) {
         skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-03034", device, error_obj.location,
@@ -4691,14 +4245,20 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
     }
 
     // Inline uniform blocks
-    if (sum_all_stages[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT] >
-        phys_dev_ext_props.inline_uniform_block_props.maxDescriptorSetInlineUniformBlocks) {
+    if (inline_uniform_block_bindings_all_stages > phys_dev_props_core13.maxDescriptorSetInlineUniformBlocks) {
         skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-02216", device, error_obj.location,
                          "sum of inline uniform block bindings among all stages (%" PRIu32
                          ") exceeds device "
                          "maxDescriptorSetInlineUniformBlocks limit (%" PRIu32 ").",
-                         sum_all_stages[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT],
-                         phys_dev_ext_props.inline_uniform_block_props.maxDescriptorSetInlineUniformBlocks);
+                         inline_uniform_block_bindings_all_stages, phys_dev_props_core13.maxDescriptorSetInlineUniformBlocks);
+    }
+    if (api_version >= VK_API_VERSION_1_3 &&
+        sum_all_stages[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK] > phys_dev_props_core13.maxInlineUniformTotalSize) {
+        skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-06531", device, error_obj.location,
+                         "sum of inline uniform block bytes among all stages (%" PRIu32
+                         ") exceeds device "
+                         "maxInlineUniformTotalSize limit (%" PRIu32 ").",
+                         sum_all_stages[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK], phys_dev_props_core13.maxInlineUniformTotalSize);
     }
 
     // Acceleration structures
@@ -4725,8 +4285,6 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
 
     // Extension exposes new properties limits
     if (IsExtEnabled(device_extensions.vk_ext_descriptor_indexing)) {
-        // XXX TODO: replace with correct VU messages
-
         // Max descriptors by type, within a single pipeline stage
         std::valarray<uint32_t> max_descriptors_per_stage_update_after_bind =
             GetDescriptorCountMaxPerStage(&enabled_features, set_layouts, false);
@@ -4798,13 +4356,13 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
 
         // Inline uniform blocks
         if (max_descriptors_per_stage_update_after_bind[DSL_TYPE_INLINE_UNIFORM_BLOCK] >
-            phys_dev_ext_props.inline_uniform_block_props.maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks) {
+            phys_dev_props_core13.maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks) {
             skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-02215", device, error_obj.location,
                              "max per-stage inline uniform block bindings count (%" PRIu32
                              ") exceeds device "
                              "maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks limit (%" PRIu32 ").",
                              max_descriptors_per_stage_update_after_bind[DSL_TYPE_INLINE_UNIFORM_BLOCK],
-                             phys_dev_ext_props.inline_uniform_block_props.maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks);
+                             phys_dev_props_core13.maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks);
         }
 
         // Acceleration structures
@@ -4821,6 +4379,7 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
         // Total descriptors by type, summed across all pipeline stages
         //
         std::map<uint32_t, uint32_t> sum_all_stages_update_after_bind = GetDescriptorSum(set_layouts, false);
+        const uint32_t inline_uniform_block_bindings = GetInlineUniformBlockBindingCount(set_layouts, false);
         // Samplers
         sum = sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_SAMPLER] +
               sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER];
@@ -4843,17 +4402,6 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                              phys_dev_props_core12.maxDescriptorSetUpdateAfterBindUniformBuffers);
         }
 
-        // Dynamic uniform buffers
-        if (sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC] >
-            phys_dev_props_core12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic) {
-            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-03038", device, error_obj.location,
-                             "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
-                             ") exceeds device "
-                             "maxDescriptorSetUpdateAfterBindUniformBuffersDynamic limit (%" PRIu32 ").",
-                             sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC],
-                             phys_dev_props_core12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic);
-        }
-
         // Storage buffers
         if (sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] >
             phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffers) {
@@ -4865,18 +4413,70 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                              phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffers);
         }
 
-        // Dynamic storage buffers
-        if (sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC] >
-            phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic) {
-            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-03040", device, error_obj.location,
-                             "sum of dynamic storage buffer bindings among all stages (%" PRIu32
-                             ") exceeds device "
-                             "maxDescriptorSetUpdateAfterBindStorageBuffersDynamic limit (%" PRIu32 ").",
-                             sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC],
-                             phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic);
+        const uint32_t sum_all_after_bind_uniform_buffer_dynamic =
+            sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC];
+        const uint32_t sum_all_after_bind_storage_buffer_dynamic =
+            sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC];
+        if (enabled_features.maintenance7) {
+            // Dynamic uniform buffers
+            if (sum_all_after_bind_uniform_buffer_dynamic >
+                phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic) {
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-maintenance7-10007", device, error_obj.location,
+                                 "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
+                                 ") exceeds device "
+                                 "maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic limit (%" PRIu32 ").",
+                                 sum_all_after_bind_uniform_buffer_dynamic,
+                                 phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic);
+            }
+
+            // Dynamic storage buffers
+            if (sum_all_after_bind_storage_buffer_dynamic >
+                phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic) {
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-maintenance7-10008", device, error_obj.location,
+                                 "sum of dynamic storage buffer bindings among all stages (%" PRIu32
+                                 ") exceeds device "
+                                 "maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic limit (%" PRIu32 ").",
+                                 sum_all_after_bind_storage_buffer_dynamic,
+                                 phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic);
+            }
+
+            // prevent overflow
+            const uint64_t total_sum = static_cast<uint64_t>(sum_all_after_bind_uniform_buffer_dynamic) +
+                                       static_cast<uint64_t>(sum_all_after_bind_storage_buffer_dynamic);
+            if (total_sum > phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalBuffersDynamic) {
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-10006", device, error_obj.location,
+                                 "sum of both dynamic storage buffer bindings (%" PRIu32
+                                 ") and dynamic uniform buffer bindings (%" PRIu32 ") among all stages (%" PRIu64
+                                 ") exceeds device "
+                                 "maxDescriptorSetUpdateAfterBindTotalBuffersDynamic limit (%" PRIu32 ").",
+                                 sum_all_after_bind_uniform_buffer_dynamic, sum_all_after_bind_storage_buffer_dynamic, total_sum,
+                                 phys_dev_ext_props.maintenance7_props.maxDescriptorSetUpdateAfterBindTotalBuffersDynamic);
+            }
+        } else {
+            // Dynamic uniform buffers
+            if (sum_all_after_bind_uniform_buffer_dynamic >
+                phys_dev_props_core12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic) {
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-03038", device, error_obj.location,
+                                 "sum of dynamic uniform buffer bindings among all stages (%" PRIu32
+                                 ") exceeds device "
+                                 "maxDescriptorSetUpdateAfterBindUniformBuffersDynamic limit (%" PRIu32 ").",
+                                 sum_all_after_bind_uniform_buffer_dynamic,
+                                 phys_dev_props_core12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic);
+            }
+
+            // Dynamic storage buffers
+            if (sum_all_after_bind_storage_buffer_dynamic >
+                phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic) {
+                skip |= LogError("VUID-VkPipelineLayoutCreateInfo-pSetLayouts-03040", device, error_obj.location,
+                                 "sum of dynamic storage buffer bindings among all stages (%" PRIu32
+                                 ") exceeds device "
+                                 "maxDescriptorSetUpdateAfterBindStorageBuffersDynamic limit (%" PRIu32 ").",
+                                 sum_all_after_bind_storage_buffer_dynamic,
+                                 phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic);
+            }
         }
 
-        //  Sampled images
+        // Sampled images
         sum = sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE] +
               sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER] +
               sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER];
@@ -4888,7 +4488,7 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                              sum, phys_dev_props_core12.maxDescriptorSetUpdateAfterBindSampledImages);
         }
 
-        //  Storage images
+        // Storage images
         sum = sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_IMAGE] +
               sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER];
         if (sum > phys_dev_props_core12.maxDescriptorSetUpdateAfterBindStorageImages) {
@@ -4911,14 +4511,13 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
         }
 
         // Inline uniform blocks
-        if (sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT] >
-            phys_dev_ext_props.inline_uniform_block_props.maxDescriptorSetUpdateAfterBindInlineUniformBlocks) {
-            skip |= LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-02217", device, error_obj.location,
-                             "sum of inline uniform block bindings among all stages (%" PRIu32
-                             ") exceeds device "
-                             "maxDescriptorSetUpdateAfterBindInlineUniformBlocks limit (%" PRIu32 ").",
-                             sum_all_stages_update_after_bind[VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK_EXT],
-                             phys_dev_ext_props.inline_uniform_block_props.maxDescriptorSetUpdateAfterBindInlineUniformBlocks);
+        if (inline_uniform_block_bindings > phys_dev_props_core13.maxDescriptorSetUpdateAfterBindInlineUniformBlocks) {
+            skip |=
+                LogError("VUID-VkPipelineLayoutCreateInfo-descriptorType-02217", device, error_obj.location,
+                         "sum of inline uniform block bindings among all stages (%" PRIu32
+                         ") exceeds device "
+                         "maxDescriptorSetUpdateAfterBindInlineUniformBlocks limit (%" PRIu32 ").",
+                         inline_uniform_block_bindings, phys_dev_props_core13.maxDescriptorSetUpdateAfterBindInlineUniformBlocks);
         }
 
         // Acceleration structures
@@ -4938,7 +4537,7 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
         uint32_t sum_subsampled_samplers = 0;
         for (const auto &dsl : set_layouts) {
             // find the number of subsampled samplers across all stages
-            // NOTE: this does not use the GetDescriptorSum patter because it needs the Get<SAMPLER_STATE> method
+            // NOTE: this does not use the GetDescriptorSum patter because it needs the Get<vvl::Sampler> method
             if ((dsl->GetCreateFlags() & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)) {
                 continue;
             }
@@ -4954,9 +4553,9 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
                      (binding->descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER)) &&
                     (binding->pImmutableSamplers != nullptr)) {
                     for (uint32_t sampler_idx = 0; sampler_idx < binding->descriptorCount; sampler_idx++) {
-                        auto state = Get<SAMPLER_STATE>(binding->pImmutableSamplers[sampler_idx]);
-                        if (state && (state->createInfo.flags & (VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT |
-                                                                 VK_SAMPLER_CREATE_SUBSAMPLED_COARSE_RECONSTRUCTION_BIT_EXT))) {
+                        auto state = Get<vvl::Sampler>(binding->pImmutableSamplers[sampler_idx]);
+                        if (state && (state->create_info.flags & (VK_SAMPLER_CREATE_SUBSAMPLED_BIT_EXT |
+                                                                  VK_SAMPLER_CREATE_SUBSAMPLED_COARSE_RECONSTRUCTION_BIT_EXT))) {
                             sum_subsampled_samplers++;
                         }
                     }
@@ -4974,45 +4573,46 @@ bool CoreChecks::PreCallValidateCreatePipelineLayout(VkDevice device, const VkPi
         }
     }
 
-    if (!enabled_features.graphics_pipeline_library_features.graphicsPipelineLibrary) {
+    if (!enabled_features.graphicsPipelineLibrary) {
         for (uint32_t i = 0; i < pCreateInfo->setLayoutCount; ++i) {
             if (!pCreateInfo->pSetLayouts[i]) {
                 skip |= LogError("VUID-VkPipelineLayoutCreateInfo-graphicsPipelineLibrary-06753", device,
                                  create_info_loc.dot(Field::pSetLayouts, i),
-                                 "is VK_NULL_HANDLE, but tje graphicsPipelineLibrary feature is not enabled.");
+                                 "is VK_NULL_HANDLE, but the graphicsPipelineLibrary feature is not enabled.");
             }
         }
     }
     return skip;
 }
 
-bool CoreChecks::PreCallValidateCmdPushConstants(VkCommandBuffer commandBuffer, VkPipelineLayout layout,
-                                                 VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size, const void *pValues,
-                                                 const ErrorObject &error_obj) const {
+bool CoreChecks::ValidateCmdPushConstants(VkCommandBuffer commandBuffer, VkPipelineLayout layout, VkShaderStageFlags stageFlags,
+                                          uint32_t offset, uint32_t size, const Location &loc) const {
     bool skip = false;
-    auto cb_state = GetRead<CMD_BUFFER_STATE>(commandBuffer);
-    assert(cb_state);
-    skip |= ValidateCmd(*cb_state, error_obj.location);
+    auto cb_state = GetRead<vvl::CommandBuffer>(commandBuffer);
+    skip |= ValidateCmd(*cb_state, loc);
 
     // Check if pipeline_layout VkPushConstantRange(s) overlapping offset, size have stageFlags set for each stage in the command
     // stageFlags argument, *and* that the command stageFlags argument has bits set for the stageFlags in each overlapping range.
     if (skip) {
         return skip;
     }
-    auto layout_state = Get<PIPELINE_LAYOUT_STATE>(layout);
-    const auto &ranges = *layout_state->push_constant_ranges;
+    auto layout_state = Get<vvl::PipelineLayout>(layout);
+    if (!layout_state) return skip;  // dynamicPipelineLayout feature
+
+    const bool is_2 = loc.function != Func::vkCmdPushConstants;
+    const auto &ranges = *layout_state->push_constant_ranges_layout;
     VkShaderStageFlags found_stages = 0;
     for (const auto &range : ranges) {
         if ((offset >= range.offset) && (offset + size <= range.offset + range.size)) {
             VkShaderStageFlags matching_stages = range.stageFlags & stageFlags;
             if (matching_stages != range.stageFlags) {
-                skip |= LogError("VUID-vkCmdPushConstants-offset-01796", commandBuffer, error_obj.location,
-                                 "stageFlags (%s, offset (%" PRIu32 "), and size (%" PRIu32
-                                 "),  must contain all stages in overlapping VkPushConstantRange stageFlags (%s), offset (%" PRIu32
-                                 "), and size (%" PRIu32 ") in %s.",
-                                 string_VkShaderStageFlags(stageFlags).c_str(), offset, size,
-                                 string_VkShaderStageFlags(range.stageFlags).c_str(), range.offset, range.size,
-                                 FormatHandle(layout).c_str());
+                const char *vuid = is_2 ? "VUID-VkPushConstantsInfo-offset-01796" : "VUID-vkCmdPushConstants-offset-01796";
+                skip |= LogError(vuid, commandBuffer, loc,
+                                 "is called with\nstageFlags (%s), offset (%" PRIu32 "), size (%" PRIu32
+                                 ")\nwhich is missing stageFlags from the overlapping VkPushConstantRange in %s\nstageFlags (%s), "
+                                 "offset (%" PRIu32 "), size (%" PRIu32 ")",
+                                 string_VkShaderStageFlags(stageFlags).c_str(), offset, size, FormatHandle(layout).c_str(),
+                                 string_VkShaderStageFlags(range.stageFlags).c_str(), range.offset, range.size);
             }
 
             // Accumulate all stages we've found
@@ -5020,14 +4620,37 @@ bool CoreChecks::PreCallValidateCmdPushConstants(VkCommandBuffer commandBuffer, 
         }
     }
     if (found_stages != stageFlags) {
-        uint32_t missing_stages = ~found_stages & stageFlags;
-        skip |=
-            LogError("VUID-vkCmdPushConstants-offset-01795", commandBuffer, error_obj.location,
-                     "%s, VkPushConstantRange in %s overlapping offset = %" PRIu32 " and size = %" PRIu32 ", do not contain %s.",
-                     string_VkShaderStageFlags(stageFlags).c_str(), FormatHandle(layout).c_str(), offset, size,
-                     string_VkShaderStageFlags(missing_stages).c_str());
+        const uint32_t missing_stages = ~found_stages & stageFlags;
+        const char *vuid = is_2 ? "VUID-VkPushConstantsInfo-offset-01795" : "VUID-vkCmdPushConstants-offset-01795";
+        skip |= LogError(vuid, commandBuffer, loc,
+                         "is called with\nstageFlags (%s), offset (%" PRIu32 "), size (%" PRIu32
+                         ")\nbut the %s doesn't have a VkPushConstantRange with %s",
+                         string_VkShaderStageFlags(stageFlags).c_str(), offset, size, FormatHandle(layout).c_str(),
+                         string_VkShaderStageFlags(missing_stages).c_str());
     }
     return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushConstants(VkCommandBuffer commandBuffer, VkPipelineLayout layout,
+                                                 VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size, const void *pValues,
+                                                 const ErrorObject &error_obj) const {
+    return ValidateCmdPushConstants(commandBuffer, layout, stageFlags, offset, size, error_obj.location);
+}
+
+bool CoreChecks::PreCallValidateCmdPushConstants2(VkCommandBuffer commandBuffer, const VkPushConstantsInfo *pPushConstantsInfo,
+                                                  const ErrorObject &error_obj) const {
+    bool skip = false;
+    skip |= ValidateCmdPushConstants(commandBuffer, pPushConstantsInfo->layout, pPushConstantsInfo->stageFlags,
+                                     pPushConstantsInfo->offset, pPushConstantsInfo->size,
+                                     error_obj.location.dot(Field::pPushConstantsInfo));
+
+    return skip;
+}
+
+bool CoreChecks::PreCallValidateCmdPushConstants2KHR(VkCommandBuffer commandBuffer,
+                                                     const VkPushConstantsInfoKHR *pPushConstantsInfo,
+                                                     const ErrorObject &error_obj) const {
+    return PreCallValidateCmdPushConstants2(commandBuffer, pPushConstantsInfo, error_obj);
 }
 
 bool CoreChecks::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCreateInfo *pCreateInfo,
@@ -5035,7 +4658,8 @@ bool CoreChecks::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCr
                                               const ErrorObject &error_obj) const {
     bool skip = false;
 
-    auto num_samplers = Count<SAMPLER_STATE>();
+    skip |= ValidateDeviceQueueSupport(error_obj.location);
+    auto num_samplers = Count<vvl::Sampler>();
     if (num_samplers >= phys_dev_props.limits.maxSamplerAllocationCount) {
         skip |= LogError("VUID-vkCreateSampler-maxSamplerAllocationCount-04110", device, error_obj.location,
                          "Number of currently valid sampler objects (%zu) is not less than the maximum allowed (%" PRIu32 ").",
@@ -5043,28 +4667,13 @@ bool CoreChecks::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCr
     }
 
     const Location create_info_loc = error_obj.location.dot(Field::pCreateInfo);
-    const auto sampler_reduction = vku::FindStructInPNextChain<VkSamplerReductionModeCreateInfo>(pCreateInfo->pNext);
-    if (sampler_reduction && sampler_reduction->reductionMode != VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE) {
-        if ((api_version >= VK_API_VERSION_1_2) && !enabled_features.core12.samplerFilterMinmax) {
-            skip |= LogError("VUID-VkSamplerCreateInfo-pNext-06726", device,
-                             create_info_loc.pNext(Struct::VkSamplerReductionModeCreateInfo, Field::reductionMode),
-                             "is %s but samplerFilterMinmax feature was not enabled.",
-                             string_VkSamplerReductionMode(sampler_reduction->reductionMode));
-        } else if ((api_version < VK_API_VERSION_1_2) && !IsExtEnabled(device_extensions.vk_ext_sampler_filter_minmax)) {
-            // NOTE: technically this VUID is only if the corresponding _feature_ is not enabled, and only if on api_version
-            // >= 1.2, but there doesn't appear to be a similar VUID for when api_version < 1.2
-            skip |= LogError(
-                "VUID-VkSamplerCreateInfo-pNext-06726", device, error_obj.location, "is %s, but extension %s is not enabled.",
-                string_VkSamplerReductionMode(sampler_reduction->reductionMode), VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME);
-        }
-    }
-    if (enabled_features.core11.samplerYcbcrConversion == VK_TRUE) {
-        const auto *conversion_info = vku::FindStructInPNextChain<VkSamplerYcbcrConversionInfo>(pCreateInfo->pNext);
-        if (conversion_info) {
+
+    if (enabled_features.samplerYcbcrConversion == VK_TRUE) {
+        if (const auto *conversion_info = vku::FindStructInPNextChain<VkSamplerYcbcrConversionInfo>(pCreateInfo->pNext)) {
             const VkSamplerYcbcrConversion sampler_ycbcr_conversion = conversion_info->conversion;
-            auto ycbcr_state = Get<SAMPLER_YCBCR_CONVERSION_STATE>(sampler_ycbcr_conversion);
-            if ((ycbcr_state->format_features &
-                 VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT_KHR) == 0) {
+            auto ycbcr_state = Get<vvl::SamplerYcbcrConversion>(sampler_ycbcr_conversion);
+            if (ycbcr_state && (ycbcr_state->format_features &
+                                VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT) == 0) {
                 const VkFilter chroma_filter = ycbcr_state->chromaFilter;
                 if (pCreateInfo->minFilter != chroma_filter) {
                     skip |= LogError(
@@ -5087,90 +4696,24 @@ bool CoreChecks::PreCallValidateCreateSampler(VkDevice device, const VkSamplerCr
                         string_VkFilter(pCreateInfo->magFilter), string_VkFilter(chroma_filter));
                 }
             }
-            // At this point there is a known sampler YCbCr conversion enabled
-            if (sampler_reduction) {
-                if (sampler_reduction->reductionMode != VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE) {
-                    skip |= LogError("VUID-VkSamplerCreateInfo-None-01647", device,
-                                     create_info_loc.pNext(Struct::VkSamplerReductionModeCreateInfo, Field::reductionMode),
-                                     "is %s but a sampler YCbCr Conversion is being used creating this sampler.",
-                                     string_VkSamplerReductionMode(sampler_reduction->reductionMode));
-                }
-            }
         }
     }
 
     if (pCreateInfo->borderColor == VK_BORDER_COLOR_INT_CUSTOM_EXT ||
         pCreateInfo->borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT) {
-        if (!enabled_features.custom_border_color_features.customBorderColors) {
-            skip |=
-                LogError("VUID-VkSamplerCreateInfo-customBorderColors-04085", device, error_obj.location,
-                         "is %s but customBorderColors feature was not enabled.", string_VkBorderColor(pCreateInfo->borderColor));
-        }
-        auto custom_create_info = vku::FindStructInPNextChain<VkSamplerCustomBorderColorCreateInfoEXT>(pCreateInfo->pNext);
-        if (custom_create_info) {
-            if (custom_create_info->format == VK_FORMAT_UNDEFINED &&
-                !enabled_features.custom_border_color_features.customBorderColorWithoutFormat) {
-                skip |= LogError("VUID-VkSamplerCustomBorderColorCreateInfoEXT-format-04014", device,
-                                 create_info_loc.pNext(Struct::VkSamplerCustomBorderColorCreateInfoEXT, Field::format),
-                                 "is VK_FORMAT_UNDEFINED but the "
-                                 "customBorderColorWithoutFormat feature was not enabled.");
-            }
-        }
         if (custom_border_color_sampler_count >= phys_dev_ext_props.custom_border_color_props.maxCustomBorderColorSamplers) {
             skip |= LogError("VUID-VkSamplerCreateInfo-None-04012", device, error_obj.location,
-                             "vkCreateSampler(): Creating a sampler with a custom border color will exceed the "
+                             "Creating a sampler with a custom border color will exceed the "
                              "maxCustomBorderColorSamplers limit of %" PRIu32 ".",
                              phys_dev_ext_props.custom_border_color_props.maxCustomBorderColorSamplers);
         }
     }
 
     if (IsExtEnabled(device_extensions.vk_khr_portability_subset)) {
-        if ((VK_FALSE == enabled_features.portability_subset_features.samplerMipLodBias) && pCreateInfo->mipLodBias != 0) {
+        if ((VK_FALSE == enabled_features.samplerMipLodBias) && pCreateInfo->mipLodBias != 0) {
             skip |= LogError("VUID-VkSamplerCreateInfo-samplerMipLodBias-04467", device, error_obj.location,
                              "(portability error) mipLodBias is %f, but samplerMipLodBias not supported.", pCreateInfo->mipLodBias);
         }
-    }
-
-    // If any of addressModeU, addressModeV or addressModeW are VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE, the
-    // VK_KHR_sampler_mirror_clamp_to_edge extension or promoted feature must be enabled
-    if ((device_extensions.vk_khr_sampler_mirror_clamp_to_edge != kEnabledByCreateinfo) &&
-        (enabled_features.core12.samplerMirrorClampToEdge == VK_FALSE)) {
-        // Use 'else' because getting 3 large error messages is redundant and assume developer, if set all 3, will notice and fix
-        // all at once
-        if (pCreateInfo->addressModeU == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE) {
-            skip |= LogError("VUID-VkSamplerCreateInfo-addressModeU-01079", device, create_info_loc.dot(Field::addressModeU),
-                             "is VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE but the "
-                             "VK_KHR_sampler_mirror_clamp_to_edge extension or samplerMirrorClampToEdge feature was not enabled.");
-        } else if (pCreateInfo->addressModeV == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE) {
-            skip |= LogError("VUID-VkSamplerCreateInfo-addressModeU-01079", device, create_info_loc.dot(Field::addressModeV),
-                             "is VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE but the "
-                             "VK_KHR_sampler_mirror_clamp_to_edge extension or samplerMirrorClampToEdge feature was not enabled.");
-        } else if (pCreateInfo->addressModeW == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE) {
-            skip |= LogError("VUID-VkSamplerCreateInfo-addressModeU-01079", device, create_info_loc.dot(Field::addressModeW),
-                             "is VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE but the "
-                             "VK_KHR_sampler_mirror_clamp_to_edge extension or samplerMirrorClampToEdge feature was not enabled.");
-        }
-    }
-
-    if ((pCreateInfo->flags & VK_SAMPLER_CREATE_NON_SEAMLESS_CUBE_MAP_BIT_EXT) &&
-        (!enabled_features.non_seamless_cube_map_features.nonSeamlessCubeMap)) {
-        skip |= LogError("VUID-VkSamplerCreateInfo-nonSeamlessCubeMap-06788", device, create_info_loc.dot(Field::flags),
-                         "includes VK_SAMPLER_CREATE_NON_SEAMLESS_CUBE_MAP_BIT_EXT but the "
-                         "nonSeamlessCubeMap feature was not enabled.");
-    }
-
-    if ((pCreateInfo->flags & VK_SAMPLER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT) &&
-        !enabled_features.descriptor_buffer_features.descriptorBufferCaptureReplay) {
-        skip |= LogError("VUID-VkSamplerCreateInfo-flags-08110", device, create_info_loc.dot(Field::flags),
-                         "includes VK_SAMPLER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT but descriptorBufferCaptureReplay "
-                         "feature was not enabled.");
-    }
-
-    auto opaque_capture_descriptor_buffer = vku::FindStructInPNextChain<VkOpaqueCaptureDescriptorDataCreateInfoEXT>(pCreateInfo->pNext);
-    if (opaque_capture_descriptor_buffer && !(pCreateInfo->flags & VK_SAMPLER_CREATE_DESCRIPTOR_BUFFER_CAPTURE_REPLAY_BIT_EXT)) {
-        skip |= LogError("VUID-VkSamplerCreateInfo-pNext-08111", device, create_info_loc.dot(Field::flags),
-                         "is %s but VkOpaqueCaptureDescriptorDataCreateInfoEXT is in pNext chain.",
-                         string_VkSamplerCreateFlags(pCreateInfo->flags).c_str());
     }
 
     return skip;

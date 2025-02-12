@@ -1,5 +1,6 @@
-/* Copyright (c) 2022-2023 The Khronos Group Inc.
- * Copyright (c) 2022-2023 RasterGrid Kft.
+/* Copyright (c) 2022-2024 The Khronos Group Inc.
+ * Copyright (c) 2022-2024 RasterGrid Kft.
+ * Modifications Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,19 +16,40 @@
  */
 #pragma once
 
-#include "state_tracker/base_node.h"
+#include "state_tracker/state_object.h"
 #include "utils/hash_util.h"
-#include "generated/vk_safe_struct.h"
+#include <vulkan/utility/vk_safe_struct.hpp>
 #include <memory>
 #include <mutex>
 #include <vector>
 #include <functional>
 
 class ValidationStateTracker;
-class IMAGE_STATE;
-class IMAGE_VIEW_STATE;
+namespace vvl {
+class Image;
+class ImageView;
+class VideoSession;
 
-using SupportedVideoProfiles = vvl::unordered_set<std::shared_ptr<const class VideoProfileDesc>>;
+struct QuantizationMapTexelSize {
+    struct compare {
+        bool operator()(VkExtent2D const &lhs, VkExtent2D const &rhs) const {
+            return lhs.width == rhs.width && lhs.height == rhs.height;
+        }
+    };
+
+    struct hash {
+        std::size_t operator()(VkExtent2D const &texel_size) const {
+            hash_util::HashCombiner hc;
+            hc << texel_size.width << texel_size.height;
+            return hc.Value();
+        }
+    };
+};
+
+using SupportedQuantizationMapTexelSizes =
+    unordered_set<VkExtent2D, QuantizationMapTexelSize::hash, QuantizationMapTexelSize::compare>;
+
+using SupportedVideoProfiles = unordered_set<std::shared_ptr<const class VideoProfileDesc>>;
 
 // The VideoProfileDesc contains the entire video profile description, which includes all
 // parameters specified in VkVideoProfileInfoKHR and its pNext chain. This includes any
@@ -39,13 +61,19 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
     struct Profile {
         bool valid;
         bool is_decode;
+        bool is_encode;
         VkVideoProfileInfoKHR base;
         union {
             VkVideoDecodeUsageInfoKHR decode_usage;
+            VkVideoEncodeUsageInfoKHR encode_usage;
         };
         union {
             VkVideoDecodeH264ProfileInfoKHR decode_h264;
             VkVideoDecodeH265ProfileInfoKHR decode_h265;
+            VkVideoDecodeAV1ProfileInfoKHR decode_av1;
+            VkVideoEncodeH264ProfileInfoKHR encode_h264;
+            VkVideoEncodeH265ProfileInfoKHR encode_h265;
+            VkVideoEncodeAV1ProfileInfoKHR encode_av1;
         };
     };
 
@@ -54,21 +82,62 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
         VkVideoCapabilitiesKHR base;
         union {
             VkVideoDecodeCapabilitiesKHR decode;
+            VkVideoEncodeCapabilitiesKHR encode;
         };
         union {
             VkVideoDecodeH264CapabilitiesKHR decode_h264;
             VkVideoDecodeH265CapabilitiesKHR decode_h265;
+            VkVideoDecodeAV1CapabilitiesKHR decode_av1;
+            VkVideoEncodeH264CapabilitiesKHR encode_h264;
+            VkVideoEncodeH265CapabilitiesKHR encode_h265;
+            VkVideoEncodeAV1CapabilitiesKHR encode_av1;
+        };
+        union {
+            struct {
+            } decode_ext;
+            struct {
+                VkVideoEncodeQuantizationMapCapabilitiesKHR quantization_map;
+            } encode_ext;
         };
     };
 
-    VideoProfileDesc(const ValidationStateTracker *dev_data, VkVideoProfileInfoKHR const *profile);
+    VideoProfileDesc(VkPhysicalDevice physical_device, VkVideoProfileInfoKHR const *profile);
     ~VideoProfileDesc();
 
     const Profile &GetProfile() const { return profile_; }
     const Capabilities &GetCapabilities() const { return capabilities_; }
 
+    const SupportedQuantizationMapTexelSizes &GetSupportedQuantDeltaMapTexelSizes() const { return quant_delta_map_texel_sizes_; }
+    const SupportedQuantizationMapTexelSizes &GetSupportedEmphasisMapTexelSizes() const { return emphasis_map_texel_sizes_; }
+
+    bool IsDecode() const { return profile_.is_decode; }
+    bool IsEncode() const { return profile_.is_encode; }
     VkVideoCodecOperationFlagBitsKHR GetCodecOp() const { return profile_.base.videoCodecOperation; }
     VkVideoDecodeH264PictureLayoutFlagBitsKHR GetH264PictureLayout() const { return profile_.decode_h264.pictureLayout; }
+    bool HasAV1FilmGrainSupport() const { return profile_.decode_av1.filmGrainSupport; }
+
+    VkExtent2D GetMaxCodingBlockSize() const {
+        switch (profile_.base.videoCodecOperation) {
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
+                const uint32_t mb_size = 16;
+                return {mb_size, mb_size};
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
+                uint32_t max_ctb_size = 16 * static_cast<uint32_t>(log2(capabilities_.encode_h265.ctbSizes));
+                return {max_ctb_size, max_ctb_size};
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR: {
+                uint32_t max_sb_size = 128 * static_cast<uint32_t>(log2(capabilities_.encode_av1.superblockSizes));
+                return {max_sb_size, max_sb_size};
+            }
+
+            default:
+                assert(false);
+                return {0, 0};
+        }
+    }
 
     struct compare {
       public:
@@ -82,6 +151,12 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
                 match = match && lhs->profile_.decode_usage.videoUsageHints == rhs->profile_.decode_usage.videoUsageHints;
             }
 
+            if (match && lhs->profile_.is_encode) {
+                match = match && lhs->profile_.encode_usage.videoUsageHints == rhs->profile_.encode_usage.videoUsageHints &&
+                        lhs->profile_.encode_usage.videoContentHints == rhs->profile_.encode_usage.videoContentHints &&
+                        lhs->profile_.encode_usage.tuningMode == rhs->profile_.encode_usage.tuningMode;
+            }
+
             if (match) {
                 switch (lhs->profile_.base.videoCodecOperation) {
                     case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
@@ -91,6 +166,23 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
 
                     case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:
                         match = match && lhs->profile_.decode_h265.stdProfileIdc == rhs->profile_.decode_h265.stdProfileIdc;
+                        break;
+
+                    case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:
+                        match = match && lhs->profile_.decode_av1.stdProfile == rhs->profile_.decode_av1.stdProfile &&
+                                lhs->profile_.decode_av1.filmGrainSupport == rhs->profile_.decode_av1.filmGrainSupport;
+                        break;
+
+                    case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
+                        match = match && lhs->profile_.encode_h264.stdProfileIdc == rhs->profile_.encode_h264.stdProfileIdc;
+                        break;
+
+                    case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
+                        match = match && lhs->profile_.encode_h265.stdProfileIdc == rhs->profile_.encode_h265.stdProfileIdc;
+                        break;
+
+                    case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR:
+                        match = match && lhs->profile_.encode_av1.stdProfile == rhs->profile_.encode_av1.stdProfile;
                         break;
 
                     default:
@@ -113,6 +205,11 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
                 hc << desc->profile_.decode_usage.videoUsageHints;
             }
 
+            if (desc->profile_.is_encode) {
+                hc << desc->profile_.encode_usage.videoUsageHints << desc->profile_.encode_usage.videoContentHints
+                   << desc->profile_.encode_usage.tuningMode;
+            }
+
             switch (desc->profile_.base.videoCodecOperation) {
                 case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR: {
                     hc << desc->profile_.decode_h264.stdProfileIdc << desc->profile_.decode_h264.pictureLayout;
@@ -120,6 +217,22 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
                 }
                 case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR: {
                     hc << desc->profile_.decode_h265.stdProfileIdc;
+                    break;
+                }
+                case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR: {
+                    hc << desc->profile_.decode_av1.stdProfile << desc->profile_.decode_av1.filmGrainSupport;
+                    break;
+                }
+                case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
+                    hc << desc->profile_.encode_h264.stdProfileIdc;
+                    break;
+                }
+                case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
+                    hc << desc->profile_.encode_h265.stdProfileIdc;
+                    break;
+                }
+                case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR: {
+                    hc << desc->profile_.encode_av1.stdProfile;
                     break;
                 }
                 default:
@@ -138,38 +251,44 @@ class VideoProfileDesc : public std::enable_shared_from_this<VideoProfileDesc> {
     // non-owning reference to the to-be-deleted object.
     class Cache {
       public:
-        std::shared_ptr<const VideoProfileDesc> Get(const ValidationStateTracker *dev_data, VkVideoProfileInfoKHR const *profile);
-        SupportedVideoProfiles Get(const ValidationStateTracker *dev_data, VkVideoProfileListInfoKHR const *profile_list);
+        std::shared_ptr<const VideoProfileDesc> Get(VkPhysicalDevice physical_device, VkVideoProfileInfoKHR const *profile);
+        SupportedVideoProfiles Get(VkPhysicalDevice physical_device, VkVideoProfileListInfoKHR const *profile_list);
         void Release(VideoProfileDesc const *desc);
 
       private:
-        std::mutex mutex_;
-        vvl::unordered_set<VideoProfileDesc const *, VideoProfileDesc::hash, VideoProfileDesc::compare> set_;
+        using PerDeviceVideoProfileDescSet =
+            unordered_set<VideoProfileDesc const *, VideoProfileDesc::hash, VideoProfileDesc::compare>;
 
-        std::shared_ptr<const VideoProfileDesc> GetOrCreate(const ValidationStateTracker *dev_data,
-                                                            VkVideoProfileInfoKHR const *profile);
+        std::mutex mutex_;
+        unordered_map<VkPhysicalDevice, PerDeviceVideoProfileDescSet> entries_;
+
+        std::shared_ptr<const VideoProfileDesc> GetOrCreate(VkPhysicalDevice physical_device, VkVideoProfileInfoKHR const *profile);
     };
 
   private:
+    VkPhysicalDevice physical_device_;
     Profile profile_;
     Capabilities capabilities_;
+    SupportedQuantizationMapTexelSizes quant_delta_map_texel_sizes_;
+    SupportedQuantizationMapTexelSizes emphasis_map_texel_sizes_;
     Cache *cache_;
 
     bool InitProfile(VkVideoProfileInfoKHR const *profile);
-    void InitCapabilities(const ValidationStateTracker *dev_data);
+    void InitCapabilities(VkPhysicalDevice physical_device);
+    void InitQuantizationMapFormats(VkPhysicalDevice physical_device);
 };
 
 class VideoPictureResource {
   public:
-    std::shared_ptr<const IMAGE_VIEW_STATE> image_view_state;
-    std::shared_ptr<const IMAGE_STATE> image_state;
+    std::shared_ptr<const ImageView> image_view_state;
+    std::shared_ptr<const Image> image_state;
     uint32_t base_array_layer;
     VkImageSubresourceRange range;
     VkOffset2D coded_offset;
     VkExtent2D coded_extent;
 
     VideoPictureResource();
-    VideoPictureResource(ValidationStateTracker const *dev_data, VkVideoPictureResourceInfoKHR const &res);
+    VideoPictureResource(const ValidationStateTracker &dev_data, VkVideoPictureResourceInfoKHR const &res);
 
     operator bool() const { return image_view_state != nullptr; }
 
@@ -178,6 +297,13 @@ class VideoPictureResource {
                range.baseArrayLayer == rhs.range.baseArrayLayer && coded_offset.x == rhs.coded_offset.x &&
                coded_offset.y == rhs.coded_offset.y && coded_extent.width == rhs.coded_extent.width &&
                coded_extent.height == rhs.coded_extent.height;
+    }
+
+    bool operator!=(VideoPictureResource const &rhs) const {
+        return image_state != rhs.image_state || range.baseMipLevel != rhs.range.baseMipLevel ||
+               range.baseArrayLayer != rhs.range.baseArrayLayer || coded_offset.x != rhs.coded_offset.x ||
+               coded_offset.y != rhs.coded_offset.y || coded_extent.width != rhs.coded_extent.width ||
+               coded_extent.height != rhs.coded_extent.height;
     }
 
     struct hash {
@@ -190,12 +316,15 @@ class VideoPictureResource {
         }
     };
 
+    VkOffset3D GetEffectiveImageOffset(const vvl::VideoSession &vs_state) const;
+    VkExtent3D GetEffectiveImageExtent(const vvl::VideoSession &vs_state) const;
+
   private:
-    VkImageSubresourceRange GetImageSubresourceRange(IMAGE_VIEW_STATE const *image_view_state, uint32_t layer);
+    VkImageSubresourceRange GetImageSubresourceRange(ImageView const *image_view_state, uint32_t layer);
 };
 
-using VideoPictureResources = vvl::unordered_set<VideoPictureResource, VideoPictureResource::hash>;
-using BoundVideoPictureResources = vvl::unordered_map<VideoPictureResource, int32_t, VideoPictureResource::hash>;
+using VideoPictureResources = unordered_set<VideoPictureResource, VideoPictureResource::hash>;
+using BoundVideoPictureResources = unordered_map<VideoPictureResource, int32_t, VideoPictureResource::hash>;
 
 struct VideoPictureID {
     // Used by H.264 to indicate it's a top field picture
@@ -249,7 +378,7 @@ struct VideoReferenceSlot {
 
     VideoReferenceSlot() : index(-1), picture_id(), resource() {}
 
-    VideoReferenceSlot(ValidationStateTracker const *dev_data, VideoProfileDesc const &profile,
+    VideoReferenceSlot(const ValidationStateTracker &dev_data, VideoProfileDesc const &profile,
                        VkVideoReferenceSlotInfoKHR const &slot, bool has_picture_id = true)
         : index(slot.slotIndex),
           picture_id(has_picture_id ? VideoPictureID(profile, slot) : VideoPictureID()),
@@ -259,53 +388,177 @@ struct VideoReferenceSlot {
     operator bool() const { return index >= 0 && resource; }
 };
 
+struct VideoEncodeRateControlLayerState {
+    VkVideoEncodeRateControlLayerInfoKHR base;
+    union {
+        VkVideoEncodeH264RateControlLayerInfoKHR h264;
+        VkVideoEncodeH265RateControlLayerInfoKHR h265;
+        VkVideoEncodeAV1RateControlLayerInfoKHR av1;
+    };
+
+    VideoEncodeRateControlLayerState(VkVideoCodecOperationFlagBitsKHR op = VK_VIDEO_CODEC_OPERATION_NONE_KHR,
+                                     const VkVideoEncodeRateControlLayerInfoKHR *info = nullptr) {
+        base = info ? *info : vku::InitStructHelper();
+
+        switch (op) {
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
+                auto h264_info = vku::FindStructInPNextChain<VkVideoEncodeH264RateControlLayerInfoKHR>(info);
+                h264 = h264_info ? *h264_info : vku::InitStructHelper();
+                break;
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
+                auto h265_info = vku::FindStructInPNextChain<VkVideoEncodeH265RateControlLayerInfoKHR>(info);
+                h265 = h265_info ? *h265_info : vku::InitStructHelper();
+                break;
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR: {
+                auto av1_info = vku::FindStructInPNextChain<VkVideoEncodeAV1RateControlLayerInfoKHR>(info);
+                av1 = av1_info ? *av1_info : vku::InitStructHelper();
+                break;
+            }
+
+            default:
+                assert(false);
+                break;
+        }
+    }
+};
+
+struct VideoEncodeRateControlState {
+    bool default_state{true};
+    VkVideoEncodeRateControlInfoKHR base;
+    union {
+        VkVideoEncodeH264RateControlInfoKHR h264;
+        VkVideoEncodeH265RateControlInfoKHR h265;
+        VkVideoEncodeAV1RateControlInfoKHR av1;
+    };
+    std::vector<VideoEncodeRateControlLayerState> layers;
+
+    VideoEncodeRateControlState(VkVideoCodecOperationFlagBitsKHR op = VK_VIDEO_CODEC_OPERATION_NONE_KHR,
+                                const void *info = nullptr) {
+        auto base_info = vku::FindStructInPNextChain<VkVideoEncodeRateControlInfoKHR>(info);
+        if (base_info != nullptr) {
+            default_state = false;
+            base = *base_info;
+        } else {
+            default_state = true;
+            base = vku::InitStructHelper();
+        }
+
+        switch (op) {
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
+                auto h264_info = vku::FindStructInPNextChain<VkVideoEncodeH264RateControlInfoKHR>(info);
+                h264 = h264_info ? *h264_info : vku::InitStructHelper();
+                break;
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
+                auto h265_info = vku::FindStructInPNextChain<VkVideoEncodeH265RateControlInfoKHR>(info);
+                h265 = h265_info ? *h265_info : vku::InitStructHelper();
+                break;
+            }
+
+            case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR: {
+                auto av1_info = vku::FindStructInPNextChain<VkVideoEncodeAV1RateControlInfoKHR>(info);
+                av1 = av1_info ? *av1_info : vku::InitStructHelper();
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        layers.reserve(base.layerCount);
+        for (uint32_t i = 0; i < base.layerCount; ++i) {
+            layers.emplace_back(op, &base.pLayers[i]);
+        }
+    }
+
+    operator bool() const { return !default_state; }
+};
+
 class VideoSessionDeviceState {
   public:
     VideoSessionDeviceState(uint32_t reference_slot_count = 0)
         : initialized_(false),
           is_active_(reference_slot_count, false),
           all_pictures_(reference_slot_count),
-          pictures_per_id_(reference_slot_count) {}
+          pictures_per_id_(reference_slot_count),
+          encode_() {}
 
     bool IsInitialized() const { return initialized_; }
-    bool IsSlotActive(int32_t slot_index) const { return is_active_[slot_index]; }
+    bool IsSlotActive(int32_t slot_index) const {
+        if (slot_index < 0 || static_cast<uint32_t>(slot_index) >= is_active_.size()) {
+            // Out-of-bounds slot index
+            return false;
+        }
+        return is_active_[slot_index];
+    }
 
     bool IsSlotPicture(int32_t slot_index, const VideoPictureResource &res) const {
+        if (slot_index < 0 || static_cast<uint32_t>(slot_index) >= all_pictures_.size()) {
+            // Out-of-bounds slot index
+            return false;
+        }
         return all_pictures_[slot_index].find(res) != all_pictures_[slot_index].end();
     }
 
-    virtual bool IsSlotPicture(int32_t slot_index, const VideoPictureID &picture_id, const VideoPictureResource &res) const {
+    bool IsSlotPicture(int32_t slot_index, const VideoPictureID &picture_id, const VideoPictureResource &res) const {
+        if (slot_index < 0 || static_cast<uint32_t>(slot_index) >= pictures_per_id_.size()) {
+            // Out-of-bounds slot index
+            return false;
+        }
         auto it = pictures_per_id_[slot_index].find(picture_id);
         return it != pictures_per_id_[slot_index].end() && it->second == res;
     }
 
+    uint32_t GetEncodeQualityLevel() const { return encode_.quality_level; }
+    const VideoEncodeRateControlState &GetRateControlState() const { return encode_.rate_control_state; }
+
     void Reset();
     void Activate(int32_t slot_index, const VideoPictureID &picture_id, const VideoPictureResource &res);
+    void Invalidate(int32_t slot_index, const VideoPictureID &picture_id);
     void Deactivate(int32_t slot_index);
+
+    void SetEncodeQualityLevel(uint32_t quality_level) { encode_.quality_level = quality_level; }
+    void SetRateControlState(const VideoEncodeRateControlState &rate_control_state) {
+        encode_.rate_control_state = rate_control_state;
+    }
+
+    bool ValidateRateControlState(const ValidationStateTracker &dev_data, const VideoSession *vs_state,
+                                  const vku::safe_VkVideoBeginCodingInfoKHR &begin_info, const Location &loc) const;
 
   private:
     bool initialized_;
     std::vector<bool> is_active_;
     std::vector<VideoPictureResources> all_pictures_;
-    std::vector<vvl::unordered_map<VideoPictureID, VideoPictureResource, VideoPictureID::hash>> pictures_per_id_;
+    std::vector<unordered_map<VideoPictureID, VideoPictureResource, VideoPictureID::hash>> pictures_per_id_;
+
+    struct {
+        uint32_t quality_level{0};
+        VideoEncodeRateControlState rate_control_state{};
+    } encode_;
 };
 
-class VIDEO_SESSION_STATE : public BASE_NODE {
+class VideoSession : public StateObject {
   public:
     struct MemoryBindingInfo {
         VkMemoryRequirements requirements;
         bool bound;
     };
-    using MemoryBindingMap = vvl::unordered_map<uint32_t, MemoryBindingInfo>;
+    using MemoryBindingMap = unordered_map<uint32_t, MemoryBindingInfo>;
 
-    const safe_VkVideoSessionCreateInfoKHR create_info;
+    const vku::safe_VkVideoSessionCreateInfoKHR safe_create_info;
+    const VkVideoSessionCreateInfoKHR &create_info;
     std::shared_ptr<const VideoProfileDesc> profile;
     bool memory_binding_count_queried;
     uint32_t memory_bindings_queried;
 
     class DeviceStateWriter {
       public:
-        DeviceStateWriter(VIDEO_SESSION_STATE *state) : lock_(state->device_state_mutex_), state_(state->device_state_) {}
+        DeviceStateWriter(VideoSession *state) : lock_(state->device_state_mutex_), state_(state->device_state_) {}
         VideoSessionDeviceState &operator*() { return state_; }
 
       private:
@@ -313,10 +566,12 @@ class VIDEO_SESSION_STATE : public BASE_NODE {
         VideoSessionDeviceState &state_;
     };
 
-    VIDEO_SESSION_STATE(ValidationStateTracker *dev_data, VkVideoSessionKHR vs, VkVideoSessionCreateInfoKHR const *pCreateInfo,
-                        std::shared_ptr<const VideoProfileDesc> &&profile_desc);
+    VideoSession(const ValidationStateTracker &dev_data, VkVideoSessionKHR handle, VkVideoSessionCreateInfoKHR const *pCreateInfo,
+                 std::shared_ptr<const VideoProfileDesc> &&profile_desc);
 
-    VkVideoSessionKHR videoSession() const { return handle_.Cast<VkVideoSessionKHR>(); }
+    VkVideoSessionKHR VkHandle() const { return handle_.Cast<VkVideoSessionKHR>(); }
+    bool IsDecode() const { return profile->IsDecode(); }
+    bool IsEncode() const { return profile->IsEncode(); }
     VkVideoCodecOperationFlagBitsKHR GetCodecOp() const { return profile->GetCodecOp(); }
 
     VkVideoDecodeH264PictureLayoutFlagBitsKHR GetH264PictureLayout() const { return profile->GetH264PictureLayout(); }
@@ -348,10 +603,14 @@ class VIDEO_SESSION_STATE : public BASE_NODE {
         }
     }
 
-    uint32_t GetVideoDecodeOperationCount(VkVideoDecodeInfoKHR const *) { return 1; }
+    uint32_t GetVideoDecodeOperationCount(VkVideoDecodeInfoKHR const *) const { return 1; }
+    uint32_t GetVideoEncodeOperationCount(VkVideoEncodeInfoKHR const *) const { return 1; }
+
+    bool ReferenceSetupRequested(VkVideoDecodeInfoKHR const &decode_info) const;
+    bool ReferenceSetupRequested(VkVideoEncodeInfoKHR const &encode_info) const;
 
   private:
-    MemoryBindingMap GetMemoryBindings(ValidationStateTracker *dev_data, VkVideoSessionKHR vs);
+    MemoryBindingMap GetMemoryBindings(const ValidationStateTracker &dev_data, VkVideoSessionKHR vs);
 
     MemoryBindingMap memory_bindings_;
     uint32_t unbound_memory_binding_count_;
@@ -360,7 +619,7 @@ class VIDEO_SESSION_STATE : public BASE_NODE {
     VideoSessionDeviceState device_state_;
 };
 
-class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
+class VideoSessionParameters : public StateObject {
   public:
     using H264SPSKey = uint8_t;
     using H264PPSKey = uint16_t;
@@ -370,25 +629,39 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
     using ParameterKey = uint32_t;
 
     struct H264Parameters {
-        vvl::unordered_map<H264SPSKey, StdVideoH264SequenceParameterSet> sps;
-        vvl::unordered_map<H264PPSKey, StdVideoH264PictureParameterSet> pps;
-        uint32_t spsCapacity;
-        uint32_t ppsCapacity;
+        unordered_map<H264SPSKey, StdVideoH264SequenceParameterSet> sps;
+        unordered_map<H264PPSKey, StdVideoH264PictureParameterSet> pps;
+        uint32_t sps_capacity;
+        uint32_t pps_capacity;
     };
 
     struct H265Parameters {
-        vvl::unordered_map<H265VPSKey, StdVideoH265VideoParameterSet> vps;
-        vvl::unordered_map<H265SPSKey, StdVideoH265SequenceParameterSet> sps;
-        vvl::unordered_map<H265PPSKey, StdVideoH265PictureParameterSet> pps;
-        uint32_t vpsCapacity;
-        uint32_t spsCapacity;
-        uint32_t ppsCapacity;
+        unordered_map<H265VPSKey, StdVideoH265VideoParameterSet> vps;
+        unordered_map<H265SPSKey, StdVideoH265SequenceParameterSet> sps;
+        unordered_map<H265PPSKey, StdVideoH265PictureParameterSet> pps;
+        uint32_t vps_capacity;
+        uint32_t sps_capacity;
+        uint32_t pps_capacity;
+    };
+
+    struct AV1Parameters {
+        std::unique_ptr<StdVideoAV1SequenceHeader> seq_header;
     };
 
     struct Data {
         uint32_t update_sequence_counter;
         H264Parameters h264;
         H265Parameters h265;
+        AV1Parameters av1;
+    };
+
+    struct EncodeConfig {
+        uint32_t quality_level{0};
+        VkExtent2D quantization_map_texel_size{0, 0};
+    };
+
+    struct Config {
+        EncodeConfig encode;
     };
 
     static H264SPSKey GetH264SPSKey(const StdVideoH264SequenceParameterSet &sps) { return sps.seq_parameter_set_id; }
@@ -410,12 +683,13 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
     class ReadOnlyAccessor {
       public:
         ReadOnlyAccessor() : lock_(), data_(nullptr) {}
-        ReadOnlyAccessor(const VIDEO_SESSION_PARAMETERS_STATE *state) : lock_(state->mutex_), data_(&state->data_) {}
+        ReadOnlyAccessor(const VideoSessionParameters *state) : lock_(state->mutex_), data_(&state->data_) {}
         operator bool() const { return data_ != nullptr; }
         const Data *operator->() const { return data_; }
 
-        const StdVideoH264SequenceParameterSet *GetH264SPS(uint8_t sps_id) const {
-            auto it = data_->h264.sps.find(sps_id);
+        const StdVideoH264SequenceParameterSet *GetH264SPS(uint32_t sps_id) const {
+            if (sps_id > 0xFF) return nullptr;
+            auto it = data_->h264.sps.find(sps_id & 0xFF);
             if (it != data_->h264.sps.end()) {
                 return &it->second;
             } else {
@@ -423,8 +697,10 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
             }
         }
 
-        const StdVideoH264PictureParameterSet *GetH264PPS(uint8_t sps_id, uint8_t pps_id) const {
-            auto it = data_->h264.pps.find(GetKeyFor2xID8(sps_id, pps_id));
+        const StdVideoH264PictureParameterSet *GetH264PPS(uint32_t sps_id, uint32_t pps_id) const {
+            if (sps_id > 0xFF) return nullptr;
+            if (pps_id > 0xFF) return nullptr;
+            auto it = data_->h264.pps.find(GetKeyFor2xID8(sps_id & 0xFF, pps_id & 0xFF));
             if (it != data_->h264.pps.end()) {
                 return &it->second;
             } else {
@@ -432,8 +708,9 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
             }
         }
 
-        const StdVideoH265VideoParameterSet *GetH265VPS(uint8_t vps_id) const {
-            auto it = data_->h265.vps.find(vps_id);
+        const StdVideoH265VideoParameterSet *GetH265VPS(uint32_t vps_id) const {
+            if (vps_id > 0xFF) return nullptr;
+            auto it = data_->h265.vps.find(vps_id & 0xFF);
             if (it != data_->h265.vps.end()) {
                 return &it->second;
             } else {
@@ -441,8 +718,10 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
             }
         }
 
-        const StdVideoH265SequenceParameterSet *GetH265SPS(uint8_t vps_id, uint8_t sps_id) const {
-            auto it = data_->h265.sps.find(GetKeyFor2xID8(vps_id, sps_id));
+        const StdVideoH265SequenceParameterSet *GetH265SPS(uint32_t vps_id, uint32_t sps_id) const {
+            if (vps_id > 0xFF) return nullptr;
+            if (sps_id > 0xFF) return nullptr;
+            auto it = data_->h265.sps.find(GetKeyFor2xID8(vps_id & 0xFF, sps_id & 0xFF));
             if (it != data_->h265.sps.end()) {
                 return &it->second;
             } else {
@@ -450,8 +729,11 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
             }
         }
 
-        const StdVideoH265PictureParameterSet *GetH265PPS(uint8_t vps_id, uint8_t sps_id, uint8_t pps_id) const {
-            auto it = data_->h265.pps.find(GetKeyFor3xID8(vps_id, sps_id, pps_id));
+        const StdVideoH265PictureParameterSet *GetH265PPS(uint32_t vps_id, uint32_t sps_id, uint32_t pps_id) const {
+            if (vps_id > 0xFF) return nullptr;
+            if (sps_id > 0xFF) return nullptr;
+            if (pps_id > 0xFF) return nullptr;
+            auto it = data_->h265.pps.find(GetKeyFor3xID8(vps_id & 0xFF, sps_id & 0xFF, pps_id & 0xFF));
             if (it != data_->h265.pps.end()) {
                 return &it->second;
             } else {
@@ -459,21 +741,29 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
             }
         }
 
+        const StdVideoAV1SequenceHeader *GetAV1SequenceHeader() const { return data_->av1.seq_header.get(); }
+
       private:
         std::unique_lock<std::mutex> lock_;
         const Data *data_;
     };
 
-    const safe_VkVideoSessionParametersCreateInfoKHR createInfo;
-    std::shared_ptr<const VIDEO_SESSION_STATE> vs_state;
+    const vku::safe_VkVideoSessionParametersCreateInfoKHR safe_create_info;
+    const VkVideoSessionParametersCreateInfoKHR &create_info;
+    std::shared_ptr<const VideoSession> vs_state;
 
-    VIDEO_SESSION_PARAMETERS_STATE(VkVideoSessionParametersKHR vsp, VkVideoSessionParametersCreateInfoKHR const *pCreateInfo,
-                                   std::shared_ptr<VIDEO_SESSION_STATE> &&vsstate,
-                                   std::shared_ptr<VIDEO_SESSION_PARAMETERS_STATE> &&vsp_template);
+    VideoSessionParameters(VkVideoSessionParametersKHR handle, VkVideoSessionParametersCreateInfoKHR const *pCreateInfo,
+                           std::shared_ptr<VideoSession> &&vsstate, std::shared_ptr<VideoSessionParameters> &&vsp_template);
 
-    VkVideoSessionParametersKHR videoSessionParameters() const { return handle_.Cast<VkVideoSessionParametersKHR>(); }
+    VkVideoSessionParametersKHR VkHandle() const { return handle_.Cast<VkVideoSessionParametersKHR>(); }
+
+    bool IsDecode() const { return vs_state->IsDecode(); }
+    bool IsEncode() const { return vs_state->IsEncode(); }
 
     VkVideoCodecOperationFlagBitsKHR GetCodecOp() const { return vs_state->GetCodecOp(); }
+
+    uint32_t GetEncodeQualityLevel() const { return config_.encode.quality_level; }
+    VkExtent2D GetEncodeQuantizationMapTexelSize() const { return config_.encode.quantization_map_texel_size; }
 
     void Update(VkVideoSessionParametersUpdateInfoKHR const *info);
 
@@ -482,15 +772,22 @@ class VIDEO_SESSION_PARAMETERS_STATE : public BASE_NODE {
   private:
     mutable std::mutex mutex_;
     Data data_;
+    const Config config_;
+
+    Config InitConfig(VkVideoSessionParametersCreateInfoKHR const *pCreateInfo);
 
     static uint16_t GetKeyFor2xID8(uint8_t id1, uint8_t id2) { return (id1 << 8) | id2; }
     static uint32_t GetKeyFor3xID8(uint8_t id1, uint8_t id2, uint8_t id3) { return (id1 << 16) | (id2 << 8) | id3; }
 
     void AddDecodeH264(VkVideoDecodeH264SessionParametersAddInfoKHR const *info);
     void AddDecodeH265(VkVideoDecodeH265SessionParametersAddInfoKHR const *info);
+
+    void AddEncodeH264(VkVideoEncodeH264SessionParametersAddInfoKHR const *info);
+    void AddEncodeH265(VkVideoEncodeH265SessionParametersAddInfoKHR const *info);
 };
 
-using VideoSessionUpdateList =
-    std::vector<std::function<bool(const ValidationStateTracker *dev_data, const VIDEO_SESSION_STATE *vs_state,
-                                   VideoSessionDeviceState &dev_state, bool do_validate)>>;
-using VideoSessionUpdateMap = vvl::unordered_map<VkVideoSessionKHR, VideoSessionUpdateList>;
+using VideoSessionUpdateList = std::vector<std::function<bool(const ValidationStateTracker &dev_data, const VideoSession *vs_state,
+                                                              VideoSessionDeviceState &dev_state, bool do_validate)>>;
+using VideoSessionUpdateMap = unordered_map<VkVideoSessionKHR, VideoSessionUpdateList>;
+
+}  // namespace vvl
