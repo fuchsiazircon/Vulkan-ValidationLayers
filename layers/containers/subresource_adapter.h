@@ -1,7 +1,7 @@
-/* Copyright (c) 2019-2023 The Khronos Group Inc.
- * Copyright (c) 2019-2023 Valve Corporation
- * Copyright (c) 2019-2023 LunarG, Inc.
- * Copyright (C) 2019-2022 Google Inc.
+/* Copyright (c) 2019-2024 The Khronos Group Inc.
+ * Copyright (c) 2019-2024 Valve Corporation
+ * Copyright (c) 2019-2024 LunarG, Inc.
+ * Copyright (C) 2019-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,18 +20,14 @@
  */
 #pragma once
 
-#include <algorithm>
-#include <array>
 #include <vector>
 #include "range_vector.h"
 #include "custom_containers.h"
-#ifndef SPARSE_CONTAINER_UNIT_TEST
 #include "vulkan/vulkan.h"
-#else
-#include "vk_snippets.h"
-#endif
 
-class IMAGE_STATE;
+namespace vvl {
+class Image;
+}  // namespace vvl
 
 namespace subresource_adapter {
 
@@ -48,9 +44,7 @@ class AspectParameters {
   public:
     virtual ~AspectParameters() {}
     static const AspectParameters* Get(VkImageAspectFlags);
-    typedef uint32_t (*MaskIndexFunc)(VkImageAspectFlags);
     virtual VkImageAspectFlags AspectMask() const = 0;
-    virtual MaskIndexFunc MaskToIndexFunction() const = 0;
     virtual uint32_t AspectCount() const = 0;
     virtual const VkImageAspectFlagBits* AspectBits() const = 0;
 };
@@ -85,7 +79,6 @@ class RangeEncoder {
           mip_size_(0),
           aspect_size_(0),
           aspect_bits_(nullptr),
-          mask_index_function_(nullptr),
           encode_function_(nullptr),
           decode_function_(nullptr),
           lower_bound_function_(nullptr),
@@ -248,7 +241,6 @@ class RangeEncoder {
     const size_t mip_size_;
     const size_t aspect_size_;
     const VkImageAspectFlagBits* const aspect_bits_;
-    uint32_t (*const mask_index_function_)(VkImageAspectFlags);
     IndexType (RangeEncoder::*encode_function_)(const Subresource&) const;
     Subresource (RangeEncoder::*decode_function_)(const IndexType&) const;
     uint32_t (RangeEncoder::*lower_bound_function_)(VkImageAspectFlags aspect_mask) const;
@@ -366,8 +358,8 @@ class ImageRangeEncoder : public RangeEncoder {
     // The default constructor for default iterators
     ImageRangeEncoder() {}
 
-    ImageRangeEncoder(const IMAGE_STATE& image, const AspectParameters* param);
-    explicit ImageRangeEncoder(const IMAGE_STATE& image);
+    ImageRangeEncoder(const vvl::Image& image, const AspectParameters* param);
+    explicit ImageRangeEncoder(const vvl::Image& image);
     ImageRangeEncoder(const ImageRangeEncoder& from) = default;
 
     inline IndexType Encode2D(const VkSubresourceLayout& layout, uint32_t layer, uint32_t aspect_index,
@@ -381,13 +373,14 @@ class ImageRangeEncoder : public RangeEncoder {
     inline const SubresInfo& GetSubresourceInfo(uint32_t index) const { return subres_info_[index]; }
 
     inline IndexType GetAspectSize(uint32_t aspect_index) const { return aspect_sizes_[aspect_index]; }
+    inline VkExtent2D GetAspectExtentDivisors(uint32_t aspect_index) const { return aspect_extent_divisors_[aspect_index]; }
     inline const double& TexelSize(int aspect_index) const { return texel_sizes_[aspect_index]; }
     inline bool IsLinearImage() const { return linear_image_; }
     inline IndexType TotalSize() const { return total_size_; }
     inline bool Is3D() const { return is_3_d_; }
     inline bool IsInterleaveY() const { return y_interleave_; }
     inline bool IsCompressed() const { return is_compressed_; }
-    const VkExtent3D& TexelExtent() const { return texel_extent_; }
+    const VkExtent3D& TexelBlockExtent() const { return texel_block_extent_; }
 
     using SubresInfoVector = std::vector<SubresInfo>;
 
@@ -395,8 +388,9 @@ class ImageRangeEncoder : public RangeEncoder {
     std::vector<double> texel_sizes_;
     SubresInfoVector subres_info_;
     small_vector<IndexType, 4, uint32_t> aspect_sizes_;
+    small_vector<VkExtent2D, 4, uint32_t> aspect_extent_divisors_;
     IndexType total_size_;
-    VkExtent3D texel_extent_;
+    VkExtent3D texel_block_extent_;
     bool is_3_d_;
     bool linear_image_;
     bool y_interleave_;
@@ -405,6 +399,7 @@ class ImageRangeEncoder : public RangeEncoder {
 
 class ImageRangeGenerator {
   public:
+    using RangeType = IndexRange;
     ImageRangeGenerator(const ImageRangeGenerator&) = default;
     ImageRangeGenerator() : encoder_(nullptr), subres_range_(), offset_(), extent_(), base_address_(), pos_() {}
     ImageRangeGenerator(const ImageRangeEncoder& encoder, const VkImageSubresourceRange& subres_range, const VkOffset3D& offset,
@@ -433,6 +428,10 @@ class ImageRangeGenerator {
     void SetUpIncrementer(bool all_width, bool all_height, bool all_depth);
     typedef void (ImageRangeGenerator::*SetInitialPosFn)(uint32_t, uint32_t);
     inline void SetInitialPos(uint32_t layer, uint32_t aspect_index) { (this->*(set_initial_pos_fn_))(layer, aspect_index); }
+
+    VkOffset3D GetOffset(uint32_t aspect_index) const;
+    VkExtent3D GetExtent(uint32_t aspect_index) const;
+
     const ImageRangeEncoder* encoder_;
     VkImageSubresourceRange subres_range_;
     VkOffset3D offset_;

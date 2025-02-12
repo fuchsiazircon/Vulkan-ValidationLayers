@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,15 +17,68 @@
  */
 
 #include "stateless/stateless_validation.h"
+#include "generated/dispatch_functions.h"
+
+// Traits objects to allow string_join to operate on collections of const char *
+template <typename String>
+struct StringJoinSizeTrait {
+    static size_t size(const String &str) { return str.size(); }
+};
+
+template <>
+struct StringJoinSizeTrait<const char *> {
+    static size_t size(const char *str) {
+        if (!str) return 0;
+        return strlen(str);
+    }
+};
+// Similar to perl/python join
+//    * String must support size, reserve, append, and be default constructable
+//    * StringCollection must support size, const forward iteration, and store
+//      strings compatible with String::append
+//    * Accessor trait can be set if default accessors (compatible with string
+//      and const char *) don't support size(StringCollection::value_type &)
+//
+// Return type based on sep type
+template <typename String = std::string, typename StringCollection = std::vector<String>,
+          typename Accessor = StringJoinSizeTrait<typename StringCollection::value_type>>
+static inline String string_join(const String &sep, const StringCollection &strings) {
+    String joined;
+    const size_t count = strings.size();
+    if (!count) return joined;
+
+    // Prereserved storage, s.t. we will execute in linear time (avoids reallocation copies)
+    size_t reserve = (count - 1) * sep.size();
+    for (const auto &str : strings) {
+        reserve += Accessor::size(str);  // abstracted to allow const char * type in StringCollection
+    }
+    joined.reserve(reserve + 1);
+
+    // Seps only occur *between* strings entries, so first is special
+    auto current = strings.cbegin();
+    joined.append(*current);
+    ++current;
+    for (; current != strings.cend(); ++current) {
+        joined.append(sep);
+        joined.append(*current);
+    }
+    return joined;
+}
+
+// Requires StringCollection::value_type has a const char * constructor and is compatible the string_join::String above
+template <typename StringCollection = std::vector<std::string>, typename SepString = std::string>
+static inline SepString string_join(const char *sep, const StringCollection &strings) {
+    return string_join<SepString, StringCollection>(SepString(sep), strings);
+}
 
 template <typename ExtensionState>
 bool StatelessValidation::ValidateExtensionReqs(const ExtensionState &extensions, const char *vuid, const char *extension_type,
-                                                const char *extension_name, const Location &extension_loc) const {
+                                                vvl::Extension extension, const Location &extension_loc) const {
     bool skip = false;
-    if (!extension_name) {
-        return skip;  // Robust to invalid char *
+    if (extension == vvl::Extension::Empty) {
+        return skip;
     }
-    auto info = ExtensionState::get_info(extension_name);
+    auto info = ExtensionState::GetInfo(extension);
 
     if (!info.state) {
         return skip;  // Unknown extensions cannot be checked so report OK
@@ -43,17 +96,16 @@ bool StatelessValidation::ValidateExtensionReqs(const ExtensionState &extensions
     if (missing.size()) {
         std::string missing_joined_list = string_join(", ", missing);
         skip |= LogError(vuid, instance, extension_loc, "Missing extension%s required by the %s extension %s: %s.",
-                         ((missing.size() > 1) ? "s" : ""), extension_type, extension_name, missing_joined_list.c_str());
+                         ((missing.size() > 1) ? "s" : ""), extension_type, String(extension), missing_joined_list.c_str());
     }
     return skip;
 }
 
 template <typename ExtensionState>
-ExtEnabled ExtensionStateByName(const ExtensionState &extensions, const char *extension_name) {
-    if (!extension_name) return kNotEnabled;  // null strings specify nothing
-    auto info = ExtensionState::get_info(extension_name);
-    ExtEnabled state =
-        info.state ? extensions.*(info.state) : kNotEnabled;  // unknown extensions can't be enabled in extension struct
+ExtEnabled ExtensionStateByName(const ExtensionState &extensions, vvl::Extension extension) {
+    auto info = ExtensionState::GetInfo(extension);
+    // unknown extensions can't be enabled in extension struct
+    ExtEnabled state = info.state ? extensions.*(info.state) : kNotEnabled;
     return state;
 }
 
@@ -91,9 +143,9 @@ bool StatelessValidation::manual_PreCallValidateCreateInstance(const VkInstanceC
     local_instance_extensions.InitFromInstanceCreateInfo(specified_version, pCreateInfo);
 
     for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
-        skip |=
-            ValidateExtensionReqs(local_instance_extensions, "VUID-vkCreateInstance-ppEnabledExtensionNames-01388", "instance",
-                                  pCreateInfo->ppEnabledExtensionNames[i], create_info_loc.dot(Field::ppEnabledExtensionNames, i));
+        vvl::Extension extension = GetExtension(pCreateInfo->ppEnabledExtensionNames[i]);
+        skip |= ValidateExtensionReqs(local_instance_extensions, "VUID-vkCreateInstance-ppEnabledExtensionNames-01388", "instance",
+                                      extension, create_info_loc.dot(Field::ppEnabledExtensionNames, i));
     }
     if (pCreateInfo->flags & VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR &&
         !local_instance_extensions.vk_khr_portability_enumeration) {
@@ -125,18 +177,29 @@ bool StatelessValidation::manual_PreCallValidateCreateInstance(const VkInstanceC
                     break;
             }
         }
-        if (reserve_slot && !gpu_assisted) {
+        if (reserve_slot && !gpu_assisted && !debug_printf) {
             skip |= LogError("VUID-VkValidationFeaturesEXT-pEnabledValidationFeatures-02967", instance,
                              create_info_loc.pNext(Struct::VkValidationFeaturesEXT, Field::pEnabledValidationFeatures),
-                             "includes both VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT and "
-                             "VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT.");
+                             "includes VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT but no "
+                             "VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT or VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT.");
         }
-        if (gpu_assisted && debug_printf) {
-            skip |= LogError(
-                "VUID-VkValidationFeaturesEXT-pEnabledValidationFeatures-02968", instance,
-                create_info_loc.pNext(Struct::VkValidationFeaturesEXT, Field::pEnabledValidationFeatures),
-                "includes both VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT and VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT.");
-        }
+    }
+
+    const auto *debug_report_callback = vku::FindStructInPNextChain<VkDebugReportCallbackCreateInfoEXT>(pCreateInfo->pNext);
+    if (debug_report_callback && !local_instance_extensions.vk_ext_debug_report) {
+        skip |= LogError("VUID-VkInstanceCreateInfo-pNext-04925", instance, create_info_loc.dot(Field::ppEnabledExtensionNames),
+                         "does not include VK_EXT_debug_report, but the pNext chain includes VkDebugReportCallbackCreateInfoEXT.");
+    }
+    const auto *debug_utils_messenger = vku::FindStructInPNextChain<VkDebugUtilsMessengerCreateInfoEXT>(pCreateInfo->pNext);
+    if (debug_utils_messenger && !local_instance_extensions.vk_ext_debug_utils) {
+        skip |= LogError("VUID-VkInstanceCreateInfo-pNext-04926", instance, create_info_loc.dot(Field::ppEnabledExtensionNames),
+                         "does not include VK_EXT_debug_utils, but the pNext chain includes VkDebugUtilsMessengerCreateInfoEXT.");
+    }
+    const auto *direct_driver_loading_list = vku::FindStructInPNextChain<VkDirectDriverLoadingListLUNARG>(pCreateInfo->pNext);
+    if (direct_driver_loading_list && !local_instance_extensions.vk_lunarg_direct_driver_loading) {
+        skip |= LogError(
+            "VUID-VkInstanceCreateInfo-pNext-09400", instance, create_info_loc.dot(Field::ppEnabledExtensionNames),
+            "does not include VK_LUNARG_direct_driver_loading, but the pNext chain includes VkDirectDriverLoadingListLUNARG.");
     }
 
 #ifdef VK_USE_PLATFORM_METAL_EXT
@@ -158,16 +221,6 @@ bool StatelessValidation::manual_PreCallValidateCreateInstance(const VkInstanceC
     return skip;
 }
 
-void StatelessValidation::PostCallRecordCreateInstance(const VkInstanceCreateInfo *pCreateInfo,
-                                                       const VkAllocationCallbacks *pAllocator, VkInstance *pInstance,
-                                                       const RecordObject &record_obj) {
-    auto instance_data = GetLayerDataPtr(get_dispatch_key(*pInstance), layer_data_map);
-    // Copy extension data into local object
-    if (record_obj.result != VK_SUCCESS) return;
-    this->instance_extensions = instance_data->instance_extensions;
-    this->device_extensions = instance_data->device_extensions;
-}
-
 void StatelessValidation::CommonPostCallRecordEnumeratePhysicalDevice(const VkPhysicalDevice *phys_devices, const int count) {
     // Assume phys_devices is valid
     assert(phys_devices);
@@ -180,21 +233,22 @@ void StatelessValidation::CommonPostCallRecordEnumeratePhysicalDevice(const VkPh
 
             // Enumerate the Device Ext Properties to save the PhysicalDevice supported extension state
             uint32_t ext_count = 0;
-            vvl::unordered_set<std::string> dev_exts_enumerated{};
+            vvl::unordered_set<vvl::Extension> dev_exts_enumerated{};
             std::vector<VkExtensionProperties> ext_props{};
-            instance_dispatch_table.EnumerateDeviceExtensionProperties(phys_device, nullptr, &ext_count, nullptr);
+            DispatchEnumerateDeviceExtensionProperties(phys_device, nullptr, &ext_count, nullptr);
             ext_props.resize(ext_count);
-            instance_dispatch_table.EnumerateDeviceExtensionProperties(phys_device, nullptr, &ext_count, ext_props.data());
+            DispatchEnumerateDeviceExtensionProperties(phys_device, nullptr, &ext_count, ext_props.data());
             for (uint32_t j = 0; j < ext_count; j++) {
-                dev_exts_enumerated.insert(ext_props[j].extensionName);
+                vvl::Extension extension = GetExtension(ext_props[j].extensionName);
+                dev_exts_enumerated.insert(extension);
 
-                std::string_view extension_name = ext_props[j].extensionName;
-                if (extension_name == "VK_EXT_discard_rectangles") {
+                if (extension == vvl::Extension::_VK_EXT_discard_rectangles) {
                     discard_rectangles_extension_version = ext_props[j].specVersion;
-                } else if (extension_name == "VK_NV_scissor_exclusive") {
+                } else if (extension == vvl::Extension::_VK_NV_scissor_exclusive) {
                     scissor_exclusive_extension_version = ext_props[j].specVersion;
                 }
             }
+
             device_extensions_enumerated[phys_device] = std::move(dev_exts_enumerated);
         }
     }
@@ -227,31 +281,20 @@ void StatelessValidation::PostCallRecordEnumeratePhysicalDeviceGroups(
     }
 }
 
-void StatelessValidation::PreCallRecordDestroyInstance(VkInstance instance, const VkAllocationCallbacks *pAllocator) {
+void StatelessValidation::PreCallRecordDestroyInstance(VkInstance instance, const VkAllocationCallbacks *pAllocator,
+                                                       const RecordObject &record_obj) {
     for (auto it = physical_device_properties_map.begin(); it != physical_device_properties_map.end();) {
         delete (it->second);
         it = physical_device_properties_map.erase(it);
     }
 }
 
-void StatelessValidation::GetPhysicalDeviceProperties2(VkPhysicalDevice physicalDevice,
-                                                       VkPhysicalDeviceProperties2 &pProperties) const {
-    if (api_version >= VK_API_VERSION_1_1) {
-        DispatchGetPhysicalDeviceProperties2(physicalDevice, &pProperties);
-    } else if (IsExtEnabled(device_extensions.vk_khr_get_physical_device_properties2)) {
-        DispatchGetPhysicalDeviceProperties2KHR(physicalDevice, &pProperties);
-    }
-}
-
 void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCreateInfo,
                                                      const VkAllocationCallbacks *pAllocator, VkDevice *pDevice,
                                                      const RecordObject &record_obj) {
-    auto device_data = GetLayerDataPtr(get_dispatch_key(*pDevice), layer_data_map);
+    auto device_data = vvl::dispatch::GetData(*pDevice);
     if (record_obj.result != VK_SUCCESS) return;
-    auto stateless_validation = device_data->GetValidationObject<StatelessValidation>();
-
-    // Parmeter validation also uses extension data
-    stateless_validation->device_extensions = this->device_extensions;
+    auto stateless_validation = static_cast<StatelessValidation*>(device_data->GetValidationObject(LayerObjectTypeParameterValidation));
 
     VkPhysicalDeviceProperties device_properties = {};
     // Need to get instance and do a getlayerdata call...
@@ -262,7 +305,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed shading rate image limits
         VkPhysicalDeviceShadingRateImagePropertiesNV shading_rate_image_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&shading_rate_image_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.shading_rate_image_props = shading_rate_image_props;
     }
 
@@ -270,7 +313,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed mesh shader limits
         VkPhysicalDeviceMeshShaderPropertiesNV mesh_shader_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&mesh_shader_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.mesh_shader_props_nv = mesh_shader_props;
     }
 
@@ -278,7 +321,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed mesh shader EXT limits
         VkPhysicalDeviceMeshShaderPropertiesEXT mesh_shader_props_ext = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&mesh_shader_props_ext);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.mesh_shader_props_ext = mesh_shader_props_ext;
     }
 
@@ -286,7 +329,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed ray tracing limits
         VkPhysicalDeviceRayTracingPropertiesNV ray_tracing_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&ray_tracing_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.ray_tracing_props_nv = ray_tracing_props;
     }
 
@@ -294,7 +337,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed ray tracing limits
         VkPhysicalDeviceRayTracingPipelinePropertiesKHR ray_tracing_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&ray_tracing_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.ray_tracing_props_khr = ray_tracing_props;
     }
 
@@ -302,7 +345,7 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed ray tracing acc structure limits
         VkPhysicalDeviceAccelerationStructurePropertiesKHR acc_structure_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&acc_structure_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.acc_structure_props = acc_structure_props;
     }
 
@@ -310,65 +353,64 @@ void StatelessValidation::PostCallRecordCreateDevice(VkPhysicalDevice physicalDe
         // Get the needed transform feedback limits
         VkPhysicalDeviceTransformFeedbackPropertiesEXT transform_feedback_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&transform_feedback_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.transform_feedback_props = transform_feedback_props;
     }
 
-    if (IsExtEnabled(device_extensions.vk_ext_vertex_attribute_divisor)) {
+    if (IsExtEnabled(device_extensions.vk_khr_vertex_attribute_divisor)) {
+        // Get the needed vertex attribute divisor limits
+        VkPhysicalDeviceVertexAttributeDivisorPropertiesKHR vertex_attribute_divisor_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&vertex_attribute_divisor_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
+        phys_dev_ext_props.vertex_attribute_divisor_props = vertex_attribute_divisor_props;
+    } else if (IsExtEnabled(device_extensions.vk_ext_vertex_attribute_divisor)) {
         // Get the needed vertex attribute divisor limits
         VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT vertex_attribute_divisor_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&vertex_attribute_divisor_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
-        phys_dev_ext_props.vertex_attribute_divisor_props = vertex_attribute_divisor_props;
-    }
-
-    if (IsExtEnabled(device_extensions.vk_ext_blend_operation_advanced)) {
-        // Get the needed blend operation advanced properties
-        VkPhysicalDeviceBlendOperationAdvancedPropertiesEXT blend_operation_advanced_props = vku::InitStructHelper();
-        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&blend_operation_advanced_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
-        phys_dev_ext_props.blend_operation_advanced_props = blend_operation_advanced_props;
-    }
-
-    if (IsExtEnabled(device_extensions.vk_khr_maintenance4)) {
-        // Get the needed maintenance4 properties
-        VkPhysicalDeviceMaintenance4PropertiesKHR maintance4_props = vku::InitStructHelper();
-        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&maintance4_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
-        phys_dev_ext_props.maintenance4_props = maintance4_props;
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
+        phys_dev_ext_props.vertex_attribute_divisor_props = vku::InitStructHelper();
+        phys_dev_ext_props.vertex_attribute_divisor_props.maxVertexAttribDivisor =
+            vertex_attribute_divisor_props.maxVertexAttribDivisor;
     }
 
     if (IsExtEnabled(device_extensions.vk_khr_fragment_shading_rate)) {
         VkPhysicalDeviceFragmentShadingRatePropertiesKHR fragment_shading_rate_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&fragment_shading_rate_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.fragment_shading_rate_props = fragment_shading_rate_props;
     }
 
     if (IsExtEnabled(device_extensions.vk_khr_depth_stencil_resolve)) {
         VkPhysicalDeviceDepthStencilResolveProperties depth_stencil_resolve_props = vku::InitStructHelper();
         VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&depth_stencil_resolve_props);
-        GetPhysicalDeviceProperties2(physicalDevice, prop2);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
         phys_dev_ext_props.depth_stencil_resolve_props = depth_stencil_resolve_props;
+    }
+
+    if (IsExtEnabled(device_extensions.vk_ext_external_memory_host)) {
+        VkPhysicalDeviceExternalMemoryHostPropertiesEXT external_memory_host_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&external_memory_host_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
+        phys_dev_ext_props.external_memory_host_props = external_memory_host_props;
+    }
+
+    if (IsExtEnabled(device_extensions.vk_ext_device_generated_commands)) {
+        VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT device_generated_commands_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&device_generated_commands_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
+        phys_dev_ext_props.device_generated_commands_props = device_generated_commands_props;
+    }
+
+     if (IsExtEnabled(device_extensions.vk_arm_render_pass_striped)) {
+        VkPhysicalDeviceRenderPassStripedPropertiesARM renderpass_striped_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 prop2 = vku::InitStructHelper(&renderpass_striped_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &prop2);
+        phys_dev_ext_props.renderpass_striped_props = renderpass_striped_props;
     }
 
     stateless_validation->phys_dev_ext_props = this->phys_dev_ext_props;
 
-    // Save app-enabled features in this device's validation object
-    // The enabled features can come from either pEnabledFeatures, or from the pNext chain
-    const auto *features2 = vku::FindStructInPNextChain<VkPhysicalDeviceFeatures2>(pCreateInfo->pNext);
-    safe_VkPhysicalDeviceFeatures2 tmp_features2_state;
-    tmp_features2_state.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    if (features2) {
-        tmp_features2_state.features = features2->features;
-    } else if (pCreateInfo->pEnabledFeatures) {
-        tmp_features2_state.features = *pCreateInfo->pEnabledFeatures;
-    } else {
-        tmp_features2_state.features = {};
-    }
-    // Use pCreateInfo->pNext to get full chain
-    stateless_validation->device_createinfo_pnext = SafePnextCopy(pCreateInfo->pNext);
-    stateless_validation->physical_device_features2 = tmp_features2_state;
+    GetEnabledDeviceFeatures(pCreateInfo, &stateless_validation->enabled_features, api_version);
 }
 
 bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCreateInfo,
@@ -382,24 +424,25 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
     }
 
     // If this device supports VK_KHR_portability_subset, it must be enabled
-    const std::string portability_extension_name("VK_KHR_portability_subset");
-    const std::string fragmentmask_extension_name("VK_AMD_shader_fragment_mask");
-    const auto &dev_extensions = device_extensions_enumerated.at(physicalDevice);
-    const bool portability_supported = dev_extensions.count(portability_extension_name) != 0;
+    const auto &exposed_extensions = device_extensions_enumerated.at(physicalDevice);
+    const bool portability_supported =
+        exposed_extensions.find(vvl::Extension::_VK_KHR_portability_subset) != exposed_extensions.end();
     bool portability_requested = false;
     bool fragmentmask_requested = false;
 
+    vvl::unordered_set<vvl::Extension> enabled_extensions{};
     for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
+        vvl::Extension extension = GetExtension(pCreateInfo->ppEnabledExtensionNames[i]);
+        enabled_extensions.insert(extension);
         skip |=
             ValidateString(create_info_loc.dot(Field::ppEnabledExtensionNames),
                            "VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-parameter", pCreateInfo->ppEnabledExtensionNames[i]);
-        skip |=
-            ValidateExtensionReqs(device_extensions, "VUID-vkCreateDevice-ppEnabledExtensionNames-01387", "device",
-                                  pCreateInfo->ppEnabledExtensionNames[i], create_info_loc.dot(Field::ppEnabledExtensionNames, i));
-        if (portability_extension_name == pCreateInfo->ppEnabledExtensionNames[i]) {
+        skip |= ValidateExtensionReqs(device_extensions, "VUID-vkCreateDevice-ppEnabledExtensionNames-01387", "device", extension,
+                                      create_info_loc.dot(Field::ppEnabledExtensionNames, i));
+        if (extension == vvl::Extension::_VK_KHR_portability_subset) {
             portability_requested = true;
         }
-        if (fragmentmask_extension_name == pCreateInfo->ppEnabledExtensionNames[i]) {
+        if (extension == vvl::Extension::_VK_AMD_shader_fragment_mask) {
             fragmentmask_requested = true;
         }
     }
@@ -410,79 +453,82 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                          FormatHandle(physicalDevice).c_str());
     }
 
-    {
-        const bool maint1 = IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, VK_KHR_MAINTENANCE_1_EXTENSION_NAME));
-        bool negative_viewport =
-            IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, VK_AMD_NEGATIVE_VIEWPORT_HEIGHT_EXTENSION_NAME));
-        if (negative_viewport) {
-            // Only need to check for VK_KHR_MAINTENANCE_1_EXTENSION_NAME if api version is 1.0, otherwise it's deprecated due to
-            // integration into api version 1.1
-            if (api_version >= VK_API_VERSION_1_1) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-01840", physicalDevice, error_obj.location,
-                                 "ppEnabledExtensionNames must not include "
-                                 "VK_AMD_negative_viewport_height if api version is greater than or equal to 1.1.");
-            } else if (maint1) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-00374", physicalDevice, error_obj.location,
-                                 "ppEnabledExtensionNames must not simultaneously include "
-                                 "VK_KHR_maintenance1 and VK_AMD_negative_viewport_height.");
-            }
+    if (IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, vvl::Extension::_VK_AMD_negative_viewport_height))) {
+        const bool maint1 = IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, vvl::Extension::_VK_KHR_maintenance1));
+        // Only need to check for VK_KHR_MAINTENANCE_1_EXTENSION_NAME if api version is 1.0, otherwise it's deprecated due to
+        // integration into api version 1.1
+        if (api_version >= VK_API_VERSION_1_1) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-01840", physicalDevice,
+                             create_info_loc.dot(Field::ppEnabledExtensionNames),
+                             "must not include "
+                             "VK_AMD_negative_viewport_height if api version is greater than or equal to 1.1.");
+        } else if (maint1) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-00374", physicalDevice,
+                             create_info_loc.dot(Field::ppEnabledExtensionNames),
+                             "must not simultaneously include "
+                             "VK_KHR_maintenance1 and VK_AMD_negative_viewport_height.");
         }
     }
 
-    {
+    if (fragmentmask_requested) {
         const auto *descriptor_buffer_features = vku::FindStructInPNextChain<VkPhysicalDeviceDescriptorBufferFeaturesEXT>(pCreateInfo->pNext);
-        if (descriptor_buffer_features && descriptor_buffer_features->descriptorBuffer && fragmentmask_requested) {
-            skip |= LogError("VUID-VkDeviceCreateInfo-None-08095", physicalDevice, error_obj.location,
-                             "If the descriptorBuffer feature is enabled, ppEnabledExtensionNames must not "
-                             "contain VK_AMD_shader_fragment_mask.");
+        if (descriptor_buffer_features && descriptor_buffer_features->descriptorBuffer) {
+            skip |=
+                LogError("VUID-VkDeviceCreateInfo-None-08095", physicalDevice, create_info_loc.dot(Field::ppEnabledExtensionNames),
+                         "must not contain VK_AMD_shader_fragment_mask if the descriptorBuffer feature is enabled.");
         }
     }
 
     {
-        bool khr_bda =
-            IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
-        bool ext_bda =
-            IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
+        const bool khr_bda =
+            IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, vvl::Extension::_VK_KHR_buffer_device_address));
+        const bool ext_bda =
+            IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, vvl::Extension::_VK_EXT_buffer_device_address));
         if (khr_bda && ext_bda) {
-            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328", physicalDevice, error_obj.location,
-                             "ppEnabledExtensionNames must not contain both VK_KHR_buffer_device_address and "
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328", physicalDevice,
+                             create_info_loc.dot(Field::ppEnabledExtensionNames),
+                             "must not contain both VK_KHR_buffer_device_address and "
                              "VK_EXT_buffer_device_address.");
         }
     }
 
-    if (pCreateInfo->pNext != NULL && pCreateInfo->pEnabledFeatures) {
-        // Check for get_physical_device_properties2 struct
-        const auto *features2 = vku::FindStructInPNextChain<VkPhysicalDeviceFeatures2>(pCreateInfo->pNext);
-        if (features2) {
-            // Cannot include VkPhysicalDeviceFeatures2 and have non-null pEnabledFeatures
-            skip |= LogError("VUID-VkDeviceCreateInfo-pNext-00373", physicalDevice, error_obj.location,
-                             "pNext includes a VkPhysicalDeviceFeatures2 struct when "
-                             "pCreateInfo->pEnabledFeatures is non-NULL.");
+    const auto features2 = vku::FindStructInPNextChain<VkPhysicalDeviceFeatures2>(pCreateInfo->pNext);
+    if (pCreateInfo->pNext != nullptr && pCreateInfo->pEnabledFeatures && features2) {
+        // Cannot include VkPhysicalDeviceFeatures2 and have non-null pEnabledFeatures
+        skip |= LogError("VUID-VkDeviceCreateInfo-pNext-00373", physicalDevice, create_info_loc.dot(Field::pNext),
+                         "includes a VkPhysicalDeviceFeatures2 struct when pCreateInfo->pEnabledFeatures is not NULL.");
+    }
+
+    const VkPhysicalDeviceFeatures *features = features2 ? &features2->features : pCreateInfo->pEnabledFeatures;
+
+    if (const auto *robustness2_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceRobustness2FeaturesEXT>(pCreateInfo->pNext)) {
+        if (features && robustness2_features->robustBufferAccess2 && !features->robustBufferAccess) {
+            skip |= LogError("VUID-VkPhysicalDeviceRobustness2FeaturesEXT-robustBufferAccess2-04000", physicalDevice,
+                             error_obj.location, "If robustBufferAccess2 is enabled then robustBufferAccess must be enabled.");
         }
     }
 
-    auto features2 = vku::FindStructInPNextChain<VkPhysicalDeviceFeatures2>(pCreateInfo->pNext);
-    const VkPhysicalDeviceFeatures *features = features2 ? &features2->features : pCreateInfo->pEnabledFeatures;
-    const auto *robustness2_features = vku::FindStructInPNextChain<VkPhysicalDeviceRobustness2FeaturesEXT>(pCreateInfo->pNext);
-    if (features && robustness2_features && robustness2_features->robustBufferAccess2 && !features->robustBufferAccess) {
-        skip |= LogError("VUID-VkPhysicalDeviceRobustness2FeaturesEXT-robustBufferAccess2-04000", physicalDevice,
-                         error_obj.location, "If robustBufferAccess2 is enabled then robustBufferAccess must be enabled.");
+    if (const auto *raytracing_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceRayTracingPipelineFeaturesKHR>(pCreateInfo->pNext)) {
+        if (raytracing_features->rayTracingPipelineShaderGroupHandleCaptureReplayMixed &&
+            !raytracing_features->rayTracingPipelineShaderGroupHandleCaptureReplay) {
+            skip |= LogError(
+                "VUID-VkPhysicalDeviceRayTracingPipelineFeaturesKHR-rayTracingPipelineShaderGroupHandleCaptureReplayMixed-03575",
+                physicalDevice, error_obj.location,
+                "If rayTracingPipelineShaderGroupHandleCaptureReplayMixed is VK_TRUE, "
+                "rayTracingPipelineShaderGroupHandleCaptureReplay "
+                "must also be VK_TRUE.");
+        }
     }
-    const auto *raytracing_features = vku::FindStructInPNextChain<VkPhysicalDeviceRayTracingPipelineFeaturesKHR>(pCreateInfo->pNext);
-    if (raytracing_features && raytracing_features->rayTracingPipelineShaderGroupHandleCaptureReplayMixed &&
-        !raytracing_features->rayTracingPipelineShaderGroupHandleCaptureReplay) {
-        skip |= LogError(
-            "VUID-VkPhysicalDeviceRayTracingPipelineFeaturesKHR-rayTracingPipelineShaderGroupHandleCaptureReplayMixed-03575",
-            physicalDevice, error_obj.location,
-            "If rayTracingPipelineShaderGroupHandleCaptureReplayMixed is VK_TRUE, "
-            "rayTracingPipelineShaderGroupHandleCaptureReplay "
-            "must also be VK_TRUE.");
-    }
-    auto vertex_attribute_divisor_features = vku::FindStructInPNextChain<VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT>(pCreateInfo->pNext);
-    if (vertex_attribute_divisor_features && (!IsExtEnabled(device_extensions.vk_ext_vertex_attribute_divisor))) {
-        skip |= LogError(kVUID_PVError_ExtensionNotEnabled, physicalDevice, error_obj.location,
-                         "pNext includes a VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT "
-                         "struct, VK_EXT_vertex_attribute_divisor must be enabled when it creates a device.");
+
+    // might be set in Feature12 struct
+    bool any_update_after_bind_feature = false;
+    if (const auto *di_features = vku::FindStructInPNextChain<VkPhysicalDeviceDescriptorIndexingFeatures>(pCreateInfo->pNext)) {
+        any_update_after_bind_feature = di_features->descriptorBindingUniformBufferUpdateAfterBind ||
+                                        di_features->descriptorBindingStorageBufferUpdateAfterBind ||
+                                        di_features->descriptorBindingUniformTexelBufferUpdateAfterBind ||
+                                        di_features->descriptorBindingStorageTexelBufferUpdateAfterBind;
     }
 
     const auto *vulkan_11_features = vku::FindStructInPNextChain<VkPhysicalDeviceVulkan11Features>(pCreateInfo->pNext);
@@ -505,14 +551,11 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
         }
 
         // Check features are enabled if matching extension is passed in as well
-        for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
-            const char *extension = pCreateInfo->ppEnabledExtensionNames[i];
-            if ((0 == strncmp(extension, VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                (vulkan_11_features->shaderDrawParameters == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-04476", physicalDevice, error_obj.location,
-                                 "%s is enabled but VkPhysicalDeviceVulkan11Features::shaderDrawParameters is not VK_TRUE.",
-                                 VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME);
-            }
+        if (vulkan_11_features->shaderDrawParameters == VK_FALSE &&
+            enabled_extensions.find(vvl::Extension::_VK_KHR_shader_draw_parameters) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-04476", physicalDevice, error_obj.location,
+                             "%s is enabled but VkPhysicalDeviceVulkan11Features::shaderDrawParameters is not VK_TRUE.",
+                             VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME);
         }
     }
 
@@ -533,8 +576,8 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES ||
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES ||
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-02830", physicalDevice, error_obj.location,
-                                 "If the pNext chain includes a VkPhysicalDeviceVulkan12Features structure, then it must not "
+                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-02830", physicalDevice, create_info_loc.dot(Field::pNext),
+                                 "chain includes a VkPhysicalDeviceVulkan12Features structure, then it must not "
                                  "include a %s structure",
                                  string_VkStructureType(current->sType));
                 break;
@@ -542,49 +585,52 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
             current = reinterpret_cast<const VkBaseOutStructure *>(current->pNext);
         }
         // Check features are enabled if matching extension is passed in as well
-        for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
-            const char *extension = pCreateInfo->ppEnabledExtensionNames[i];
-            if ((0 == strncmp(extension, VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                (vulkan_12_features->drawIndirectCount == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02831", physicalDevice, error_obj.location,
-                                 "%s is enabled but VkPhysicalDeviceVulkan12Features::drawIndirectCount is not VK_TRUE.",
-                                 VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
-            }
-            if ((0 == strncmp(extension, VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                (vulkan_12_features->samplerMirrorClampToEdge == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02832", physicalDevice, error_obj.location,
-                                 " %s is enabled but VkPhysicalDeviceVulkan12Features::samplerMirrorClampToEdge "
-                                 "is not VK_TRUE.",
-                                 VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME);
-            }
-            if ((0 == strncmp(extension, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                (vulkan_12_features->descriptorIndexing == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02833", physicalDevice, error_obj.location,
-                                 "%s is enabled but VkPhysicalDeviceVulkan12Features::descriptorIndexing is not VK_TRUE.",
-                                 VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-            }
-            if ((0 == strncmp(extension, VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                (vulkan_12_features->samplerFilterMinmax == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02834", physicalDevice, error_obj.location,
-                                 "%s is enabled but VkPhysicalDeviceVulkan12Features::samplerFilterMinmax is not VK_TRUE.",
-                                 VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME);
-            }
-            if ((0 == strncmp(extension, VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME, VK_MAX_EXTENSION_NAME_SIZE)) &&
-                ((vulkan_12_features->shaderOutputViewportIndex == VK_FALSE) ||
-                 (vulkan_12_features->shaderOutputLayer == VK_FALSE))) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02835", physicalDevice, error_obj.location,
-                                 "%s is enabled but both VkPhysicalDeviceVulkan12Features::shaderOutputViewportIndex "
-                                 "and VkPhysicalDeviceVulkan12Features::shaderOutputLayer are not VK_TRUE.",
-                                 VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME);
-            }
+        if (vulkan_12_features->drawIndirectCount == VK_FALSE &&
+            enabled_extensions.find(vvl::Extension::_VK_KHR_draw_indirect_count) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02831", physicalDevice, error_obj.location,
+                             "%s is enabled but VkPhysicalDeviceVulkan12Features::drawIndirectCount is not VK_TRUE.",
+                             VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
         }
+        if (vulkan_12_features->samplerMirrorClampToEdge == VK_FALSE &&
+            enabled_extensions.find(vvl::Extension::_VK_KHR_sampler_mirror_clamp_to_edge) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02832", physicalDevice, error_obj.location,
+                             " %s is enabled but VkPhysicalDeviceVulkan12Features::samplerMirrorClampToEdge "
+                             "is not VK_TRUE.",
+                             VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME);
+        }
+        if (vulkan_12_features->descriptorIndexing == VK_FALSE &&
+            enabled_extensions.find(vvl::Extension::_VK_EXT_descriptor_indexing) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02833", physicalDevice, error_obj.location,
+                             "%s is enabled but VkPhysicalDeviceVulkan12Features::descriptorIndexing is not VK_TRUE.",
+                             VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        }
+        if (vulkan_12_features->samplerFilterMinmax == VK_FALSE &&
+            enabled_extensions.find(vvl::Extension::_VK_EXT_sampler_filter_minmax) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02834", physicalDevice, error_obj.location,
+                             "%s is enabled but VkPhysicalDeviceVulkan12Features::samplerFilterMinmax is not VK_TRUE.",
+                             VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME);
+        }
+
+        if ((vulkan_12_features->shaderOutputViewportIndex == VK_FALSE || vulkan_12_features->shaderOutputLayer == VK_FALSE) &&
+            enabled_extensions.find(vvl::Extension::_VK_EXT_shader_viewport_index_layer) != enabled_extensions.end()) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-02835", physicalDevice, error_obj.location,
+                             "%s is enabled but both VkPhysicalDeviceVulkan12Features::shaderOutputViewportIndex "
+                             "and VkPhysicalDeviceVulkan12Features::shaderOutputLayer are not VK_TRUE.",
+                             VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME);
+        }
+
         if (vulkan_12_features->bufferDeviceAddress == VK_TRUE) {
-            if (IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME))) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-04748", physicalDevice, error_obj.location,
-                                 "pNext chain includes VkPhysicalDeviceVulkan12Features with bufferDeviceAddress "
+            if (IsExtEnabledByCreateinfo(ExtensionStateByName(device_extensions, vvl::Extension::_VK_EXT_buffer_device_address))) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-04748", physicalDevice, create_info_loc.dot(Field::pNext),
+                                 "chain includes VkPhysicalDeviceVulkan12Features with bufferDeviceAddress "
                                  "set to VK_TRUE and ppEnabledExtensionNames contains VK_EXT_buffer_device_address");
             }
         }
+
+        any_update_after_bind_feature = vulkan_12_features->descriptorBindingUniformBufferUpdateAfterBind ||
+                                        vulkan_12_features->descriptorBindingStorageBufferUpdateAfterBind ||
+                                        vulkan_12_features->descriptorBindingUniformTexelBufferUpdateAfterBind ||
+                                        vulkan_12_features->descriptorBindingStorageTexelBufferUpdateAfterBind;
     }
 
     const auto *vulkan_13_features = vku::FindStructInPNextChain<VkPhysicalDeviceVulkan13Features>(pCreateInfo->pNext);
@@ -604,8 +650,37 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES ||
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES ||
                 current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ZERO_INITIALIZE_WORKGROUP_MEMORY_FEATURES) {
-                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-06532", physicalDevice, error_obj.location,
-                                 "If the pNext chain includes a VkPhysicalDeviceVulkan13Features structure, then it must not "
+                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-06532", physicalDevice, create_info_loc.dot(Field::pNext),
+                                 "chain includes a VkPhysicalDeviceVulkan13Features structure, then it must not "
+                                 "include a %s structure",
+                                 string_VkStructureType(current->sType));
+                break;
+            }
+            current = reinterpret_cast<const VkBaseOutStructure *>(current->pNext);
+        }
+    }
+
+    // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8969
+    const auto *vulkan_14_features = vku::FindStructInPNextChain<VkPhysicalDeviceVulkan14Features>(pCreateInfo->pNext);
+    if (vulkan_14_features) {
+        const VkBaseOutStructure *current = reinterpret_cast<const VkBaseOutStructure *>(pCreateInfo->pNext);
+        const std::array<VkStructureType, 13> illegal_feature_structs_with_14 = {
+            {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GLOBAL_PRIORITY_QUERY_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_ROTATE_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT_CONTROLS_2_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_EXPECT_ASSUME_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_6_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_PROTECTED_ACCESS_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_ROBUSTNESS_FEATURES,
+             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES}};
+        while (current) {
+            if (IsValueIn(current->sType, illegal_feature_structs_with_14)) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-pNext-10360", physicalDevice, create_info_loc.dot(Field::pNext),
+                                 "chain includes a VkPhysicalDeviceVulkan14Features structure, then it must not "
                                  "include a %s structure",
                                  string_VkStructureType(current->sType));
                 break;
@@ -620,29 +695,25 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
             const VkDeviceQueueCreateInfo &queue_create_info = pCreateInfo->pQueueCreateInfos[i];
             const uint32_t requested_queue_family = queue_create_info.queueFamilyIndex;
             if (requested_queue_family == VK_QUEUE_FAMILY_IGNORED) {
-                skip |=
-                    LogError("VUID-VkDeviceQueueCreateInfo-queueFamilyIndex-00381", physicalDevice, error_obj.location,
-                             "pCreateInfo->pQueueCreateInfos[%" PRIu32
-                             "].queueFamilyIndex is VK_QUEUE_FAMILY_IGNORED, but it is required to provide a valid queue family "
-                             "index value.",
-                             i);
+                skip |= LogError("VUID-VkDeviceQueueCreateInfo-queueFamilyIndex-00381", physicalDevice,
+                                 create_info_loc.dot(Field::pQueueCreateInfos, i).dot(Field::queueFamilyIndex),
+                                 "is VK_QUEUE_FAMILY_IGNORED, but it is required to provide a valid queue family index value.");
             }
 
             if (queue_create_info.pQueuePriorities != nullptr) {
                 for (uint32_t j = 0; j < queue_create_info.queueCount; ++j) {
                     const float queue_priority = queue_create_info.pQueuePriorities[j];
                     if (!(queue_priority >= 0.f) || !(queue_priority <= 1.f)) {
-                        skip |= LogError("VUID-VkDeviceQueueCreateInfo-pQueuePriorities-00383", physicalDevice, error_obj.location,
-                                         "pCreateInfo->pQueueCreateInfos[%" PRIu32 "].pQueuePriorities[%" PRIu32
-                                         "] (=%f) is not between 0 and 1 (inclusive).",
-                                         i, j, queue_priority);
+                        skip |= LogError("VUID-VkDeviceQueueCreateInfo-pQueuePriorities-00383", physicalDevice,
+                                         create_info_loc.dot(Field::pQueueCreateInfos, i).dot(Field::pQueuePriorities, j),
+                                         "(%f) is not between 0 and 1 (inclusive).", queue_priority);
                     }
                 }
             }
 
             // Need to know if protectedMemory feature is passed in preCall to creating the device
             VkBool32 protected_memory = VK_FALSE;
-            const VkPhysicalDeviceProtectedMemoryFeatures *protected_features =
+            const auto *protected_features =
                 vku::FindStructInPNextChain<VkPhysicalDeviceProtectedMemoryFeatures>(pCreateInfo->pNext);
             if (protected_features) {
                 protected_memory = protected_features->protectedMemory;
@@ -650,52 +721,190 @@ bool StatelessValidation::manual_PreCallValidateCreateDevice(VkPhysicalDevice ph
                 protected_memory = vulkan_11_features->protectedMemory;
             }
             if (((queue_create_info.flags & VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT) != 0) && (protected_memory == VK_FALSE)) {
-                skip |= LogError("VUID-VkDeviceQueueCreateInfo-flags-02861", physicalDevice, error_obj.location,
-                                 "pCreateInfo->flags contains VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT without the "
-                                 "protectedMemory feature being enabled as well.");
+                skip |= LogError(
+                    "VUID-VkDeviceQueueCreateInfo-flags-02861", physicalDevice, create_info_loc.dot(Field::flags),
+                    "includes VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT, but the protectedMemory feature is not being enabled.");
             }
         }
     }
 
     // feature dependencies for VK_KHR_variable_pointers
-    const auto *variable_pointers_features = vku::FindStructInPNextChain<VkPhysicalDeviceVariablePointersFeatures>(pCreateInfo->pNext);
-    VkBool32 variable_pointers = VK_FALSE;
-    VkBool32 variable_pointers_storage_buffer = VK_FALSE;
-    if (vulkan_11_features) {
-        variable_pointers = vulkan_11_features->variablePointers;
-        variable_pointers_storage_buffer = vulkan_11_features->variablePointersStorageBuffer;
-    } else if (variable_pointers_features) {
-        variable_pointers = variable_pointers_features->variablePointers;
-        variable_pointers_storage_buffer = variable_pointers_features->variablePointersStorageBuffer;
-    }
-    if ((variable_pointers == VK_TRUE) && (variable_pointers_storage_buffer == VK_FALSE)) {
-        skip |= LogError("VUID-VkPhysicalDeviceVariablePointersFeatures-variablePointers-01431", physicalDevice, error_obj.location,
+    {
+        const auto *variable_pointers_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceVariablePointersFeatures>(pCreateInfo->pNext);
+        VkBool32 variable_pointers = VK_FALSE;
+        VkBool32 variable_pointers_storage_buffer = VK_FALSE;
+        if (vulkan_11_features) {
+            variable_pointers = vulkan_11_features->variablePointers;
+            variable_pointers_storage_buffer = vulkan_11_features->variablePointersStorageBuffer;
+        } else if (variable_pointers_features) {
+            variable_pointers = variable_pointers_features->variablePointers;
+            variable_pointers_storage_buffer = variable_pointers_features->variablePointersStorageBuffer;
+        }
+        if ((variable_pointers == VK_TRUE) && (variable_pointers_storage_buffer == VK_FALSE)) {
+            skip |=
+                LogError("VUID-VkPhysicalDeviceVariablePointersFeatures-variablePointers-01431", physicalDevice, error_obj.location,
                          "If variablePointers is VK_TRUE then variablePointersStorageBuffer also needs to be VK_TRUE");
+        }
     }
 
     // feature dependencies for VK_KHR_multiview
-    const auto *multiview_features = vku::FindStructInPNextChain<VkPhysicalDeviceMultiviewFeatures>(pCreateInfo->pNext);
-    VkBool32 multiview = VK_FALSE;
-    VkBool32 multiview_geometry_shader = VK_FALSE;
-    VkBool32 multiview_tessellation_shader = VK_FALSE;
-    if (vulkan_11_features) {
-        multiview = vulkan_11_features->multiview;
-        multiview_geometry_shader = vulkan_11_features->multiviewGeometryShader;
-        multiview_tessellation_shader = vulkan_11_features->multiviewTessellationShader;
-    } else if (multiview_features) {
-        multiview = multiview_features->multiview;
-        multiview_geometry_shader = multiview_features->multiviewGeometryShader;
-        multiview_tessellation_shader = multiview_features->multiviewTessellationShader;
-    }
-    if ((multiview == VK_FALSE) && (multiview_geometry_shader == VK_TRUE)) {
-        skip |= LogError("VUID-VkPhysicalDeviceMultiviewFeatures-multiviewGeometryShader-00580", physicalDevice, error_obj.location,
-                         "If multiviewGeometryShader is VK_TRUE then multiview also needs to be VK_TRUE");
-    }
-    if ((multiview == VK_FALSE) && (multiview_tessellation_shader == VK_TRUE)) {
-        skip |= LogError("VUID-VkPhysicalDeviceMultiviewFeatures-multiviewTessellationShader-00581", physicalDevice,
+    {
+        const auto *multiview_features = vku::FindStructInPNextChain<VkPhysicalDeviceMultiviewFeatures>(pCreateInfo->pNext);
+        VkBool32 multiview = VK_FALSE;
+        VkBool32 multiview_geometry_shader = VK_FALSE;
+        VkBool32 multiview_tessellation_shader = VK_FALSE;
+        if (vulkan_11_features) {
+            multiview = vulkan_11_features->multiview;
+            multiview_geometry_shader = vulkan_11_features->multiviewGeometryShader;
+            multiview_tessellation_shader = vulkan_11_features->multiviewTessellationShader;
+        } else if (multiview_features) {
+            multiview = multiview_features->multiview;
+            multiview_geometry_shader = multiview_features->multiviewGeometryShader;
+            multiview_tessellation_shader = multiview_features->multiviewTessellationShader;
+        }
+        if ((multiview == VK_FALSE) && (multiview_geometry_shader == VK_TRUE)) {
+            skip |= LogError("VUID-VkPhysicalDeviceMultiviewFeatures-multiviewGeometryShader-00580", physicalDevice,
+                             error_obj.location, "If multiviewGeometryShader is VK_TRUE then multiview also needs to be VK_TRUE");
+        }
+        if ((multiview == VK_FALSE) && (multiview_tessellation_shader == VK_TRUE)) {
+            skip |=
+                LogError("VUID-VkPhysicalDeviceMultiviewFeatures-multiviewTessellationShader-00581", physicalDevice,
                          error_obj.location, "If multiviewTessellationShader is VK_TRUE then multiview also needs to be VK_TRUE");
+        }
+
+        const auto *fsr_features = vku::FindStructInPNextChain<VkPhysicalDeviceFragmentShadingRateFeaturesKHR>(pCreateInfo->pNext);
+        const auto *mesh_shader_features = vku::FindStructInPNextChain<VkPhysicalDeviceMeshShaderFeaturesEXT>(pCreateInfo->pNext);
+        if (mesh_shader_features) {
+            if ((multiview == VK_FALSE) && (mesh_shader_features->multiviewMeshShader)) {
+                skip |= LogError("VUID-VkPhysicalDeviceMeshShaderFeaturesEXT-multiviewMeshShader-07032", physicalDevice,
+                                 error_obj.location, "If multiviewMeshShader is VK_TRUE then multiview also needs to be VK_TRUE");
+            }
+            if ((!fsr_features || !fsr_features->primitiveFragmentShadingRate) &&
+                (mesh_shader_features->primitiveFragmentShadingRateMeshShader)) {
+                skip |= LogError("VUID-VkPhysicalDeviceMeshShaderFeaturesEXT-primitiveFragmentShadingRateMeshShader-07033",
+                                 physicalDevice, error_obj.location,
+                                 "If primitiveFragmentShadingRateMeshShader is VK_TRUE then primitiveFragmentShadingRate also "
+                                 "needs to be VK_TRUE");
+            }
+        }
     }
 
+    if (features && features->robustBufferAccess && any_update_after_bind_feature) {
+        VkPhysicalDeviceDescriptorIndexingProperties di_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 props2 = vku::InitStructHelper(&di_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &props2);
+        if (!di_props.robustBufferAccessUpdateAfterBind) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-robustBufferAccess-10247", physicalDevice, error_obj.location,
+                             "robustBufferAccessUpdateAfterBind is false, but both robustBufferAccess and a "
+                             "descriptorBinding*UpdateAfterBind feature are enabled.");
+        }
+    }
+
+    if (const auto *fragment_shading_rate_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceFragmentShadingRateFeaturesKHR>(pCreateInfo->pNext)) {
+        const VkPhysicalDeviceShadingRateImageFeaturesNV *shading_rate_image_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceShadingRateImageFeaturesNV>(pCreateInfo->pNext);
+
+        if (shading_rate_image_features && shading_rate_image_features->shadingRateImage) {
+            if (fragment_shading_rate_features->pipelineFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-shadingRateImage-04478", physicalDevice, error_obj.location,
+                                 "Cannot enable shadingRateImage and pipelineFragmentShadingRate features simultaneously.");
+            }
+            if (fragment_shading_rate_features->primitiveFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-shadingRateImage-04479", physicalDevice, error_obj.location,
+                                 "Cannot enable shadingRateImage and primitiveFragmentShadingRate features simultaneously.");
+            }
+            if (fragment_shading_rate_features->attachmentFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-shadingRateImage-04480", physicalDevice, error_obj.location,
+                                 "Cannot enable shadingRateImage and attachmentFragmentShadingRate features "
+                                 "simultaneously.");
+            }
+        }
+
+        const VkPhysicalDeviceFragmentDensityMapFeaturesEXT *fragment_density_map_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceFragmentDensityMapFeaturesEXT>(pCreateInfo->pNext);
+
+        if (fragment_density_map_features && fragment_density_map_features->fragmentDensityMap) {
+            if (fragment_shading_rate_features->pipelineFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-fragmentDensityMap-04481", physicalDevice, error_obj.location,
+                                 "Cannot enable fragmentDensityMap and pipelineFragmentShadingRate features "
+                                 "simultaneously.");
+            }
+            if (fragment_shading_rate_features->primitiveFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-fragmentDensityMap-04482", physicalDevice, error_obj.location,
+                                 "Cannot enable fragmentDensityMap and primitiveFragmentShadingRate features "
+                                 "simultaneously.");
+            }
+            if (fragment_shading_rate_features->attachmentFragmentShadingRate) {
+                skip |= LogError("VUID-VkDeviceCreateInfo-fragmentDensityMap-04483", physicalDevice, error_obj.location,
+                                 "Cannot enable fragmentDensityMap and attachmentFragmentShadingRate features "
+                                 "simultaneously.");
+            }
+        }
+    }
+
+    if (const auto *shader_image_atomic_int64_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT>(pCreateInfo->pNext)) {
+        if (shader_image_atomic_int64_features->sparseImageInt64Atomics &&
+            !shader_image_atomic_int64_features->shaderImageInt64Atomics) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-None-04896", physicalDevice, error_obj.location,
+                             "If sparseImageInt64Atomics feature is enabled then shaderImageInt64Atomics "
+                             "feature must also be enabled.");
+        }
+    }
+
+    if (const auto *shader_atomic_float_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceShaderAtomicFloatFeaturesEXT>(pCreateInfo->pNext)) {
+        if (shader_atomic_float_features->sparseImageFloat32Atomics && !shader_atomic_float_features->shaderImageFloat32Atomics) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-None-04897", physicalDevice, error_obj.location,
+                             "If sparseImageFloat32Atomics feature is enabled then shaderImageFloat32Atomics "
+                             "feature must also be enabled.");
+        }
+        if (shader_atomic_float_features->sparseImageFloat32AtomicAdd &&
+            !shader_atomic_float_features->shaderImageFloat32AtomicAdd) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-None-04898", physicalDevice, error_obj.location,
+                             "If sparseImageFloat32AtomicAdd feature is enabled then shaderImageFloat32AtomicAdd "
+                             "feature must also be enabled.");
+        }
+    }
+
+    if (const auto *shader_atomic_float2_features =
+            vku::FindStructInPNextChain<VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT>(pCreateInfo->pNext)) {
+        if (shader_atomic_float2_features->sparseImageFloat32AtomicMinMax &&
+            !shader_atomic_float2_features->shaderImageFloat32AtomicMinMax) {
+            skip |= LogError("VUID-VkDeviceCreateInfo-sparseImageFloat32AtomicMinMax-04975", physicalDevice, error_obj.location,
+                             "If sparseImageFloat32AtomicMinMax feature is enabled then shaderImageFloat32AtomicMinMax "
+                             "feature must also be enabled.");
+        }
+    }
+
+    if (const auto *device_group_ci = vku::FindStructInPNextChain<VkDeviceGroupDeviceCreateInfo>(pCreateInfo->pNext)) {
+        for (uint32_t i = 0; i < device_group_ci->physicalDeviceCount - 1; ++i) {
+            for (uint32_t j = i + 1; j < device_group_ci->physicalDeviceCount; ++j) {
+                if (device_group_ci->pPhysicalDevices[i] == device_group_ci->pPhysicalDevices[j]) {
+                    skip |=
+                        LogError("VUID-VkDeviceGroupDeviceCreateInfo-pPhysicalDevices-00375", physicalDevice, error_obj.location,
+                                 "VkDeviceGroupDeviceCreateInfo has a duplicated physical device "
+                                 "in pPhysicalDevices [%" PRIu32 "] and [%" PRIu32 "].",
+                                 i, j);
+                }
+            }
+        }
+    }
+
+    const auto *cache_control = vku::FindStructInPNextChain<VkDevicePipelineBinaryInternalCacheControlKHR>(pCreateInfo->pNext);
+    if (cache_control && cache_control->disableInternalCache) {
+        VkPhysicalDevicePipelineBinaryPropertiesKHR pipeline_binary_props = vku::InitStructHelper();
+        VkPhysicalDeviceProperties2 props2 = vku::InitStructHelper(&pipeline_binary_props);
+        DispatchGetPhysicalDeviceProperties2Helper(physicalDevice, &props2);
+
+        if (!pipeline_binary_props.pipelineBinaryInternalCacheControl) {
+            skip |= LogError("VUID-VkDevicePipelineBinaryInternalCacheControlKHR-disableInternalCache-09602", physicalDevice,
+                             error_obj.location,
+                             "If disableInternalCache is VK_TRUE then pipelineBinaryInternalCacheControl must also be VK_TRUE");
+        }
+    }
     return skip;
 }
 
@@ -742,7 +951,7 @@ bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProp
                         image_drm_format->queueFamilyIndexCount);
                 } else {
                     uint32_t queue_family_property_count = 0;
-                    DispatchGetPhysicalDeviceQueueFamilyProperties2(physicalDevice, &queue_family_property_count, nullptr);
+                    DispatchGetPhysicalDeviceQueueFamilyProperties2Helper(physicalDevice, &queue_family_property_count, nullptr);
                     vvl::unordered_set<uint32_t> queue_family_indices_set;
                     for (uint32_t i = 0; i < image_drm_format->queueFamilyIndexCount; i++) {
                         const uint32_t queue_index = image_drm_format->pQueueFamilyIndices[i];
@@ -780,19 +989,13 @@ bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProp
                 skip |= LogError(
                     "VUID-VkPhysicalDeviceImageFormatInfo2-tiling-02313", physicalDevice, format_info_loc,
                     "tiling is VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT and flags contain VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT "
-                    "bit, but the pNext chain does not include VkImageFormatListCreateInfo with non-zero viewFormatCount.");
+                    "bit, but the pNext chain does not contain an instance of VkImageFormatListCreateInfo with non-zero "
+                    "viewFormatCount.");
             }
         }
     }
 
     return skip;
-}
-
-bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProperties2KHR(
-    VkPhysicalDevice physicalDevice, const VkPhysicalDeviceImageFormatInfo2 *pImageFormatInfo,
-    VkImageFormatProperties2 *pImageFormatProperties, const ErrorObject &error_obj) const {
-    return manual_PreCallValidateGetPhysicalDeviceImageFormatProperties2(physicalDevice, pImageFormatInfo, pImageFormatProperties,
-                                                                         error_obj);
 }
 
 bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProperties(
@@ -806,15 +1009,6 @@ bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceImageFormatProp
     }
 
     return skip;
-}
-
-// TODO - This is being called from anywhere
-bool StatelessValidation::manual_PreCallValidateEnumerateDeviceExtensionProperties(VkPhysicalDevice physicalDevice,
-                                                                                   const char *pLayerName, uint32_t *pPropertyCount,
-                                                                                   VkExtensionProperties *pProperties) const {
-    const Location loc(Func::vkEnumerateDeviceExtensionProperties);
-    return ValidateArray(loc.dot(Field::pPropertyCount), loc.dot(Field::pProperties), pPropertyCount, &pProperties, true, false,
-                         false, kVUIDUndefined, "VUID-vkEnumerateDeviceExtensionProperties-pProperties-parameter");
 }
 
 bool StatelessValidation::manual_PreCallValidateSetDebugUtilsObjectNameEXT(VkDevice device,
@@ -844,8 +1038,37 @@ bool StatelessValidation::manual_PreCallValidateSetDebugUtilsObjectTagEXT(VkDevi
                                                                           const ErrorObject &error_obj) const {
     bool skip = false;
     if (pTagInfo->objectType == VK_OBJECT_TYPE_UNKNOWN) {
-        skip |= LogError("VUID-VkDebugUtilsObjectTagInfoEXT-objectType-01908", device, error_obj.location,
-                         "pTagInfo->objectType cannot be VK_OBJECT_TYPE_UNKNOWN.");
+        skip |= LogError("VUID-VkDebugUtilsObjectTagInfoEXT-objectType-01908", device,
+                         error_obj.location.dot(Field::pTagInfo).dot(Field::objectType), "cannot be VK_OBJECT_TYPE_UNKNOWN.");
+    }
+    return skip;
+}
+
+bool StatelessValidation::manual_PreCallValidateGetPhysicalDeviceProperties2(VkPhysicalDevice physicalDevice,
+                                                                             VkPhysicalDeviceProperties2 *pProperties,
+                                                                             const ErrorObject &error_obj) const {
+    bool skip = false;
+    const auto *api_props_lists = vku::FindStructInPNextChain<VkPhysicalDeviceLayeredApiPropertiesListKHR>(pProperties->pNext);
+    if (api_props_lists && api_props_lists->pLayeredApis) {
+        for (uint32_t i = 0; i < api_props_lists->layeredApiCount; i++) {
+            if (const auto *api_vulkan_props = vku::FindStructInPNextChain<VkPhysicalDeviceLayeredApiVulkanPropertiesKHR>(
+                    api_props_lists->pLayeredApis[i].pNext)) {
+                const VkBaseOutStructure *current = static_cast<const VkBaseOutStructure *>(api_vulkan_props->properties.pNext);
+                while (current) {
+                    // only VkPhysicalDeviceDriverProperties and VkPhysicalDeviceIDProperties allowed
+                    if (current->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES &&
+                        current->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES) {
+                        skip |= LogError("VUID-VkPhysicalDeviceLayeredApiVulkanPropertiesKHR-pNext-10011", physicalDevice,
+                                         error_obj.location.dot(Field::pProperties)
+                                             .pNext(Struct::VkPhysicalDeviceLayeredApiPropertiesListKHR, Field::pLayeredApis, i)
+                                             .dot(Field::properties)
+                                             .dot(Field::pNext),
+                                         "contains an invalid struct (%s).", string_VkStructureType(current->sType));
+                    }
+                    current = current->pNext;
+                }
+            }
+        }
     }
     return skip;
 }
