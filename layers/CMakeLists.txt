@@ -1,7 +1,7 @@
 # ~~~
-# Copyright (c) 2014-2023 Valve Corporation
-# Copyright (c) 2014-2023 LunarG, Inc.
-# Copyright (c) 2023-2023 RasterGrid Kft.
+# Copyright (c) 2014-2024 Valve Corporation
+# Copyright (c) 2014-2024 LunarG, Inc.
+# Copyright (c) 2023-2024 RasterGrid Kft.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -27,11 +27,15 @@ target_sources(VkLayer_utils PRIVATE
     error_message/logging.cpp
     error_message/error_location.cpp
     error_message/error_location.h
+    error_message/error_strings.h
     error_message/record_object.h
+    error_message/log_message_type.h
     external/xxhash.h
-    external/xxhash.cpp
+    external/inplace_function.h
     ${API_TYPE}/generated/error_location_helper.cpp
     ${API_TYPE}/generated/error_location_helper.h
+    ${API_TYPE}/generated/feature_requirements_helper.cpp
+    ${API_TYPE}/generated/feature_requirements_helper.h
     ${API_TYPE}/generated/pnext_chain_extraction.cpp
     ${API_TYPE}/generated/pnext_chain_extraction.h
     ${API_TYPE}/generated/vk_function_pointers.cpp
@@ -39,41 +43,36 @@ target_sources(VkLayer_utils PRIVATE
     ${API_TYPE}/generated/vk_validation_error_messages.h
     ${API_TYPE}/generated/vk_layer_dispatch_table.h
     ${API_TYPE}/generated/vk_dispatch_table_helper.h
-    ${API_TYPE}/generated/vk_safe_struct.h
-    ${API_TYPE}/generated/vk_safe_struct_utils.cpp
-    ${API_TYPE}/generated/vk_safe_struct_core.cpp
-    ${API_TYPE}/generated/vk_safe_struct_khr.cpp
-    ${API_TYPE}/generated/vk_safe_struct_ext.cpp
-    ${API_TYPE}/generated/vk_safe_struct_vendor.cpp
+    ${API_TYPE}/generated/vk_dispatch_table_helper.cpp
     ${API_TYPE}/generated/vk_object_types.h
+    ${API_TYPE}/generated/vk_object_types.cpp
     ${API_TYPE}/generated/vk_api_version.h
     ${API_TYPE}/generated/vk_extension_helper.h
+    ${API_TYPE}/generated/vk_extension_helper.cpp
     utils/cast_utils.h
     utils/convert_utils.cpp
     utils/convert_utils.h
     utils/hash_util.h
+    utils/hash_util.cpp
     utils/hash_vk_types.h
+    utils/image_layout_utils.h
+    utils/image_layout_utils.cpp
     utils/vk_layer_extension_utils.cpp
     utils/vk_layer_extension_utils.h
     utils/ray_tracing_utils.cpp
     utils/ray_tracing_utils.h
     utils/vk_layer_utils.cpp
     utils/vk_layer_utils.h
+    utils/vk_struct_compare.cpp
+    utils/vk_struct_compare.h
     vk_layer_config.h
     vk_layer_config.cpp
 )
 
-# XXH_NO_LONG_LONG: removes compilation of algorithms relying on 64-bit types (XXH3 and XXH64). Only XXH32 will be compiled.
-# We only need XXH32 due to restrictions requiring a 32 bit hash. This also reduces binary size.
-#
-# v0.8.1 also has compilation issues that are removed by setting this define.
-# https://github.com/KhronosGroup/Vulkan-ValidationLayers/pull/4639
-# https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/4640
-target_compile_definitions(VkLayer_utils PUBLIC XXH_NO_LONG_LONG)
-
 target_link_libraries(VkLayer_utils PUBLIC
     Vulkan::Headers
     Vulkan::LayerSettings
+    Vulkan::SafeStruct
     Vulkan::UtilityHeaders
     ${CMAKE_DL_LIBS}
 )
@@ -85,6 +84,18 @@ option(USE_ROBIN_HOOD_HASHING "robin_hood provides faster versions of std::unord
 if (USE_ROBIN_HOOD_HASHING)
     target_link_libraries(VkLayer_utils PUBLIC robin_hood::robin_hood)
     target_compile_definitions(VkLayer_utils PUBLIC USE_ROBIN_HOOD_HASHING)
+endif()
+
+# Using mimalloc on non-Windows OSes currently results in unit test instability with some
+# OS version / driver combinations. On 32-bit systems, using mimalloc cause an increase in
+# the amount of virtual address space needed, which can also cause stability problems.
+if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+   find_package(mimalloc CONFIG)
+   option(USE_MIMALLOC "Use mimalloc, a fast malloc/free replacement library" ${mimalloc_FOUND})
+   if (USE_MIMALLOC)
+      target_compile_definitions(VkLayer_utils PUBLIC USE_MIMALLOC)
+      target_link_libraries(VkLayer_utils PUBLIC mimalloc-static)
+   endif()
 endif()
 
 if(${CMAKE_CXX_COMPILER_ID} MATCHES "Clang")
@@ -102,13 +113,19 @@ elseif(MSVC)
     )
 endif()
 
-add_library(vvl MODULE)
+add_subdirectory(gpu/spirv)
+
+if(IOS)
+    add_library(vvl SHARED)
+else()
+    add_library(vvl MODULE)
+endif()
 
 target_sources(vvl PRIVATE
-    best_practices/best_practices_error_enums.h
     best_practices/best_practices_utils.cpp
     best_practices/bp_buffer.cpp
     best_practices/bp_cmd_buffer.cpp
+    best_practices/bp_cmd_buffer_nv.cpp
     best_practices/bp_copy_blit_resolve.cpp
     best_practices/bp_descriptor.cpp
     best_practices/bp_device_memory.cpp
@@ -119,13 +136,16 @@ target_sources(vvl PRIVATE
     best_practices/bp_pipeline.cpp
     best_practices/bp_ray_tracing.cpp
     best_practices/bp_render_pass.cpp
+    best_practices/bp_state.h
     best_practices/bp_synchronization.cpp
     best_practices/bp_video.cpp
     best_practices/bp_wsi.cpp
     best_practices/best_practices_validation.h
+    chassis/chassis_modification_state.h
+    chassis/chassis_manual.cpp
+    chassis/dispatch_object_manual.cpp
     containers/qfo_transfer.h
     containers/range_vector.h
-    containers/sparse_containers.h
     containers/subresource_adapter.cpp
     containers/subresource_adapter.h
     core_checks/cc_android.cpp
@@ -138,6 +158,7 @@ target_sources(vvl PRIVATE
     core_checks/cc_descriptor.cpp
     core_checks/cc_device.cpp
     core_checks/cc_device_memory.cpp
+    core_checks/cc_device_generated_commands.cpp
     core_checks/cc_drawdispatch.cpp
     core_checks/cc_external_object.cpp
     core_checks/cc_image.cpp
@@ -153,11 +174,21 @@ target_sources(vvl PRIVATE
     core_checks/cc_spirv.cpp
     core_checks/cc_shader_interface.cpp
     core_checks/cc_shader_object.cpp
+    core_checks/cc_state_tracker.h
+    core_checks/cc_state_tracker.cpp
+    core_checks/cc_submit.h
+    core_checks/cc_submit.cpp
+    core_checks/cc_synchronization.h
     core_checks/cc_synchronization.cpp
     core_checks/cc_video.cpp
+    core_checks/cc_vuid_maps.cpp
+    core_checks/cc_vuid_maps.h
     core_checks/cc_wsi.cpp
     core_checks/cc_ycbcr.cpp
-    error_message/validation_error_enums.h
+    drawdispatch/descriptor_validator.cpp
+    drawdispatch/drawdispatch_vuids.cpp
+    error_message/spirv_logging.h
+    error_message/spirv_logging.cpp
     external/vma/vma.h
     external/vma/vma.cpp
     ${API_TYPE}/generated/best_practices.cpp
@@ -165,11 +196,16 @@ target_sources(vvl PRIVATE
     ${API_TYPE}/generated/chassis.cpp
     ${API_TYPE}/generated/valid_enum_values.cpp
     ${API_TYPE}/generated/valid_enum_values.h
+    ${API_TYPE}/generated/valid_flag_values.cpp
     ${API_TYPE}/generated/command_validation.cpp
+    ${API_TYPE}/generated/device_features.cpp
+    ${API_TYPE}/generated/device_features.h
     ${API_TYPE}/generated/dynamic_state_helper.cpp
+    ${API_TYPE}/generated/dynamic_state_helper.h
     ${API_TYPE}/generated/enum_flag_bits.h
-    ${API_TYPE}/generated/layer_chassis_dispatch.cpp
-    layer_chassis_dispatch_manual.cpp
+    ${API_TYPE}/generated/dispatch_vector.cpp
+    ${API_TYPE}/generated/dispatch_object.cpp
+    ${API_TYPE}/generated/validation_object.cpp
     ${API_TYPE}/generated/object_tracker.cpp
     ${API_TYPE}/generated/object_tracker.h
     ${API_TYPE}/generated/spirv_grammar_helper.cpp
@@ -182,38 +218,77 @@ target_sources(vvl PRIVATE
     ${API_TYPE}/generated/thread_safety_counter_bodies.h
     ${API_TYPE}/generated/thread_safety_counter_definitions.h
     ${API_TYPE}/generated/thread_safety_counter_instances.h
-    ${API_TYPE}/generated/vk_safe_struct_utils.cpp
-    ${API_TYPE}/generated/vk_safe_struct_core.cpp
-    ${API_TYPE}/generated/vk_safe_struct_khr.cpp
-    ${API_TYPE}/generated/vk_safe_struct_ext.cpp
-    ${API_TYPE}/generated/vk_safe_struct_vendor.cpp
-    ${API_TYPE}/generated/vk_safe_struct.h
-    gpu_validation/debug_printf.cpp
-    gpu_validation/debug_printf.h
-    gpu_validation/gpu_descriptor_set.cpp
-    gpu_validation/gpu_descriptor_set.h
-    gpu_validation/gpu_error_message.cpp
-    gpu_validation/gpu_error_message.h
-    gpu_validation/gpu_state_tracker.cpp
-    gpu_validation/gpu_state_tracker.h
-    gpu_validation/gpu_subclasses.cpp
-    gpu_validation/gpu_subclasses.h
-    gpu_validation/gpu_validation.cpp
-    gpu_validation/gpu_validation.cpp
-    gpu_validation/gpu_validation.h
+    ${API_TYPE}/generated/cmd_validation_copy_buffer_to_image_comp.h
+    ${API_TYPE}/generated/cmd_validation_copy_buffer_to_image_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_dispatch_comp.h
+    ${API_TYPE}/generated/cmd_validation_dispatch_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_count_buffer_comp.h
+    ${API_TYPE}/generated/cmd_validation_count_buffer_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_first_instance_comp.h
+    ${API_TYPE}/generated/cmd_validation_first_instance_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_comp.h
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_indirect_index_buffer_comp.h
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_indirect_index_buffer_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_indirect_vertex_buffer_comp.h
+    ${API_TYPE}/generated/cmd_validation_draw_indexed_indirect_vertex_buffer_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_draw_mesh_indirect_comp.h
+    ${API_TYPE}/generated/cmd_validation_draw_mesh_indirect_comp.cpp
+    ${API_TYPE}/generated/cmd_validation_trace_rays_rgen.h
+    ${API_TYPE}/generated/cmd_validation_trace_rays_rgen.cpp
+    gpu/core/gpuav_settings.h
+    gpu/core/gpuav_constants.h
+    gpu/cmd_validation/gpuav_cmd_validation_common.h
+    gpu/cmd_validation/gpuav_cmd_validation_common.cpp
+    gpu/cmd_validation/gpuav_draw.h
+    gpu/cmd_validation/gpuav_draw.cpp
+    gpu/cmd_validation/gpuav_dispatch.h
+    gpu/cmd_validation/gpuav_dispatch.cpp
+    gpu/cmd_validation/gpuav_trace_rays.h
+    gpu/cmd_validation/gpuav_trace_rays.cpp
+    gpu/cmd_validation/gpuav_copy_buffer_to_image.h
+    gpu/cmd_validation/gpuav_copy_buffer_to_image.cpp
+    gpu/descriptor_validation/gpuav_descriptor_validation.h
+    gpu/descriptor_validation/gpuav_descriptor_validation.cpp
+    gpu/descriptor_validation/gpuav_descriptor_set.cpp
+    gpu/descriptor_validation/gpuav_descriptor_set.h
+    gpu/descriptor_validation/gpuav_image_layout.h
+    gpu/descriptor_validation/gpuav_image_layout.cpp
+    gpu/core/gpuav.h
+    gpu/core/gpuav_record.cpp
+    gpu/core/gpuav_setup.cpp
+    gpu/debug_printf/debug_printf.cpp
+    gpu/debug_printf/debug_printf.h
+    gpu/error_message/gpuav_vuids.cpp
+    gpu/error_message/gpuav_vuids.h
+    gpu/instrumentation/gpuav_shader_instrumentor.cpp
+    gpu/instrumentation/gpuav_shader_instrumentor.h
+    gpu/instrumentation/gpuav_instrumentation.h
+    gpu/instrumentation/gpuav_instrumentation.cpp
+    gpu/resources/gpuav_state_trackers.cpp
+    gpu/resources/gpuav_state_trackers.h
+    gpu/resources/gpuav_shader_resources.h
+    gpu/resources/gpuav_vulkan_objects.h
+    gpu/resources/gpuav_vulkan_objects.cpp
+    gpu/shaders/gpuav_error_codes.h
+    gpu/shaders/gpuav_error_header.h
+    gpu/shaders/gpuav_shaders_constants.h
     object_tracker/object_lifetime_validation.h
     object_tracker/object_tracker_utils.cpp
-    state_tracker/base_node.cpp
-    state_tracker/base_node.h
     state_tracker/buffer_state.cpp
     state_tracker/buffer_state.h
     state_tracker/cmd_buffer_state.cpp
     state_tracker/cmd_buffer_state.h
     state_tracker/descriptor_sets.cpp
     state_tracker/descriptor_sets.h
+    state_tracker/device_generated_commands_state.cpp
+    state_tracker/device_generated_commands_state.h
     state_tracker/device_memory_state.cpp
     state_tracker/device_memory_state.h
+    state_tracker/device_state.cpp
     state_tracker/device_state.h
+    state_tracker/fence_state.cpp
+    state_tracker/fence_state.h
     state_tracker/image_layout_map.cpp
     state_tracker/image_layout_map.h
     state_tracker/image_state.cpp
@@ -225,6 +300,10 @@ target_sources(vvl PRIVATE
     state_tracker/pipeline_sub_state.cpp
     state_tracker/pipeline_sub_state.h
     state_tracker/query_state.h
+    state_tracker/semaphore_state.cpp
+    state_tracker/semaphore_state.h
+    state_tracker/state_object.cpp
+    state_tracker/state_object.h
     state_tracker/queue_state.cpp
     state_tracker/queue_state.h
     state_tracker/ray_tracing_state.h
@@ -237,14 +316,19 @@ target_sources(vvl PRIVATE
     state_tracker/shader_module.h
     state_tracker/shader_object_state.cpp
     state_tracker/shader_object_state.h
+    state_tracker/shader_stage_state.cpp
+    state_tracker/shader_stage_state.h
     state_tracker/state_tracker.cpp
     state_tracker/state_tracker.h
+    state_tracker/submission_reference.h
+    state_tracker/vertex_index_buffer_state.h
     state_tracker/video_session_state.cpp
     state_tracker/video_session_state.h
     stateless/sl_buffer.cpp
     stateless/sl_cmd_buffer_dynamic.cpp
     stateless/sl_cmd_buffer.cpp
     stateless/sl_descriptor.cpp
+    stateless/sl_device_generated_commands.cpp
     stateless/sl_device_memory.cpp
     stateless/sl_external_object.cpp
     stateless/sl_framebuffer.cpp
@@ -256,12 +340,36 @@ target_sources(vvl PRIVATE
     stateless/sl_shader_object.cpp
     stateless/sl_synchronization.cpp
     stateless/sl_utils.cpp
+    stateless/sl_vuid_maps.cpp
+    stateless/sl_vuid_maps.h
     stateless/sl_wsi.cpp
     stateless/stateless_validation.h
-    sync/sync_validation.cpp
-    sync/sync_validation.h
+    sync/sync_access_context.cpp
+    sync/sync_access_context.h
+    sync/sync_access_state.cpp
+    sync/sync_access_state.h
+    sync/sync_commandbuffer.cpp
+    sync/sync_commandbuffer.h
+    sync/sync_common.cpp
+    sync/sync_common.h
+    sync/sync_error_messages.cpp
+    sync/sync_error_messages.h
+    sync/sync_image.h
+    sync/sync_op.cpp
+    sync/sync_op.h
+    sync/sync_renderpass.cpp
+    sync/sync_renderpass.h
+    sync/sync_reporting.cpp
+    sync/sync_reporting.h
+    sync/sync_settings.h
+    sync/sync_stats.cpp
+    sync/sync_stats.h
+    sync/sync_submit.cpp
+    sync/sync_submit.h
     sync/sync_utils.cpp
     sync/sync_utils.h
+    sync/sync_validation.cpp
+    sync/sync_validation.h
     sync/sync_vuid_maps.cpp
     sync/sync_vuid_maps.h
     thread_tracker/thread_safety_validation.cpp
@@ -270,9 +378,16 @@ target_sources(vvl PRIVATE
     utils/shader_utils.h
     layer_options.cpp
     layer_options.h
+    profiling/profiling.h
 )
 get_target_property(LAYER_SOURCES vvl SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${LAYER_SOURCES})
+
+option(BUILD_SELF_VVL "Setup a VVL build that will be used for self validation" FALSE)
+if (BUILD_SELF_VVL)
+    target_compile_definitions(VkLayer_utils PUBLIC BUILD_SELF_VVL)
+    target_compile_definitions(vvl PUBLIC BUILD_SELF_VVL)
+endif()
 
 set_target_properties(vvl PROPERTIES OUTPUT_NAME ${LAYER_NAME})
 
@@ -282,13 +397,26 @@ if(MSVC)
 elseif(MINGW)
     target_sources(vvl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.def)
     target_compile_options(vvl PRIVATE -Wa,-mbig-obj)
+    set_target_properties(vvl PROPERTIES PREFIX "") # remove the prefix "lib" so the manifest json "library_path" matches
 elseif(APPLE)
+
+# IOS and APPLE can both be true (FYI)
+if(IOS)
+    set_target_properties(vvl PROPERTIES
+		FRAMEWORK			TRUE
+                MACOSX_FRAMEWORK_BUNDLE_VERSION "${VulkanHeaders_VERSION}"
+                MACOSX_FRAMEWORK_SHORT_VERSION_STRING "${VulkanHeaders_VERSION}"
+		MACOSX_FRAMEWORK_IDENTIFIER 	com.khronos.validation
+    )
+else()
     set_target_properties(vvl PROPERTIES SUFFIX ".dylib")
+endif()
+    # Both Apple and IOS
     target_link_options(vvl PRIVATE -exported_symbols_list ${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.exp)
 elseif(ANDROID)
     target_link_options(vvl PRIVATE LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}-android.map)
 else()
-    target_link_options(vvl PRIVATE LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.map,-Bsymbolic,--exclude-libs,ALL)
+    target_link_options(vvl PRIVATE LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.map)
 endif()
 
 target_compile_options(vvl PRIVATE "$<IF:$<CXX_COMPILER_ID:MSVC>,/wd4100,-Wno-unused-parameter>")
@@ -308,30 +436,33 @@ elseif(MSVC)
     )
 endif()
 
-# Khronos validation additional dependencies
-if (USE_ROBIN_HOOD_HASHING)
-    target_link_libraries(vvl PRIVATE robin_hood::robin_hood)
-endif()
-
 # Order matters here. VkLayer_utils should be the last link library to ensure mimalloc overrides are picked up correctly.
 # Otherwise, libraries after VkLayer_utils will not benefit from this performance improvement.
 target_link_libraries(vvl PRIVATE
     SPIRV-Headers::SPIRV-Headers
     SPIRV-Tools-opt
-    SPIRV-Tools-link
+    gpu_av_spirv
     VkLayer_utils
 )
 
-# Using mimalloc on non-Windows OSes currently results in unit test instability with some
-# OS version / driver combinations. On 32-bit systems, using mimalloc cause an increase in
-# the amount of virtual address space needed, which can also cause stability problems.
-if (MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-   find_package(mimalloc CONFIG)
-   option(USE_MIMALLOC "Use mimalloc, a fast malloc/free replacement library" ${mimalloc_FOUND})
-   if (USE_MIMALLOC)
-      target_compile_definitions(vvl PRIVATE USE_MIMALLOC)
-      target_link_libraries(vvl PRIVATE mimalloc-static)
-   endif()
+if (VVL_ENABLE_TRACY)
+    # Rely on FetchContent to get Tracy, it is simple
+    # update_deps.py is too chaotic. Quite ok since Tracy is intended as a dev tool
+    include(FetchContent)
+    FetchContent_Declare(
+        tracy
+        GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+        GIT_TAG v0.11.0
+        GIT_SHALLOW TRUE
+        GIT_PROGRESS TRUE)
+
+    FetchContent_MakeAvailable(tracy)
+
+    target_sources(vvl PRIVATE
+        profiling/profiling.h
+        profiling/profiling.cpp
+    )
+    target_link_libraries(vvl PRIVATE TracyClient)
 endif()
 
 target_include_directories(vvl SYSTEM PRIVATE external)
@@ -347,6 +478,9 @@ if (ANDROID)
     # Required for __android_log_print. Marking as PUBLIC since the tests use __android_log_print as well.
     target_link_libraries(VkLayer_utils PUBLIC log)
 
+    # Required for AHardwareBuffer_describe. Marking as PUBLIC since the tests use AHardwareBuffer_describe as well.
+    target_link_libraries(VkLayer_utils PUBLIC android)
+
     install(TARGETS vvl DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
     return()
@@ -359,7 +493,13 @@ endif()
 # NOTE: For WIN32 the JSON and dll MUST be placed in the same location, due to Win32 using a relative path for installation.
 set(INPUT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.json.in")
 set(INTERMEDIATE_FILE "${CMAKE_CURRENT_BINARY_DIR}/json/validation.json")
-set(OUTPUT_FILE_FINAL_NAME "${LAYER_NAME}.json")
+if (BUILD_SELF_VVL)
+    set(OUTPUT_FILE_FINAL_NAME "VkLayer_dev_self_validation.json")
+    set(JSON_LAYER_NAME "VK_LAYER_DEV_self_validation")
+else()
+    set(OUTPUT_FILE_FINAL_NAME "${LAYER_NAME}.json")
+    set(JSON_LAYER_NAME "VK_LAYER_KHRONOS_validation")
+endif()
 set(LAYER_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR})
 if (WIN32)
     set(LAYER_INSTALL_DIR ${CMAKE_INSTALL_BINDIR}) # WIN32/MINGW expect the dll in the `bin` dir, this matches our WIN32 SDK process
@@ -400,7 +540,7 @@ if (WIN32)
     install(FILES ${INTERMEDIATE_FILE} DESTINATION ${LAYER_INSTALL_DIR} RENAME ${OUTPUT_FILE_FINAL_NAME})
 endif()
 if (MSVC)
-    install(FILES $<TARGET_PDB_FILE:vvl> DESTINATION ${LAYER_INSTALL_DIR})
+    install(FILES $<TARGET_PDB_FILE:vvl> DESTINATION ${LAYER_INSTALL_DIR} OPTIONAL)
 endif()
 
 install(TARGETS vvl DESTINATION ${LAYER_INSTALL_DIR})

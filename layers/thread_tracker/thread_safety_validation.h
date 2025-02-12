@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,10 +20,10 @@
 
 #include <atomic>
 #include <chrono>
-#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
-#include <vector>
+#include "chassis/validation_object.h"
 #include "utils/vk_layer_utils.h"
 
 VK_DEFINE_NON_DISPATCHABLE_HANDLE(DISTINCT_NONDISPATCHABLE_PHONY_HANDLE)
@@ -42,15 +42,12 @@ static_assert(std::is_same<uint64_t, DISTINCT_NONDISPATCHABLE_PHONY_HANDLE>::val
               "Mismatched non-dispatchable handle handle, expected uint64_t.");
 #endif
 
-[[maybe_unused]] static const char *kVUID_Threading_Info = "UNASSIGNED-Threading-Info";
-[[maybe_unused]] static const char *kVUID_Threading_MultipleThreads = "UNASSIGNED-Threading-MultipleThreads";
-[[maybe_unused]] static const char *kVUID_Threading_SingleThreadReuse = "UNASSIGNED-Threading-SingleThreadReuse";
-
 // Modern CPUs have 64 or 128-byte cache line sizes (Apple M1 has 128-byte cache line size).
 // Use alignment of 64 bytes (instead of 128) to prioritize using less memory and decrease
 // cache pressure.
 inline constexpr size_t kObjectUserDataAlignment = 64;
-static_assert(get_hardware_destructive_interference_size() % kObjectUserDataAlignment == 0);  // sanity check on the build machine
+static_assert(vku::concurrent::get_hardware_destructive_interference_size() % kObjectUserDataAlignment ==
+              0);  // sanity check on the build machine
 
 class alignas(kObjectUserDataAlignment) ObjectUseData {
   public:
@@ -105,7 +102,7 @@ class counter {
     VulkanObjectType object_type;
     ValidationObject *object_data;
 
-    vl_concurrent_unordered_map<T, std::shared_ptr<ObjectUseData>, 6> object_table;
+    vvl::concurrent_unordered_map<T, std::shared_ptr<ObjectUseData>, 6> object_table;
 
     void CreateObject(T object) { object_table.insert(object, std::make_shared<ObjectUseData>()); }
 
@@ -115,25 +112,25 @@ class counter {
         }
     }
 
-    std::shared_ptr<ObjectUseData> FindObject(T object) {
+    std::shared_ptr<ObjectUseData> FindObject(T object, const Location& loc) {
         assert(object_table.contains(object));
         auto iter = object_table.find(object);
         if (iter != object_table.end()) {
             return iter->second;
         } else {
-            object_data->LogError(object, kVUID_Threading_Info,
+            object_data->LogError("UNASSIGNED-Threading-Info", object, loc,
                                   "Couldn't find %s Object 0x%" PRIxLEAST64
                                   ". This should not happen and may indicate a bug in the application.",
-                                  object_string[object_type], (uint64_t)(object));
+                                  string_VulkanObjectType(object_type), (uint64_t)(object));
             return nullptr;
         }
     }
 
-    void StartWrite(T object, vvl::Func command) {
+    void StartWrite(T object, const Location& loc) {
         if (object == VK_NULL_HANDLE) {
             return;
         }
-        auto use_data = FindObject(object);
+        auto use_data = FindObject(object, loc);
         if (!use_data) {
             return;
         }
@@ -150,7 +147,7 @@ class counter {
             assert(prev_write);
             // There are no other readers but there is another writer. Two writers just collided.
             if (use_data->thread != tid) {
-                HandleErrorOnWrite(use_data, object, command);
+                HandleErrorOnWrite(use_data, object, loc);
             } else {
                 // This is either safe multiple use in one call, or recursive use.
                 // There is no way to make recursion safe. Just forge ahead.
@@ -159,7 +156,7 @@ class counter {
             assert(prev_read);
             // There are other readers. This writer collided with them.
             if (use_data->thread != tid) {
-                HandleErrorOnWrite(use_data, object, command);
+                HandleErrorOnWrite(use_data, object, loc);
             } else {
                 // This is either safe multiple use in one call, or recursive use.
                 // There is no way to make recursion safe. Just forge ahead.
@@ -167,22 +164,22 @@ class counter {
         }
     }
 
-    void FinishWrite(T object, vvl::Func command) {
+    void FinishWrite(T object, const Location& loc) {
         if (object == VK_NULL_HANDLE) {
             return;
         }
-        auto use_data = FindObject(object);
+        auto use_data = FindObject(object, loc);
         if (!use_data) {
             return;
         }
         use_data->RemoveWriter();
     }
 
-    void StartRead(T object, vvl::Func command) {
+    void StartRead(T object, const Location& loc) {
         if (object == VK_NULL_HANDLE) {
             return;
         }
-        auto use_data = FindObject(object);
+        auto use_data = FindObject(object, loc);
         if (!use_data) {
             return;
         }
@@ -196,17 +193,17 @@ class counter {
             // There is no current use of the object. Record reader thread.
             use_data->thread = tid;
         } else if (prev_write && use_data->thread != tid) {
-            HandleErrorOnRead(use_data, object, command);
+            HandleErrorOnRead(use_data, object, loc);
         } else {
             // There are other readers of the object.
         }
     }
 
-    void FinishRead(T object, vvl::Func command) {
+    void FinishRead(T object, const Location& loc) {
         if (object == VK_NULL_HANDLE) {
             return;
         }
-        auto use_data = FindObject(object);
+        auto use_data = FindObject(object, loc);
         if (!use_data) {
             return;
         }
@@ -219,17 +216,18 @@ class counter {
     }
 
   private:
-    std::string GetErrorMessage(std::thread::id tid, vvl::Func command, std::thread::id other_tid) const {
+    std::string GetErrorMessage(std::thread::id tid, std::thread::id other_tid) const {
         std::stringstream err_str;
-        err_str << "THREADING ERROR : " << vvl::String(command) << "(): object of type " << object_string[object_type]
+        err_str << "THREADING ERROR : object of type " << string_VulkanObjectType(object_type)
                 << " is simultaneously used in current thread " << tid << " and thread " << other_tid;
         return err_str.str();
     }
 
-    void HandleErrorOnWrite(const std::shared_ptr<ObjectUseData> &use_data, T object, vvl::Func command) {
+    void HandleErrorOnWrite(const std::shared_ptr<ObjectUseData> &use_data, T object, const Location& loc) {
         const std::thread::id tid = std::this_thread::get_id();
-        const std::string error_message = GetErrorMessage(tid, command, use_data->thread.load(std::memory_order_relaxed));
-        const bool skip = object_data->LogError(object, kVUID_Threading_MultipleThreads, "%s", error_message.c_str());
+        const std::string error_message = GetErrorMessage(tid, use_data->thread.load(std::memory_order_relaxed));
+        const bool skip =
+            object_data->LogError("UNASSIGNED-Threading-MultipleThreads-Write", object, loc, "%s", error_message.c_str());
         if (skip) {
             // Wait for thread-safe access to object instead of skipping call.
             use_data->WaitForObjectIdle(true);
@@ -241,11 +239,12 @@ class counter {
         }
     }
 
-    void HandleErrorOnRead(const std::shared_ptr<ObjectUseData> &use_data, T object, vvl::Func command) {
+    void HandleErrorOnRead(const std::shared_ptr<ObjectUseData> &use_data, T object, const Location& loc) {
         const std::thread::id tid = std::this_thread::get_id();
         // There is a writer of the object.
-        const auto error_message = GetErrorMessage(tid, command, use_data->thread.load(std::memory_order_relaxed));
-        const bool skip = object_data->LogError(object, kVUID_Threading_MultipleThreads, "%s", error_message.c_str());
+        const auto error_message = GetErrorMessage(tid, use_data->thread.load(std::memory_order_relaxed));
+        const bool skip =
+            object_data->LogError("UNASSIGNED-Threading-MultipleThreads-Read", object, loc, "%s", error_message.c_str());
         if (skip) {
             // Wait for thread-safe access to object instead of skipping call.
             use_data->WaitForObjectIdle(false);
@@ -255,6 +254,8 @@ class counter {
 };
 
 class ThreadSafety : public ValidationObject {
+    using BaseClass = ValidationObject;
+
   public:
     std::shared_mutex thread_safety_lock;
 
@@ -263,7 +264,7 @@ class ThreadSafety : public ValidationObject {
     ReadLockGuard ReadLock() const override;
     WriteLockGuard WriteLock() override;
 
-    vl_concurrent_unordered_map<VkCommandBuffer, VkCommandPool, 6> command_pool_map;
+    vvl::concurrent_unordered_map<VkCommandBuffer, VkCommandPool, 6> command_pool_map;
     vvl::unordered_map<VkCommandPool, vvl::unordered_set<VkCommandBuffer>> pool_command_buffers_map;
     vvl::unordered_map<VkDevice, vvl::unordered_set<VkQueue>> device_queues_map;
 
@@ -279,9 +280,14 @@ class ThreadSafety : public ValidationObject {
     //     layout, and tracking of which bindings are accessed by a VkDescriptorUpdateTemplate.
     // Descriptor sets using VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT can also
     // be used simultaneously in multiple threads
-    vl_concurrent_unordered_map<VkDescriptorSetLayout, bool, 4> dsl_read_only_map;
-    vl_concurrent_unordered_map<VkDescriptorSet, bool, 6> ds_read_only_map;
+    vvl::concurrent_unordered_map<VkDescriptorSetLayout, bool, 4> dsl_read_only_map;
+    vvl::concurrent_unordered_map<VkDescriptorSet, bool, 6> ds_read_only_map;
     bool DsReadOnly(VkDescriptorSet) const;
+    // Map of wrapped swapchain handles to arrays of wrapped swapchain image IDs
+    // Each swapchain has an immutable list of wrapped swapchain image IDs -- always return these IDs if they exist
+    vvl::unordered_map<VkSwapchainKHR, std::vector<VkImage>> swapchain_wrapped_image_handle_map;
+    // Map of wrapped descriptor pools to set of wrapped descriptor sets allocated from each pool
+    vvl::unordered_map<VkDescriptorPool, vvl::unordered_set<VkDescriptorSet>> pool_descriptor_sets_map;
 
     counter<VkCommandBuffer> c_VkCommandBuffer;
     counter<VkDevice> c_VkDevice;
@@ -306,8 +312,9 @@ class ThreadSafety : public ValidationObject {
     // for objects created with the instance as parent.
     ThreadSafety *parent_instance;
 
-    ThreadSafety(ThreadSafety *parent)
-        : c_VkCommandBuffer(kVulkanObjectTypeCommandBuffer, this),
+    ThreadSafety(vvl::dispatch::Instance *inst)
+        : BaseClass(inst, LayerObjectTypeThreading),
+          c_VkCommandBuffer(kVulkanObjectTypeCommandBuffer, this),
           c_VkDevice(kVulkanObjectTypeDevice, this),
           c_VkInstance(kVulkanObjectTypeInstance, this),
           c_VkQueue(kVulkanObjectTypeQueue, this),
@@ -317,30 +324,44 @@ class ThreadSafety : public ValidationObject {
 #else   // DISTINCT_NONDISPATCHABLE_HANDLES
           c_uint64_t(kVulkanObjectTypeUnknown, this),
 #endif  // DISTINCT_NONDISPATCHABLE_HANDLES
-          parent_instance(parent) {
-        container_type = LayerObjectTypeThreading;
-    };
+          parent_instance(nullptr) {
+    }
+
+    ThreadSafety(vvl::dispatch::Device *dev, ThreadSafety *instance_vo)
+        : BaseClass(dev, LayerObjectTypeThreading),
+          c_VkCommandBuffer(kVulkanObjectTypeCommandBuffer, this),
+          c_VkDevice(kVulkanObjectTypeDevice, this),
+          c_VkInstance(kVulkanObjectTypeInstance, this),
+          c_VkQueue(kVulkanObjectTypeQueue, this),
+          c_VkCommandPoolContents(kVulkanObjectTypeCommandPool, this),
+#ifdef DISTINCT_NONDISPATCHABLE_HANDLES
+#include "generated/thread_safety_counter_instances.h"
+#else   // DISTINCT_NONDISPATCHABLE_HANDLES
+          c_uint64_t(kVulkanObjectTypeUnknown, this),
+#endif  // DISTINCT_NONDISPATCHABLE_HANDLES
+          parent_instance(instance_vo) {
+    }
 
 #define WRAPPER(type)                                                                                 \
-    void StartWriteObject(type object, vvl::Func command) { c_##type.StartWrite(object, command); }   \
-    void FinishWriteObject(type object, vvl::Func command) { c_##type.FinishWrite(object, command); } \
-    void StartReadObject(type object, vvl::Func command) { c_##type.StartRead(object, command); }     \
-    void FinishReadObject(type object, vvl::Func command) { c_##type.FinishRead(object, command); }   \
+    void StartWriteObject(type object, const Location& loc) { c_##type.StartWrite(object, loc); }   \
+    void FinishWriteObject(type object, const Location& loc) { c_##type.FinishWrite(object, loc); } \
+    void StartReadObject(type object, const Location& loc) { c_##type.StartRead(object, loc); }     \
+    void FinishReadObject(type object, const Location& loc) { c_##type.FinishRead(object, loc); }   \
     void CreateObject(type object) { c_##type.CreateObject(object); }                                 \
     void DestroyObject(type object) { c_##type.DestroyObject(object); }
 
 #define WRAPPER_PARENT_INSTANCE(type)                                                                                           \
-    void StartWriteObjectParentInstance(type object, vvl::Func command) {                                                       \
-        (parent_instance ? parent_instance : this)->c_##type.StartWrite(object, command);                                       \
+    void StartWriteObjectParentInstance(type object, const Location& loc) {                                                       \
+        (parent_instance ? parent_instance : this)->c_##type.StartWrite(object, loc);                                       \
     }                                                                                                                           \
-    void FinishWriteObjectParentInstance(type object, vvl::Func command) {                                                      \
-        (parent_instance ? parent_instance : this)->c_##type.FinishWrite(object, command);                                      \
+    void FinishWriteObjectParentInstance(type object, const Location& loc) {                                                      \
+        (parent_instance ? parent_instance : this)->c_##type.FinishWrite(object, loc);                                      \
     }                                                                                                                           \
-    void StartReadObjectParentInstance(type object, vvl::Func command) {                                                        \
-        (parent_instance ? parent_instance : this)->c_##type.StartRead(object, command);                                        \
+    void StartReadObjectParentInstance(type object, const Location& loc) {                                                        \
+        (parent_instance ? parent_instance : this)->c_##type.StartRead(object, loc);                                        \
     }                                                                                                                           \
-    void FinishReadObjectParentInstance(type object, vvl::Func command) {                                                       \
-        (parent_instance ? parent_instance : this)->c_##type.FinishRead(object, command);                                       \
+    void FinishReadObjectParentInstance(type object, const Location& loc) {                                                       \
+        (parent_instance ? parent_instance : this)->c_##type.FinishRead(object, loc);                                       \
     }                                                                                                                           \
     void CreateObjectParentInstance(type object) { (parent_instance ? parent_instance : this)->c_##type.CreateObject(object); } \
     void DestroyObjectParentInstance(type object) { (parent_instance ? parent_instance : this)->c_##type.DestroyObject(object); }
@@ -359,43 +380,43 @@ class ThreadSafety : public ValidationObject {
     void DestroyObject(VkCommandBuffer object) { c_VkCommandBuffer.DestroyObject(object); }
 
     // VkCommandBuffer needs check for implicit use of command pool
-    void StartWriteObject(VkCommandBuffer object, vvl::Func command, bool lockPool = true) {
+    void StartWriteObject(VkCommandBuffer object, const Location& loc, bool lockPool = true) {
         if (lockPool) {
             auto iter = command_pool_map.find(object);
             if (iter != command_pool_map.end()) {
                 VkCommandPool pool = iter->second;
-                StartWriteObject(pool, command);
+                StartWriteObject(pool, loc);
             }
         }
-        c_VkCommandBuffer.StartWrite(object, command);
+        c_VkCommandBuffer.StartWrite(object, loc);
     }
-    void FinishWriteObject(VkCommandBuffer object, vvl::Func command, bool lockPool = true) {
-        c_VkCommandBuffer.FinishWrite(object, command);
+    void FinishWriteObject(VkCommandBuffer object, const Location& loc, bool lockPool = true) {
+        c_VkCommandBuffer.FinishWrite(object, loc);
         if (lockPool) {
             auto iter = command_pool_map.find(object);
             if (iter != command_pool_map.end()) {
                 VkCommandPool pool = iter->second;
-                FinishWriteObject(pool, command);
+                FinishWriteObject(pool, loc);
             }
         }
     }
-    void StartReadObject(VkCommandBuffer object, vvl::Func command) {
+    void StartReadObject(VkCommandBuffer object, const Location& loc) {
         auto iter = command_pool_map.find(object);
         if (iter != command_pool_map.end()) {
             VkCommandPool pool = iter->second;
             // We set up a read guard against the "Contents" counter to catch conflict vs. vkResetCommandPool and
             // vkDestroyCommandPool while *not* establishing a read guard against the command pool counter itself to avoid false
             // positive for non-externally sync'd command buffers
-            c_VkCommandPoolContents.StartRead(pool, command);
+            c_VkCommandPoolContents.StartRead(pool, loc);
         }
-        c_VkCommandBuffer.StartRead(object, command);
+        c_VkCommandBuffer.StartRead(object, loc);
     }
-    void FinishReadObject(VkCommandBuffer object, vvl::Func command) {
-        c_VkCommandBuffer.FinishRead(object, command);
+    void FinishReadObject(VkCommandBuffer object, const Location& loc) {
+        c_VkCommandBuffer.FinishRead(object, loc);
         auto iter = command_pool_map.find(object);
         if (iter != command_pool_map.end()) {
             VkCommandPool pool = iter->second;
-            c_VkCommandPoolContents.FinishRead(pool, command);
+            c_VkCommandPoolContents.FinishRead(pool, loc);
         }
     }
 
@@ -417,7 +438,8 @@ class ThreadSafety : public ValidationObject {
 
     void PreCallRecordGetDisplayPlaneCapabilities2KHR(VkPhysicalDevice physicalDevice,
                                                       const VkDisplayPlaneInfo2KHR *pDisplayPlaneInfo,
-                                                      VkDisplayPlaneCapabilities2KHR *pCapabilities) override;
+                                                      VkDisplayPlaneCapabilities2KHR *pCapabilities,
+                                                      const RecordObject &record_obj) override;
 
     void PostCallRecordGetDisplayPlaneCapabilities2KHR(VkPhysicalDevice physicalDevice,
                                                        const VkDisplayPlaneInfo2KHR *pDisplayPlaneInfo,

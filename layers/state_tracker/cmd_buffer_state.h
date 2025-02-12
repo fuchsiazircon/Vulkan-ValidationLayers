@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  * Modifications Copyright (C) 2022 RasterGrid Kft.
  *
@@ -18,91 +18,36 @@
  * limitations under the License.
  */
 #pragma once
-#include "state_tracker/base_node.h"
-#include "state_tracker/query_state.h"
-#include "state_tracker/video_session_state.h"
-#include "generated/dynamic_state_helper.h"
-#include "utils/hash_vk_types.h"
-#include "containers/subresource_adapter.h"
+#include "state_tracker/state_object.h"
 #include "state_tracker/image_layout_map.h"
 #include "state_tracker/pipeline_state.h"
-#include "state_tracker/device_state.h"
-#include "state_tracker/descriptor_sets.h"
+#include "state_tracker/query_state.h"
+#include "state_tracker/vertex_index_buffer_state.h"
 #include "containers/qfo_transfer.h"
 #include "containers/custom_containers.h"
+#include "generated/dynamic_state_helper.h"
 
-struct SUBPASS_INFO;
-class FRAMEBUFFER_STATE;
-class RENDER_PASS_STATE;
-class VIDEO_SESSION_STATE;
-class VIDEO_SESSION_PARAMETERS_STATE;
 class CoreChecks;
 class ValidationStateTracker;
 
-#ifdef VK_USE_PLATFORM_METAL_EXT
-static bool GetMetalExport(const VkEventCreateInfo *info) {
-    bool retval = false;
-    auto export_metal_object_info = vku::FindStructInPNextChain<VkExportMetalObjectCreateInfoEXT>(info->pNext);
-    while (export_metal_object_info) {
-        if (export_metal_object_info->exportObjectType == VK_EXPORT_METAL_OBJECT_TYPE_METAL_SHARED_EVENT_BIT_EXT) {
-            retval = true;
-            break;
-        }
-        export_metal_object_info = vku::FindStructInPNextChain<VkExportMetalObjectCreateInfoEXT>(export_metal_object_info->pNext);
-    }
-    return retval;
-}
-#endif  // VK_USE_PLATFORM_METAL_EXT
-
-class EVENT_STATE : public BASE_NODE {
-  public:
-    int write_in_use;
-#ifdef VK_USE_PLATFORM_METAL_EXT
-    const bool metal_event_export;
-#endif  // VK_USE_PLATFORM_METAL_EXT
-    VkPipelineStageFlags2KHR stageMask = VkPipelineStageFlags2KHR(0);
-    VkEventCreateFlags flags;
-
-    EVENT_STATE(VkEvent event_, const VkEventCreateInfo *pCreateInfo)
-        : BASE_NODE(event_, kVulkanObjectTypeEvent),
-          write_in_use(0),
-#ifdef VK_USE_PLATFORM_METAL_EXT
-          metal_event_export(GetMetalExport(pCreateInfo)),
-#endif  // VK_USE_PLATFORM_METAL_EXT
-          flags(pCreateInfo->flags) {
-    }
-
-    VkEvent event() const { return handle_.Cast<VkEvent>(); }
-};
+namespace vvl {
+class Bindable;
+class Buffer;
+class Framebuffer;
+class RenderPass;
+class VideoSession;
+class VideoSessionParameters;
+}  // namespace vvl
 
 // Only CoreChecks uses this, but the state tracker stores it.
 constexpr static auto kInvalidLayout = image_layout_map::kInvalidLayout;
-using ImageSubresourceLayoutMap = image_layout_map::ImageSubresourceLayoutMap;
-typedef vvl::unordered_map<VkEvent, VkPipelineStageFlags2KHR> EventToStageMap;
+using ImageLayoutRegistry = image_layout_map::ImageLayoutRegistry;
 
-// Track command pools and their command buffers
-class COMMAND_POOL_STATE : public BASE_NODE {
-  public:
-    ValidationStateTracker *dev_data;
-    const VkCommandPoolCreateFlags createFlags;
-    const uint32_t queueFamilyIndex;
-    const VkQueueFlags queue_flags;
-    const bool unprotected;  // can't be used for protected memory
-    // Cmd buffers allocated from this pool
-    vvl::unordered_map<VkCommandBuffer, CMD_BUFFER_STATE *> commandBuffers;
-
-    COMMAND_POOL_STATE(ValidationStateTracker *dev, VkCommandPool cp, const VkCommandPoolCreateInfo *pCreateInfo,
-                       VkQueueFlags flags);
-    virtual ~COMMAND_POOL_STATE() { Destroy(); }
-
-    VkCommandPool commandPool() const { return handle_.Cast<VkCommandPool>(); }
-
-    void Allocate(const VkCommandBufferAllocateInfo *create_info, const VkCommandBuffer *command_buffers);
-    void Free(uint32_t count, const VkCommandBuffer *command_buffers);
-    void Reset();
-
-    void Destroy() override;
+struct EventInfo {
+    VkPipelineStageFlags2 src_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    bool signal = false;  // signal (SetEvent) or unsignal (ResetEvent)
 };
+using EventMap = vvl::unordered_map<VkEvent, EventInfo>;
 
 enum class CbState {
     New,                // Newly created CB w/o any cmds
@@ -112,59 +57,117 @@ enum class CbState {
     InvalidIncomplete,  // fouled before recording was completed
 };
 
-struct BufferBinding {
-    std::shared_ptr<BUFFER_STATE> buffer_state;
-    VkDeviceSize size;
-    VkDeviceSize offset;
-    VkDeviceSize stride;
-
-    BufferBinding() : buffer_state(), size(0), offset(0), stride(0) {}
-    BufferBinding(const std::shared_ptr<BUFFER_STATE> &buffer_state_, VkDeviceSize size_, VkDeviceSize offset_,
-                  VkDeviceSize stride_)
-        : buffer_state(buffer_state_), size(size_), offset(offset_), stride(stride_) {}
-    BufferBinding(const std::shared_ptr<BUFFER_STATE> &buffer_state_, VkDeviceSize offset_)
-        : BufferBinding(buffer_state_, BUFFER_STATE::ComputeSize(buffer_state_, offset_, VK_WHOLE_SIZE), offset_, 0U) {}
-    virtual ~BufferBinding() {}
-
-    virtual void reset() { *this = BufferBinding(); }
-    bool bound() const { return buffer_state && !buffer_state->Destroyed(); }
+enum class AttachmentSource {
+    Empty = 0,
+    RenderPass,
+    DynamicRendering,
+    Inheritance,  // secondary command buffer VkCommandBufferInheritanceInfo
 };
 
-struct IndexBufferBinding : BufferBinding {
-    VkIndexType index_type;
+struct AttachmentInfo {
+    enum class Type {
+        Empty = 0,
+        Input,
+        Color,
+        ColorResolve,
+        DepthStencil,
+        // Dynamic rendering split DepthStencil up
+        Depth,
+        DepthResolve,
+        Stencil,
+        StencilResolve,
+    };
 
-    IndexBufferBinding() : BufferBinding(), index_type(static_cast<VkIndexType>(0)) {}
-    IndexBufferBinding(const std::shared_ptr<BUFFER_STATE> &buffer_state_, VkDeviceSize offset_, VkIndexType index_type_)
-        : BufferBinding(buffer_state_, offset_), index_type(index_type_) {}
-    // TODO - We could clean up the BufferBinding interface now we have 2 ways to bind both the Vertex and Index buffer
-    IndexBufferBinding(const std::shared_ptr<BUFFER_STATE> &buffer_state_, VkDeviceSize size_, VkDeviceSize offset_,
-                       VkIndexType index_type_)
-        : BufferBinding(buffer_state_, BUFFER_STATE::ComputeSize(buffer_state_, offset_, size_), offset_, 0U),
-          index_type(index_type_) {}
-    virtual ~IndexBufferBinding() {}
+    vvl::ImageView *image_view;
+    Type type;
 
-    virtual void reset() override { *this = IndexBufferBinding(); }
+    AttachmentInfo() : image_view(nullptr), type(Type::Empty) {}
+
+    bool IsResolve() const { return type == Type::ColorResolve || type == Type::DepthResolve || type == Type::StencilResolve; }
+    bool IsInput() const { return type == Type::Input; }
+    bool IsColor() const { return type == Type::Color; }
+
+    std::string Describe(AttachmentSource source, uint32_t index) const;
 };
 
-struct CBVertexBufferBindingInfo {
-    std::vector<BufferBinding> vertex_buffer_bindings;
+struct SubpassInfo {
+    bool used;
+    VkImageUsageFlagBits usage;
+    VkImageLayout layout;
+    VkImageAspectFlags aspectMask;
+
+    SubpassInfo()
+        : used(false), usage(VkImageUsageFlagBits(0)), layout(VK_IMAGE_LAYOUT_UNDEFINED), aspectMask(VkImageAspectFlags(0)) {}
 };
 
-typedef vvl::unordered_map<const IMAGE_STATE *, std::shared_ptr<ImageSubresourceLayoutMap>> CommandBufferImageLayoutMap;
+namespace vvl {
 
-typedef vvl::unordered_map<const GlobalImageLayoutRangeMap *, std::shared_ptr<ImageSubresourceLayoutMap>>
-    CommandBufferAliasedLayoutMap;
-
-class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
-    using Func = vvl::Func;
-
+class Event : public StateObject {
   public:
-    VkCommandBufferAllocateInfo createInfo = {};
+    Event(VkEvent handle, const VkEventCreateInfo *create_info);
+    VkEvent VkHandle() const { return handle_.Cast<VkEvent>(); }
+
+    const VkEventCreateFlags flags;
+
+#ifdef VK_USE_PLATFORM_METAL_EXT
+    const bool metal_event_export;
+#endif  // VK_USE_PLATFORM_METAL_EXT
+
+    int write_in_use = 0;
+
+    // Signaling state.
+    // Gets updated at queue submission granularity or when signaled from the host.
+    bool signaled = false;
+
+    // Source stage specified by the "set event" command.
+    // Gets updated at queue submission granularity.
+    VkPipelineStageFlags2 signal_src_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+
+    // Queue that signaled this event. It's null if event was signaled from the host.
+    VkQueue signaling_queue = VK_NULL_HANDLE;
+};
+
+// Track command pools and their command buffers
+class CommandPool : public StateObject {
+  public:
+    ValidationStateTracker &dev_data;
+    const VkCommandPoolCreateFlags createFlags;
+    const uint32_t queueFamilyIndex;
+    const VkQueueFlags queue_flags;
+    const bool unprotected;  // can't be used for protected memory
+    // Cmd buffers allocated from this pool
+    vvl::unordered_map<VkCommandBuffer, CommandBuffer *> commandBuffers;
+
+    CommandPool(ValidationStateTracker &dev, VkCommandPool handle, const VkCommandPoolCreateInfo *create_info, VkQueueFlags flags);
+    virtual ~CommandPool() { Destroy(); }
+
+    VkCommandPool VkHandle() const { return handle_.Cast<VkCommandPool>(); }
+
+    void Allocate(const VkCommandBufferAllocateInfo *allocate_info, const VkCommandBuffer *command_buffers);
+    void Free(uint32_t count, const VkCommandBuffer *command_buffers);
+    void Reset(const Location &loc);
+
+    void Destroy() override;
+};
+
+// This struct is not used to store label inserted with vkCmdInsertDebugUtilsLabelEXT
+struct LabelCommand {
+    bool begin = false;      // vkCmdBeginDebugUtilsLabelEXT or vkCmdEndDebugUtilsLabelEXT
+    std::string label_name;  // used when begin == true
+};
+
+class CommandBuffer : public RefcountedStateObject {
+    using Func = vvl::Func;
+  public:
+    using ImageLayoutMap = vvl::unordered_map<VkImage, std::shared_ptr<ImageLayoutRegistry>>;
+    using AliasedLayoutMap = vvl::unordered_map<const GlobalImageLayoutRangeMap *, std::shared_ptr<ImageLayoutRegistry>>;
+
+    VkCommandBufferAllocateInfo allocate_info;
     VkCommandBufferBeginInfo beginInfo;
     VkCommandBufferInheritanceInfo inheritanceInfo;
     // since command buffers can only be destroyed by their command pool, this does not need to be a shared_ptr
-    const COMMAND_POOL_STATE *command_pool;
-    ValidationStateTracker *dev_data;
+    const vvl::CommandPool *command_pool;
+    ValidationStateTracker &dev_data;
     bool unprotected;  // can't be used for protected memory
     bool hasRenderPassInstance;
     bool suspendsRenderPassInstance;
@@ -185,9 +188,24 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
 
     // Track status of all vkCmdSet* calls, if 1, means it was set
     struct DynamicStateStatus {
-        CBDynamicFlags cb;        // for lifetime of CommandBuffer
+        CBDynamicFlags cb;        // for lifetime of CommandBuffer (invalidated if static pipeline is bound)
         CBDynamicFlags pipeline;  // for lifetime since last bound pipeline
+
+        CBDynamicFlags history;  // for lifetime of CommandBuffer, regardless if invalidated, used for better error messages
+
+        // There is currently only a single non-graphics dynamic state, for now manage manually to save memory
+        bool rtx_stack_size_cb;        // for lifetime of CommandBuffer
+        bool rtx_stack_size_pipeline;  // for lifetime since last bound pipeline
     } dynamic_state_status;
+
+    // used to mark which pipeline invalidated dynamic state so error message knows
+    // Note that index zero is not used due to the enum size being bitset friendly
+    VkPipeline invalidated_state_pipe[CB_DYNAMIC_STATE_STATUS_NUM];
+    std::string DescribeInvalidatedState(CBDynamicState dynamic_state) const;
+
+    // Return true if the corresponding vkCmdSet* call has occured in the command buffer.
+    // Used to know if the DynamicStateValue will be valid or not to read.
+    bool IsDynamicStateSet(CBDynamicState state) const { return dynamic_state_status.cb[state]; }
 
     // These are values that are being set with vkCmdSet* tied to a command buffer
     struct DynamicStateValue {
@@ -213,6 +231,8 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         VkCullModeFlags cull_mode;
         // VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY
         VkPrimitiveTopology primitive_topology;
+        // VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT
+        VkSampleLocationsInfoEXT sample_locations_info;
         // VK_DYNAMIC_STATE_DISCARD_RECTANGLE_ENABLE_EXT
         bool discard_rectangle_enable;
         // VK_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT
@@ -222,12 +242,18 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         VkPolygonMode polygon_mode;
         // VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT
         VkSampleCountFlagBits rasterization_samples;
-        // VK_DYNAMIC_STATE_LINE_RASTERIZATION_MODE_EXT
-        VkLineRasterizationModeEXT line_rasterization_mode;
+        // VK_DYNAMIC_STATE_RASTERIZATION_STREAM_EXT
+        uint32_t rasterization_stream;
+        // VK_DYNAMIC_STATE_SAMPLE_MASK_EXT
+        VkSampleCountFlagBits samples_mask_samples;
+        // VK_DYNAMIC_STATE_LINE_RASTERIZATION_MODE_KHR
+        VkLineRasterizationMode line_rasterization_mode;
         // VK_DYNAMIC_STATE_LINE_STIPPLE_ENABLE_EXT
         bool stippled_line_enable;
         // VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_ENABLE_NV
         bool coverage_to_color_enable;
+        // VK_DYNAMIC_STATE_COVERAGE_TO_COLOR_LOCATION_NV
+        uint32_t coverage_to_color_location;
         // VK_DYNAMIC_STATE_COVERAGE_MODULATION_MODE_NV
         VkCoverageModulationModeNV coverage_modulation_mode;
         // VK_DYNAMIC_STATE_COVERAGE_MODULATION_TABLE_ENABLE_NV
@@ -238,10 +264,16 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         bool rasterizer_discard_enable;
         // VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE
         bool depth_bias_enable = false;
+        // VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT
+        bool depth_clamp_enable = false;
         // VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT
         bool alpha_to_coverage_enable;
         // VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT
         bool logic_op_enable;
+        // VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR
+        VkExtent2D fragment_size;
+        // VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE
+        bool primitive_restart_enable;
 
         uint32_t color_write_enable_attachment_count;
 
@@ -255,13 +287,15 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         std::vector<VkColorBlendEquationEXT> color_blend_equations;  // VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT
         std::vector<VkColorComponentFlags> color_write_masks;        // VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT
 
-        // VK_DYNAMIC_STATE_VERTEX_INPUT_EXT
-        std::vector<VkVertexInputAttributeDescription2EXT> vertex_attribute_descriptions;
+        // VK_DYNAMIC_STATE_VERTEX_INPUT_EXT, key is binding number
+        vvl::unordered_map<uint32_t, VertexBindingState> vertex_bindings;
 
         // VK_DYNAMIC_STATE_CONSERVATIVE_RASTERIZATION_MODE_EXT
         VkConservativeRasterizationModeEXT conservative_rasterization_mode;
         // VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_ENABLE_EXT
         bool sample_locations_enable;
+        // VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT
+        VkImageAspectFlags attachment_feedback_loop_enable;
 
         // VK_DYNAMIC_STATE_VIEWPORT
         std::vector<VkViewport> viewports;
@@ -275,6 +309,8 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         uint32_t viewport_w_scaling_count;
         // VK_DYNAMIC_STATE_VIEWPORT_W_SCALING_ENABLE
         bool viewport_w_scaling_enable;
+        // VK_DYNAMIC_STATE_VIEWPORT_SWIZZLE_NV
+        uint32_t viewport_swizzle_count;
         // VK_DYNAMIC_STATE_VIEWPORT_SHADING_RATE_PALETTE_NV
         uint32_t shading_rate_palette_count;
         // VK_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_ENABLE_NV
@@ -285,30 +321,59 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
         uint32_t exclusive_scissor_first;
         uint32_t exclusive_scissor_count;
         std::vector<VkRect2D> exclusive_scissors;
+
         // When the Command Buffer resets, the value most things in this struct don't matter because if they are read without
         // setting the state, it will fail in ValidateDynamicStateIsSet() for us. Some values (ex. the bitset) are tracking in
-        // replacement for static_status/dynamic_status so this needs to reset along with those
-        void reset() {
+        // replacement for static_status/dynamic_status so this needs to reset along with those.
+        //
+        // The only time this is reset is when the command buffer is reset, and vkCmdBindPipeline for static state
+        void reset(CBDynamicFlags mask) {
+            // Mask tells which things to reset
+            if (mask[CB_DYNAMIC_STATE_VIEWPORT]) {
+                viewports.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_DISCARD_RECTANGLE_EXT]) {
+                discard_rectangles.reset();
+            }
+            if (mask[CB_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT]) {
+                color_blend_enable_attachments.reset();
+                color_blend_enabled.reset();
+            }
+            if (mask[CB_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT]) {
+                color_blend_equation_attachments.reset();
+                color_blend_equations.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT]) {
+                color_write_mask_attachments.reset();
+                color_write_masks.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_COLOR_BLEND_ADVANCED_EXT]) {
+                color_blend_advanced_attachments.reset();
+            }
+            if (mask[CB_DYNAMIC_STATE_COLOR_WRITE_ENABLE_EXT]) {
+                color_write_enabled.reset();
+                color_write_enable_attachment_count = 0u;
+            }
+            if (mask[CB_DYNAMIC_STATE_VERTEX_INPUT_EXT]) {
+                vertex_bindings.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_VIEWPORT_W_SCALING_NV]) {
+                viewport_w_scalings.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_ENABLE_NV]) {
+                exclusive_scissor_enables.clear();
+            }
+            if (mask[CB_DYNAMIC_STATE_EXCLUSIVE_SCISSOR_NV]) {
+                exclusive_scissors.clear();
+            }
+
             // There are special because the Secondary CB Inheritance is tracking these defaults
-            viewport_count = 0u;
-            scissor_count = 0u;
-
-            depth_bias_enable = false;
-
-            viewports.clear();
-            discard_rectangles.reset();
-            color_blend_enable_attachments.reset();
-            color_blend_equation_attachments.reset();
-            color_write_mask_attachments.reset();
-            color_blend_advanced_attachments.reset();
-            color_blend_equations.clear();
-            color_write_masks.clear();
-            vertex_attribute_descriptions.clear();
-            viewport_w_scalings.clear();
-            exclusive_scissor_enables.clear();
-            exclusive_scissors.clear();
-
-            color_write_enable_attachment_count = 0u;
+            if (mask[CB_DYNAMIC_STATE_VIEWPORT_WITH_COUNT]) {
+                viewport_count = 0u;
+            }
+            if (mask[CB_DYNAMIC_STATE_SCISSOR_WITH_COUNT]) {
+                scissor_count = 0u;
+            }
         }
     } dynamic_state_value;
 
@@ -316,21 +381,11 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     //  long-term may want to create caches of "lastBound" states and could have
     //  each individual CMD_NODE referencing its own "lastBound" state
     // Store last bound state for Gfx & Compute pipeline bind points
-    std::array<LAST_BOUND_STATE, BindPoint_Count> lastBound;  // index is LvlBindPoint.
+    std::array<LastBound, BindPoint_Count> lastBound;  // index is LvlBindPoint.
 
-    // Use the casting boilerplate from BASE_NODE to implement the derived shared_from_this
-    std::shared_ptr<const CMD_BUFFER_STATE> shared_from_this() const { return SharedFromThisImpl(this); }
-    std::shared_ptr<CMD_BUFFER_STATE> shared_from_this() { return SharedFromThisImpl(this); }
-
-    using DescriptorBindingInfo = std::pair<const uint32_t, DescriptorRequirement>;
-    struct CmdDrawDispatchInfo {
-        Func command;
-        std::vector<DescriptorBindingInfo> binding_infos;
-        VkFramebuffer framebuffer;
-        std::shared_ptr<std::vector<SUBPASS_INFO>> subpasses;
-        std::shared_ptr<std::vector<IMAGE_VIEW_STATE *>> attachments;
-    };
-    vvl::unordered_map<VkDescriptorSet, std::vector<CmdDrawDispatchInfo>> validate_descriptorsets_in_queuesubmit;
+    // Use the casting boilerplate from StateObject to implement the derived shared_from_this
+    std::shared_ptr<const CommandBuffer> shared_from_this() const { return SharedFromThisImpl(this); }
+    std::shared_ptr<CommandBuffer> shared_from_this() { return SharedFromThisImpl(this); }
 
     // If VK_NV_inherited_viewport_scissor is enabled and VkCommandBufferInheritanceViewportScissorInfoNV::viewportScissor2D is
     // true, then is the nonempty list of viewports passed in pViewportDepths. Otherwise, this is empty.
@@ -357,22 +412,29 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     bool trashedViewportCount;
     bool trashedScissorCount;
 
-    // True iff any draw command recorded to this command buffer consumes dynamic viewport/scissor with count state.
+    // True if any draw command recorded to this command buffer consumes dynamic viewport/scissor with count state.
     bool usedDynamicViewportCount;
     bool usedDynamicScissorCount;
+
+    // Track if any dynamic state is set that is static in the currently bound pipeline
+    bool dirtyStaticState;
 
     uint32_t initial_device_mask;
 
     // The RenderPass created from vkCmdBeginRenderPass or vkCmdBeginRendering
-    std::shared_ptr<RENDER_PASS_STATE> activeRenderPass;
+    std::shared_ptr<vvl::RenderPass> activeRenderPass;
     // Used for both type of renderPass
+    AttachmentSource attachment_source;
+    // There is no concept of "attachment index" with dynamic rendering, we use this for both dynamic/non-dynamic rendering though.
+    // The attachments are packed the following: | color | color resolve | depth | depth resolve | stencil | stencil resolve |
+    std::vector<AttachmentInfo> active_attachments;
     vvl::unordered_set<uint32_t> active_color_attachments_index;
     uint32_t active_render_pass_device_mask;
+    bool has_render_pass_striped;
+    uint32_t striped_count;
     // only when not using dynamic rendering
-    safe_VkRenderPassBeginInfo active_render_pass_begin_info;
-    std::shared_ptr<std::vector<SUBPASS_INFO>> active_subpasses;
-    std::shared_ptr<std::vector<IMAGE_VIEW_STATE *>> active_attachments;
-    std::set<std::shared_ptr<IMAGE_VIEW_STATE>> attachments_view_states;
+    vku::safe_VkRenderPassBeginInfo active_render_pass_begin_info;
+    std::vector<SubpassInfo> active_subpasses;
 
     VkSubpassContents activeSubpassContents;
     uint32_t GetActiveSubpass() const { return active_subpass_; }
@@ -381,67 +443,97 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     void SetActiveSubpassRasterizationSampleCount(VkSampleCountFlagBits rasterization_sample_count) {
         active_subpass_sample_count_ = rasterization_sample_count;
     }
-    std::shared_ptr<FRAMEBUFFER_STATE> activeFramebuffer;
+    std::shared_ptr<vvl::Framebuffer> activeFramebuffer;
     // Unified data structs to track objects bound to this command buffer as well as object
     //  dependencies that have been broken : either destroyed objects, or updated descriptor sets
-    vvl::unordered_set<std::shared_ptr<BASE_NODE>> object_bindings;
+    vvl::unordered_set<std::shared_ptr<StateObject>> object_bindings;
     vvl::unordered_map<VulkanTypedHandle, LogObjectList> broken_bindings;
 
     QFOTransferBarrierSets<QFOBufferTransferBarrier> qfo_transfer_buffer_barriers;
     QFOTransferBarrierSets<QFOImageTransferBarrier> qfo_transfer_image_barriers;
+
+    // VK_KHR_dynamic_rendering_local_read works like dynamic state, but lives for the rendering lifetime only
+    struct RenderingAttachment {
+        // VkRenderingAttachmentLocationInfo
+        bool set_color_locations = false;
+        std::vector<uint32_t> color_locations;
+        // VkRenderingInputAttachmentIndexInfo
+        bool set_color_indexes = false;
+        std::vector<uint32_t> color_indexes;
+        const uint32_t *depth_index = nullptr;
+        const uint32_t *stencil_index = nullptr;
+        void Reset() {
+            color_locations.clear();
+            color_indexes.clear();
+            depth_index = nullptr;
+            stencil_index = nullptr;
+        }
+    } rendering_attachments;
 
     vvl::unordered_set<VkEvent> waitedEvents;
     std::vector<VkEvent> writeEventsBeforeWait;
     std::vector<VkEvent> events;
     vvl::unordered_set<QueryObject> activeQueries;
     vvl::unordered_set<QueryObject> startedQueries;
-    vvl::unordered_set<QueryObject> resetQueries;
     vvl::unordered_set<QueryObject> updatedQueries;
-    CommandBufferImageLayoutMap image_layout_map;
-    CommandBufferAliasedLayoutMap aliased_image_layout_map;  // storage for potentially aliased images
+    vvl::unordered_set<QueryObject> renderPassQueries;
+    ImageLayoutMap image_layout_map;
+    AliasedLayoutMap aliased_image_layout_map;  // storage for potentially aliased images
 
-    CBVertexBufferBindingInfo current_vertex_buffer_binding_info;
-    bool vertex_buffer_used;  // Track for perf warning to make sure any bound vtx buffer used
+    vvl::unordered_map<uint32_t, vvl::VertexBufferBinding> current_vertex_buffer_binding_info;
+    vvl::IndexBufferBinding index_buffer_binding;
+
     VkCommandBuffer primaryCommandBuffer;
     // If primary, the secondary command buffers we will call.
-    vvl::unordered_set<CMD_BUFFER_STATE *> linkedCommandBuffers;
+    vvl::unordered_set<CommandBuffer *> linkedCommandBuffers;
     // Validation functions run at primary CB queue submit time
-    using QueueCallback = std::function<bool(const ValidationStateTracker &device_data, const class QUEUE_STATE &queue_state,
-                                             const CMD_BUFFER_STATE &cb_state)>;
+    using QueueCallback = std::function<bool(const ValidationStateTracker &device_data, const class vvl::Queue &queue_state,
+                                             const CommandBuffer &cb_state)>;
     std::vector<QueueCallback> queue_submit_functions;
     // Used by some layers to defer actions until vkCmdEndRenderPass time.
     // Layers using this are responsible for inserting the callbacks into queue_submit_functions.
     std::vector<QueueCallback> queue_submit_functions_after_render_pass;
     // Validation functions run when secondary CB is executed in primary
-    std::vector<std::function<bool(const CMD_BUFFER_STATE &secondary, const CMD_BUFFER_STATE *primary, const FRAMEBUFFER_STATE *)>>
+    std::vector<std::function<bool(const CommandBuffer &secondary, const CommandBuffer *primary, const vvl::Framebuffer *)>>
         cmd_execute_commands_functions;
-    std::vector<std::function<bool(CMD_BUFFER_STATE &cb_state, bool do_validate, EventToStageMap *localEventToStageMap)>>
-        eventUpdates;
-    std::vector<std::function<bool(CMD_BUFFER_STATE &cb_state, bool do_validate, VkQueryPool &firstPerfQueryPool,
+
+    using EventCallback = std::function<bool(CommandBuffer &cb_state, bool do_validate, EventMap &local_event_signal_info,
+                                             VkQueue waiting_queue, const Location &loc)>;
+    std::vector<EventCallback> event_updates;
+
+    std::vector<std::function<bool(CommandBuffer &cb_state, bool do_validate, VkQueryPool &firstPerfQueryPool,
                                    uint32_t perfQueryPass, QueryMap *localQueryToStateMap)>>
-        queryUpdates;
-    vvl::unordered_map<const cvdescriptorset::DescriptorSet *, cvdescriptorset::DescriptorSet::CachedValidation>
-        descriptorset_cache;
-    IndexBufferBinding index_buffer_binding;
+        query_updates;
     bool performance_lock_acquired = false;
     bool performance_lock_released = false;
 
     // Cache of current insert label...
     LoggingLabel debug_label;
 
-    std::vector<uint8_t> push_constant_data;
-    PushConstantRangesId push_constant_data_ranges;
-
-    // Used for Best Practices tracking
-    uint32_t small_indexed_draw_call_count;
+    struct PushConstantData {
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        VkShaderStageFlags stage_flags = 0;
+        uint32_t offset = 0;
+        std::vector<std::byte> values{};
+    };
+    std::vector<PushConstantData> push_constant_data_chunks;
+    std::array<VkPipelineLayout, BindPoint_Count> push_constant_latest_used_layout{};
+    PushConstantRangesId push_constant_ranges_layout;
 
     // Video coding related state tracking
-    std::shared_ptr<VIDEO_SESSION_STATE> bound_video_session;
-    std::shared_ptr<VIDEO_SESSION_PARAMETERS_STATE> bound_video_session_parameters;
+    std::shared_ptr<vvl::VideoSession> bound_video_session;
+    std::shared_ptr<vvl::VideoSessionParameters> bound_video_session_parameters;
     BoundVideoPictureResources bound_video_picture_resources;
+    VideoEncodeRateControlState video_encode_rate_control_state{};
+    std::optional<uint32_t> video_encode_quality_level{};
     VideoSessionUpdateMap video_session_updates;
 
+    // VK_EXT_nested_command_buffer
+    uint32_t nesting_level;
+
     bool transform_feedback_active{false};
+    uint32_t transform_feedback_buffers_bound;
+
     bool conditional_rendering_active{false};
     bool conditional_rendering_inside_render_pass{false};
     uint32_t conditional_rendering_subpass{0};
@@ -451,41 +543,41 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     ReadLockGuard ReadLock() const { return ReadLockGuard(lock); }
     WriteLockGuard WriteLock() { return WriteLockGuard(lock); }
 
-    CMD_BUFFER_STATE(ValidationStateTracker *, VkCommandBuffer cb, const VkCommandBufferAllocateInfo *pCreateInfo,
-                     const COMMAND_POOL_STATE *cmd_pool);
+    CommandBuffer(ValidationStateTracker &dev, VkCommandBuffer handle, const VkCommandBufferAllocateInfo *allocate_info,
+                  const vvl::CommandPool *cmd_pool);
 
-    virtual ~CMD_BUFFER_STATE() { Destroy(); }
+    virtual ~CommandBuffer() { Destroy(); }
 
     void Destroy() override;
 
-    VkCommandBuffer commandBuffer() const { return handle_.Cast<VkCommandBuffer>(); }
+    VkCommandBuffer VkHandle() const { return handle_.Cast<VkCommandBuffer>(); }
 
-    IMAGE_VIEW_STATE *GetActiveAttachmentImageViewState(uint32_t index);
-    const IMAGE_VIEW_STATE *GetActiveAttachmentImageViewState(uint32_t index) const;
+    vvl::ImageView *GetActiveAttachmentImageViewState(uint32_t index);
+    const vvl::ImageView *GetActiveAttachmentImageViewState(uint32_t index) const;
 
-    void AddChild(std::shared_ptr<BASE_NODE> &base_node);
-    template <typename StateObject>
-    void AddChild(std::shared_ptr<StateObject> &child_node) {
-        auto base = std::static_pointer_cast<BASE_NODE>(child_node);
+    void AddChild(std::shared_ptr<StateObject> &state_object);
+    template <typename T>
+    void AddChild(std::shared_ptr<T> &child_node) {
+        auto base = std::static_pointer_cast<StateObject>(child_node);
         AddChild(base);
     }
 
-    void RemoveChild(std::shared_ptr<BASE_NODE> &base_node);
-    template <typename StateObject>
-    void RemoveChild(std::shared_ptr<StateObject> &child_node) {
-        auto base = std::static_pointer_cast<BASE_NODE>(child_node);
+    void RemoveChild(std::shared_ptr<StateObject> &state_object);
+    template <typename T>
+    void RemoveChild(std::shared_ptr<T> &child_node) {
+        auto base = std::static_pointer_cast<StateObject>(child_node);
         RemoveChild(base);
     }
 
-    virtual void Reset();
+    virtual void Reset(const Location &loc);
 
     void IncrementResources();
 
-    void ResetPushConstantDataIfIncompatible(const PIPELINE_LAYOUT_STATE *pipeline_layout_state);
+    void ResetPushConstantRangesLayoutIfIncompatible(const vvl::PipelineLayout &pipeline_layout_state);
 
-    const ImageSubresourceLayoutMap *GetImageSubresourceLayoutMap(const IMAGE_STATE &image_state) const;
-    ImageSubresourceLayoutMap *GetImageSubresourceLayoutMap(const IMAGE_STATE &image_state);
-    const CommandBufferImageLayoutMap &GetImageSubresourceLayoutMap() const;
+    std::shared_ptr<const ImageLayoutRegistry> GetImageLayoutRegistry(VkImage image) const;
+    std::shared_ptr<ImageLayoutRegistry> GetOrCreateImageLayoutRegistry(const vvl::Image &image_state);
+    const ImageLayoutMap &GetImageLayoutMap() const;
 
     const QFOTransferBarrierSets<QFOImageTransferBarrier> &GetQFOBarrierSets(const QFOImageTransferBarrier &type_tag) const {
         return qfo_transfer_image_barriers;
@@ -499,19 +591,17 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     LogObjectList GetObjectList(VkShaderStageFlagBits stage) const;
     LogObjectList GetObjectList(VkPipelineBindPoint pipeline_bind_point) const;
 
-    PIPELINE_STATE *GetCurrentPipeline(VkPipelineBindPoint pipelineBindPoint) const;
-    void GetCurrentPipelineAndDesriptorSets(VkPipelineBindPoint pipelineBindPoint, const PIPELINE_STATE **rtn_pipe,
-                                            const std::vector<LAST_BOUND_STATE::PER_SET> **rtn_sets) const;
+    vvl::Pipeline *GetCurrentPipeline(VkPipelineBindPoint pipelineBindPoint) const;
+    void GetCurrentPipelineAndDesriptorSets(VkPipelineBindPoint pipelineBindPoint, const vvl::Pipeline **rtn_pipe,
+                                            const std::vector<LastBound::DescriptorSetSlot> **rtn_sets) const;
 
     VkQueueFlags GetQueueFlags() const { return command_pool->queue_flags; }
 
-    template <typename Barrier>
-    inline bool IsReleaseOp(const Barrier &barrier) const {
-        return (IsTransferOp(barrier)) && (command_pool->queueFamilyIndex == barrier.srcQueueFamilyIndex);
+    bool IsReleaseOp(const sync_utils::OwnershipTransferBarrier &barrier) const {
+        return (IsOwnershipTransfer(barrier)) && (command_pool->queueFamilyIndex == barrier.srcQueueFamilyIndex);
     }
-    template <typename Barrier>
-    inline bool IsAcquireOp(const Barrier &barrier) const {
-        return (IsTransferOp(barrier)) && (command_pool->queueFamilyIndex == barrier.dstQueueFamilyIndex);
+    bool IsAcquireOp(const sync_utils::OwnershipTransferBarrier &barrier) const {
+        return (IsOwnershipTransfer(barrier)) && (command_pool->queueFamilyIndex == barrier.dstQueueFamilyIndex);
     }
 
     void Begin(const VkCommandBufferBeginInfo *pBeginInfo);
@@ -525,7 +615,7 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
 
     void BeginRenderPass(Func command, const VkRenderPassBeginInfo *pRenderPassBegin, VkSubpassContents contents);
     void NextSubpass(Func command, VkSubpassContents contents);
-    void UpdateSubpassAttachments(const safe_VkSubpassDescription2 &subpass, std::vector<SUBPASS_INFO> &subpasses);
+    void UpdateSubpassAttachments();
     void EndRenderPass(Func command);
 
     void BeginRendering(Func command, const VkRenderingInfo *pRenderingInfo);
@@ -535,20 +625,23 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     void EndVideoCoding(const VkVideoEndCodingInfoKHR *pEndCodingInfo);
     void ControlVideoCoding(const VkVideoCodingControlInfoKHR *pControlInfo);
     void DecodeVideo(const VkVideoDecodeInfoKHR *pDecodeInfo);
+    void EncodeVideo(const VkVideoEncodeInfoKHR *pEncodeInfo);
 
     void ExecuteCommands(vvl::span<const VkCommandBuffer> secondary_command_buffers);
 
-    void UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipeline_bind_point, const PIPELINE_LAYOUT_STATE &pipeline_layout,
-                                       uint32_t first_set, uint32_t set_count, const VkDescriptorSet *pDescriptorSets,
-                                       std::shared_ptr<cvdescriptorset::DescriptorSet> &push_descriptor_set,
-                                       uint32_t dynamic_offset_count, const uint32_t *p_dynamic_offsets);
+    void UpdateLastBoundDescriptorSets(VkPipelineBindPoint pipeline_bind_point, const vvl::PipelineLayout &pipeline_layout,
+                                       vvl::Func bound_command, uint32_t first_set, uint32_t set_count,
+                                       const VkDescriptorSet *pDescriptorSets,
+                                       std::shared_ptr<vvl::DescriptorSet> &push_descriptor_set, uint32_t dynamic_offset_count,
+                                       const uint32_t *p_dynamic_offsets);
 
-    void UpdateLastBoundDescriptorBuffers(VkPipelineBindPoint pipeline_bind_point, const PIPELINE_LAYOUT_STATE &pipeline_layout,
+    void UpdateLastBoundDescriptorBuffers(VkPipelineBindPoint pipeline_bind_point, const vvl::PipelineLayout &pipeline_layout,
                                           uint32_t first_set, uint32_t set_count, const uint32_t *buffer_indicies,
                                           const VkDeviceSize *buffer_offsets);
 
-    void PushDescriptorSetState(VkPipelineBindPoint pipelineBindPoint, const PIPELINE_LAYOUT_STATE &pipeline_layout, uint32_t set,
-                                uint32_t descriptorWriteCount, const VkWriteDescriptorSet *pDescriptorWrites);
+    void PushDescriptorSetState(VkPipelineBindPoint pipelineBindPoint, const vvl::PipelineLayout &pipeline_layout,
+                                vvl::Func bound_command, uint32_t set, uint32_t descriptorWriteCount,
+                                const VkWriteDescriptorSet *pDescriptorWrites);
 
     void UpdateDrawCmd(Func command);
     void UpdateDispatchCmd(Func command);
@@ -557,8 +650,8 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
 
     virtual void RecordCmd(Func command);
     void RecordStateCmd(Func command, CBDynamicState dynamic_state);
-    void RecordStateCmd(Func command, CBDynamicFlags const &state_bits);
-    void RecordTransferCmd(Func command, std::shared_ptr<BINDABLE> &&buf1, std::shared_ptr<BINDABLE> &&buf2 = nullptr);
+    void RecordDynamicState(CBDynamicState dynamic_state);
+    void RecordTransferCmd(Func command, std::shared_ptr<Bindable> &&buf1, std::shared_ptr<Bindable> &&buf2 = nullptr);
     void RecordSetEvent(Func command, VkEvent event, VkPipelineStageFlags2KHR stageMask);
     void RecordResetEvent(Func command, VkEvent event, VkPipelineStageFlags2KHR stageMask);
     virtual void RecordWaitEvents(Func command, uint32_t eventCount, const VkEvent *pEvents,
@@ -568,99 +661,63 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     void RecordBarriers(uint32_t memoryBarrierCount, const VkMemoryBarrier *pMemoryBarriers, uint32_t bufferMemoryBarrierCount,
                         const VkBufferMemoryBarrier *pBufferMemoryBarriers, uint32_t imageMemoryBarrierCount,
                         const VkImageMemoryBarrier *pImageMemoryBarriers);
-    void RecordBarriers(const VkDependencyInfoKHR &dep_info);
+    void RecordBarriers(const VkDependencyInfo &dep_info);
 
-    void SetImageViewLayout(const IMAGE_VIEW_STATE &view_state, VkImageLayout layout, VkImageLayout layoutStencil);
-    void SetImageViewInitialLayout(const IMAGE_VIEW_STATE &view_state, VkImageLayout layout);
+    void SetImageViewLayout(const vvl::ImageView &view_state, VkImageLayout layout, VkImageLayout layoutStencil);
+    void SetImageViewInitialLayout(const vvl::ImageView &view_state, VkImageLayout layout);
 
-    void SetImageLayout(const IMAGE_STATE &image_state, const VkImageSubresourceRange &image_subresource_range,
-                        VkImageLayout layout, VkImageLayout expected_layout = kInvalidLayout);
-    void SetImageLayout(const IMAGE_STATE &image_state, const VkImageSubresourceLayers &image_subresource_layers,
+    void SetImageLayout(const vvl::Image &image_state, const VkImageSubresourceRange &image_subresource_range, VkImageLayout layout,
+                        VkImageLayout expected_layout = kInvalidLayout);
+    void SetImageLayout(const vvl::Image &image_state, const VkImageSubresourceLayers &image_subresource_layers,
                         VkImageLayout layout);
     void SetImageInitialLayout(VkImage image, const VkImageSubresourceRange &range, VkImageLayout layout);
-    void SetImageInitialLayout(const IMAGE_STATE &image_state, const VkImageSubresourceRange &range, VkImageLayout layout);
-    void SetImageInitialLayout(const IMAGE_STATE &image_state, const VkImageSubresourceLayers &layers, VkImageLayout layout);
+    void SetImageInitialLayout(const vvl::Image &image_state, const VkImageSubresourceRange &range, VkImageLayout layout);
+    void SetImageInitialLayout(const vvl::Image &image_state, const VkImageSubresourceLayers &layers, VkImageLayout layout);
 
-    void Submit(uint32_t perf_submit_pass);
+    void Submit(VkQueue queue, uint32_t perf_submit_pass, const Location &loc);
     void Retire(uint32_t perf_submit_pass, const std::function<bool(const QueryObject &)> &is_query_updated_after);
 
-    uint32_t GetDynamicColorAttachmentCount() const {
-        if (activeRenderPass) {
-            if (activeRenderPass->use_dynamic_rendering_inherited) {
-                return activeRenderPass->inheritance_rendering_info.colorAttachmentCount;
-            }
-            if (activeRenderPass->use_dynamic_rendering) {
-                return activeRenderPass->dynamic_rendering_begin_rendering_info.colorAttachmentCount;
-            }
-        }
-        return 0;
-    }
-    bool IsValidDynamicColorAttachmentImageIndex(uint32_t index) const { return index < GetDynamicColorAttachmentCount(); }
+    uint32_t GetDynamicColorAttachmentCount() const;
     uint32_t GetDynamicColorAttachmentImageIndex(uint32_t index) const { return index; }
     uint32_t GetDynamicColorResolveAttachmentImageIndex(uint32_t index) const { return index + GetDynamicColorAttachmentCount(); }
     uint32_t GetDynamicDepthAttachmentImageIndex() const { return 2 * GetDynamicColorAttachmentCount(); }
     uint32_t GetDynamicDepthResolveAttachmentImageIndex() const { return 2 * GetDynamicColorAttachmentCount() + 1; }
     uint32_t GetDynamicStencilAttachmentImageIndex() const { return 2 * GetDynamicColorAttachmentCount() + 2; }
     uint32_t GetDynamicStencilResolveAttachmentImageIndex() const { return 2 * GetDynamicColorAttachmentCount() + 3; }
-    bool HasValidDynamicDepthAttachment() const {
-        if (activeRenderPass) {
-            if (activeRenderPass->use_dynamic_rendering_inherited) {
-                return activeRenderPass->inheritance_rendering_info.depthAttachmentFormat != VK_FORMAT_UNDEFINED;
-            }
-            if (activeRenderPass->use_dynamic_rendering) {
-                return activeRenderPass->dynamic_rendering_begin_rendering_info.pDepthAttachment != nullptr;
-            }
-        }
-        return false;
-    }
-    bool HasValidDynamicStencilAttachment() const {
-        if (activeRenderPass) {
-            if (activeRenderPass->use_dynamic_rendering_inherited) {
-                return activeRenderPass->inheritance_rendering_info.stencilAttachmentFormat != VK_FORMAT_UNDEFINED;
-            }
-            if (activeRenderPass->use_dynamic_rendering) {
-                return activeRenderPass->dynamic_rendering_begin_rendering_info.pStencilAttachment != nullptr;
-            }
-        }
-        return false;
-    }
-    bool HasDynamicDualSourceBlend(uint32_t attachmentCount) const {
-        if (dynamic_state_value.color_blend_enabled.any()) {
-            if (dynamic_state_status.cb[CB_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT]) {
-                for (uint32_t i = 0; i < dynamic_state_value.color_blend_equations.size() && i < attachmentCount; ++i) {
-                    const auto &color_blend_equation = dynamic_state_value.color_blend_equations[i];
-                    if (IsSecondaryColorInputBlendFactor(color_blend_equation.srcColorBlendFactor) ||
-                        IsSecondaryColorInputBlendFactor(color_blend_equation.dstColorBlendFactor) ||
-                        IsSecondaryColorInputBlendFactor(color_blend_equation.srcAlphaBlendFactor) ||
-                        IsSecondaryColorInputBlendFactor(color_blend_equation.dstAlphaBlendFactor)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
+    bool HasValidDynamicDepthAttachment() const;
+    bool HasValidDynamicStencilAttachment() const;
+    bool HasExternalFormatResolveAttachment() const;
 
-    inline void BindPipeline(LvlBindPoint bind_point, PIPELINE_STATE *pipe_state) {
+    inline void BindPipeline(LvlBindPoint bind_point, vvl::Pipeline *pipe_state) {
         lastBound[bind_point].pipeline_state = pipe_state;
     }
-    void BindShader(VkShaderStageFlagBits shader_stage, SHADER_OBJECT_STATE *shader_object_state) {
-        auto &lastBoundState = lastBound[ConvertToPipelineBindPoint(shader_stage)];
-        const auto stage_index = static_cast<uint32_t>(ConvertToShaderObjectStage(shader_stage));
-        lastBoundState.shader_object_bound[stage_index] = true;
-        lastBoundState.shader_object_states[stage_index] = shader_object_state;
-    }
+    void BindShader(VkShaderStageFlagBits shader_stage, vvl::ShaderObject *shader_object_state);
 
-    bool IsPrimary() const { return createInfo.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY; }
-    void BeginLabel() { ++label_stack_depth_; }
-    void EndLabel() { --label_stack_depth_; }
-    int LabelStackDepth() const { return label_stack_depth_; }
+    bool IsPrimary() const { return allocate_info.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY; }
+    bool IsSecondary() const { return allocate_info.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY; }
+
+    void BeginLabel(const char *label_name);
+    void EndLabel();
+    int32_t GetLabelStackDepth() const { return label_stack_depth_; }
+
+    const std::vector<LabelCommand> &GetLabelCommands() const { return label_commands_; }
+
+    // Applies label commands to the label_stack: for "begin label" command it pushes
+    // a label on the stack, and for the "end label" command it removes the top label.
+    static void ReplayLabelCommands(const vvl::span<const LabelCommand> &label_commands, std::vector<std::string> &label_stack);
+    // Computes debug region by replaying given commands on top initial label stack.
+    static std::string GetDebugRegionName(const std::vector<LabelCommand> &label_commands, uint32_t label_command_index,
+                                          const std::vector<std::string> &initial_label_stack = {});
 
   private:
     void ResetCBState();
 
-    // Keep track of how many CmdBeginDebugUtilsLabelEXT calls have been made without a matching CmdEndDebugUtilsLabelEXT
-    int label_stack_depth_ = 0;
+    // Keep track of how many CmdBeginDebugUtilsLabelEXT calls have been made without a matching CmdEndDebugUtilsLabelEXT.
+    // Negative value for a secondary command buffer indicates invalid state.
+    // Negative value for a primary command buffer is allowed. Validation is done at submit time accross all command buffers.
+    int32_t label_stack_depth_ = 0;
+    // Used during sumbit time validation.
+    std::vector<LabelCommand> label_commands_;
 
     uint32_t active_subpass_;
     // Stores rasterization samples count obtained from the first pipeline with a pMultisampleState in the active subpass,
@@ -668,33 +725,10 @@ class CMD_BUFFER_STATE : public REFCOUNTED_NODE {
     std::optional<VkSampleCountFlagBits> active_subpass_sample_count_;
 
   protected:
-    void NotifyInvalidate(const BASE_NODE::NodeList &invalid_nodes, bool unlink) override;
+    void NotifyInvalidate(const StateObject::NodeList &invalid_nodes, bool unlink) override;
     void UpdateAttachmentsView(const VkRenderPassBeginInfo *pRenderPassBegin);
+    void EnqueueUpdateVideoInlineQueries(const VkVideoInlineQueryInfoKHR &query_info);
     void UnbindResources();
 };
 
-// specializations for barriers that cannot do queue family ownership transfers
-template <>
-inline bool CMD_BUFFER_STATE::IsReleaseOp(const sync_utils::MemoryBarrier &barrier) const {
-    return false;
-}
-template <>
-inline bool CMD_BUFFER_STATE::IsReleaseOp(const VkMemoryBarrier &barrier) const {
-    return false;
-}
-template <>
-inline bool CMD_BUFFER_STATE::IsReleaseOp(const VkMemoryBarrier2KHR &barrier) const {
-    return false;
-}
-template <>
-inline bool CMD_BUFFER_STATE::IsAcquireOp(const sync_utils::MemoryBarrier &barrier) const {
-    return false;
-}
-template <>
-inline bool CMD_BUFFER_STATE::IsAcquireOp(const VkMemoryBarrier &barrier) const {
-    return false;
-}
-template <>
-inline bool CMD_BUFFER_STATE::IsAcquireOp(const VkMemoryBarrier2KHR &barrier) const {
-    return false;
-}
+}  // namespace vvl

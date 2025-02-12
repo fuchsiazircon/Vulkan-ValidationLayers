@@ -3,9 +3,9 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,11 +21,6 @@
  ****************************************************************************/
 
 // NOLINTBEGIN
-
-#pragma once
-#include <vulkan/vulkan_core.h>
-#include "containers/custom_containers.h"
-#include "error_message/record_object.h"
 void PostCallRecordCreateInstance(const VkInstanceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator,
                                   VkInstance* pInstance, const RecordObject& record_obj) override;
 
@@ -132,7 +127,7 @@ void PostCallRecordCreateImageView(VkDevice device, const VkImageViewCreateInfo*
 
 void PostCallRecordCreateShaderModule(VkDevice device, const VkShaderModuleCreateInfo* pCreateInfo,
                                       const VkAllocationCallbacks* pAllocator, VkShaderModule* pShaderModule,
-                                      const RecordObject& record_obj, void* state_data) override;
+                                      const RecordObject& record_obj, chassis::CreateShaderModule& chassis_state) override;
 
 void PostCallRecordCreatePipelineCache(VkDevice device, const VkPipelineCacheCreateInfo* pCreateInfo,
                                        const VkAllocationCallbacks* pAllocator, VkPipelineCache* pPipelineCache,
@@ -147,11 +142,13 @@ void PostCallRecordMergePipelineCaches(VkDevice device, VkPipelineCache dstCache
 void PostCallRecordCreateGraphicsPipelines(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount,
                                            const VkGraphicsPipelineCreateInfo* pCreateInfos,
                                            const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines,
-                                           const RecordObject& record_obj, void* state_data) override;
+                                           const RecordObject& record_obj, PipelineStates& pipeline_states,
+                                           chassis::CreateGraphicsPipelines& chassis_state) override;
 
 void PostCallRecordCreateComputePipelines(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount,
                                           const VkComputePipelineCreateInfo* pCreateInfos, const VkAllocationCallbacks* pAllocator,
-                                          VkPipeline* pPipelines, const RecordObject& record_obj, void* state_data) override;
+                                          VkPipeline* pPipelines, const RecordObject& record_obj, PipelineStates& pipeline_states,
+                                          chassis::CreateComputePipelines& chassis_state) override;
 
 void PostCallRecordCreatePipelineLayout(VkDevice device, const VkPipelineLayoutCreateInfo* pCreateInfo,
                                         const VkAllocationCallbacks* pAllocator, VkPipelineLayout* pPipelineLayout,
@@ -170,7 +167,7 @@ void PostCallRecordCreateDescriptorPool(VkDevice device, const VkDescriptorPoolC
 
 void PostCallRecordAllocateDescriptorSets(VkDevice device, const VkDescriptorSetAllocateInfo* pAllocateInfo,
                                           VkDescriptorSet* pDescriptorSets, const RecordObject& record_obj,
-                                          void* state_data) override;
+                                          vvl::AllocateDescriptorSetsData& chassis_state) override;
 
 void PostCallRecordCreateFramebuffer(VkDevice device, const VkFramebufferCreateInfo* pCreateInfo,
                                      const VkAllocationCallbacks* pAllocator, VkFramebuffer* pFramebuffer,
@@ -248,6 +245,25 @@ void PostCallRecordSetPrivateData(VkDevice device, VkObjectType objectType, uint
 
 void PostCallRecordQueueSubmit2(VkQueue queue, uint32_t submitCount, const VkSubmitInfo2* pSubmits, VkFence fence,
                                 const RecordObject& record_obj) override;
+
+void PostCallRecordMapMemory2(VkDevice device, const VkMemoryMapInfo* pMemoryMapInfo, void** ppData,
+                              const RecordObject& record_obj) override;
+
+void PostCallRecordUnmapMemory2(VkDevice device, const VkMemoryUnmapInfo* pMemoryUnmapInfo,
+                                const RecordObject& record_obj) override;
+
+void PostCallRecordCopyMemoryToImage(VkDevice device, const VkCopyMemoryToImageInfo* pCopyMemoryToImageInfo,
+                                     const RecordObject& record_obj) override;
+
+void PostCallRecordCopyImageToMemory(VkDevice device, const VkCopyImageToMemoryInfo* pCopyImageToMemoryInfo,
+                                     const RecordObject& record_obj) override;
+
+void PostCallRecordCopyImageToImage(VkDevice device, const VkCopyImageToImageInfo* pCopyImageToImageInfo,
+                                    const RecordObject& record_obj) override;
+
+void PostCallRecordTransitionImageLayout(VkDevice device, uint32_t transitionCount,
+                                         const VkHostImageLayoutTransitionInfo* pTransitions,
+                                         const RecordObject& record_obj) override;
 
 void PostCallRecordGetPhysicalDeviceSurfaceSupportKHR(VkPhysicalDevice physicalDevice, uint32_t queueFamilyIndex,
                                                       VkSurfaceKHR surface, VkBool32* pSupported,
@@ -399,8 +415,6 @@ void PostCallRecordEnumeratePhysicalDeviceGroupsKHR(VkInstance instance, uint32_
 void PostCallRecordGetMemoryWin32HandleKHR(VkDevice device, const VkMemoryGetWin32HandleInfoKHR* pGetWin32HandleInfo,
                                            HANDLE* pHandle, const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordGetMemoryWin32HandlePropertiesKHR(VkDevice device, VkExternalMemoryHandleTypeFlagBits handleType, HANDLE handle,
                                                      VkMemoryWin32HandlePropertiesKHR* pMemoryWin32HandleProperties,
                                                      const RecordObject& record_obj) override;
@@ -417,8 +431,6 @@ void PostCallRecordImportSemaphoreWin32HandleKHR(VkDevice device,
                                                  const VkImportSemaphoreWin32HandleInfoKHR* pImportSemaphoreWin32HandleInfo,
                                                  const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordGetSemaphoreWin32HandleKHR(VkDevice device, const VkSemaphoreGetWin32HandleInfoKHR* pGetWin32HandleInfo,
                                               HANDLE* pHandle, const RecordObject& record_obj) override;
 
@@ -444,8 +456,6 @@ void PostCallRecordGetSwapchainStatusKHR(VkDevice device, VkSwapchainKHR swapcha
 void PostCallRecordImportFenceWin32HandleKHR(VkDevice device, const VkImportFenceWin32HandleInfoKHR* pImportFenceWin32HandleInfo,
                                              const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordGetFenceWin32HandleKHR(VkDevice device, const VkFenceGetWin32HandleInfoKHR* pGetWin32HandleInfo, HANDLE* pHandle,
                                           const RecordObject& record_obj) override;
 
@@ -536,28 +546,46 @@ void PostCallRecordGetPipelineExecutableInternalRepresentationsKHR(
     VkDevice device, const VkPipelineExecutableInfoKHR* pExecutableInfo, uint32_t* pInternalRepresentationCount,
     VkPipelineExecutableInternalRepresentationKHR* pInternalRepresentations, const RecordObject& record_obj) override;
 
-void PostCallRecordMapMemory2KHR(VkDevice device, const VkMemoryMapInfoKHR* pMemoryMapInfo, void** ppData,
+void PostCallRecordMapMemory2KHR(VkDevice device, const VkMemoryMapInfo* pMemoryMapInfo, void** ppData,
                                  const RecordObject& record_obj) override;
 
-#ifdef VK_ENABLE_BETA_EXTENSIONS
+void PostCallRecordUnmapMemory2KHR(VkDevice device, const VkMemoryUnmapInfo* pMemoryUnmapInfo,
+                                   const RecordObject& record_obj) override;
+
 void PostCallRecordGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
     VkPhysicalDevice physicalDevice, const VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR* pQualityLevelInfo,
     VkVideoEncodeQualityLevelPropertiesKHR* pQualityLevelProperties, const RecordObject& record_obj) override;
 
-#endif  // VK_ENABLE_BETA_EXTENSIONS
-#ifdef VK_ENABLE_BETA_EXTENSIONS
 void PostCallRecordGetEncodedVideoSessionParametersKHR(VkDevice device,
                                                        const VkVideoEncodeSessionParametersGetInfoKHR* pVideoSessionParametersInfo,
                                                        VkVideoEncodeSessionParametersFeedbackInfoKHR* pFeedbackInfo,
                                                        size_t* pDataSize, void* pData, const RecordObject& record_obj) override;
 
-#endif  // VK_ENABLE_BETA_EXTENSIONS
 void PostCallRecordQueueSubmit2KHR(VkQueue queue, uint32_t submitCount, const VkSubmitInfo2* pSubmits, VkFence fence,
                                    const RecordObject& record_obj) override;
+
+void PostCallRecordCreatePipelineBinariesKHR(VkDevice device, const VkPipelineBinaryCreateInfoKHR* pCreateInfo,
+                                             const VkAllocationCallbacks* pAllocator, VkPipelineBinaryHandlesInfoKHR* pBinaries,
+                                             const RecordObject& record_obj) override;
+
+void PostCallRecordGetPipelineKeyKHR(VkDevice device, const VkPipelineCreateInfoKHR* pPipelineCreateInfo,
+                                     VkPipelineBinaryKeyKHR* pPipelineKey, const RecordObject& record_obj) override;
+
+void PostCallRecordGetPipelineBinaryDataKHR(VkDevice device, const VkPipelineBinaryDataInfoKHR* pInfo,
+                                            VkPipelineBinaryKeyKHR* pPipelineBinaryKey, size_t* pPipelineBinaryDataSize,
+                                            void* pPipelineBinaryData, const RecordObject& record_obj) override;
 
 void PostCallRecordGetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDevice, uint32_t* pPropertyCount,
                                                                    VkCooperativeMatrixPropertiesKHR* pProperties,
                                                                    const RecordObject& record_obj) override;
+
+void PostCallRecordGetPhysicalDeviceCalibrateableTimeDomainsKHR(VkPhysicalDevice physicalDevice, uint32_t* pTimeDomainCount,
+                                                                VkTimeDomainKHR* pTimeDomains,
+                                                                const RecordObject& record_obj) override;
+
+void PostCallRecordGetCalibratedTimestampsKHR(VkDevice device, uint32_t timestampCount,
+                                              const VkCalibratedTimestampInfoKHR* pTimestampInfos, uint64_t* pTimestamps,
+                                              uint64_t* pMaxDeviation, const RecordObject& record_obj) override;
 
 void PostCallRecordCreateDebugReportCallbackEXT(VkInstance instance, const VkDebugReportCallbackCreateInfoEXT* pCreateInfo,
                                                 const VkAllocationCallbacks* pAllocator, VkDebugReportCallbackEXT* pCallback,
@@ -610,8 +638,6 @@ void PostCallRecordCreateViSurfaceNN(VkInstance instance, const VkViSurfaceCreat
 void PostCallRecordAcquireXlibDisplayEXT(VkPhysicalDevice physicalDevice, Display* dpy, VkDisplayKHR display,
                                          const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_XLIB_XRANDR_EXT
-#ifdef VK_USE_PLATFORM_XLIB_XRANDR_EXT
 void PostCallRecordGetRandROutputDisplayEXT(VkPhysicalDevice physicalDevice, Display* dpy, RROutput rrOutput,
                                             VkDisplayKHR* pDisplay, const RecordObject& record_obj) override;
 
@@ -669,8 +695,6 @@ void PostCallRecordGetAndroidHardwareBufferPropertiesANDROID(VkDevice device, co
                                                              VkAndroidHardwareBufferPropertiesANDROID* pProperties,
                                                              const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_ANDROID_KHR
-#ifdef VK_USE_PLATFORM_ANDROID_KHR
 void PostCallRecordGetMemoryAndroidHardwareBufferANDROID(VkDevice device, const VkMemoryGetAndroidHardwareBufferInfoANDROID* pInfo,
                                                          struct AHardwareBuffer** pBuffer, const RecordObject& record_obj) override;
 
@@ -681,14 +705,10 @@ void PostCallRecordCreateExecutionGraphPipelinesAMDX(VkDevice device, VkPipeline
                                                      const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines,
                                                      const RecordObject& record_obj) override;
 
-#endif  // VK_ENABLE_BETA_EXTENSIONS
-#ifdef VK_ENABLE_BETA_EXTENSIONS
 void PostCallRecordGetExecutionGraphPipelineScratchSizeAMDX(VkDevice device, VkPipeline executionGraph,
                                                             VkExecutionGraphPipelineScratchSizeAMDX* pSizeInfo,
                                                             const RecordObject& record_obj) override;
 
-#endif  // VK_ENABLE_BETA_EXTENSIONS
-#ifdef VK_ENABLE_BETA_EXTENSIONS
 void PostCallRecordGetExecutionGraphPipelineNodeIndexAMDX(VkDevice device, VkPipeline executionGraph,
                                                           const VkPipelineShaderStageNodeCreateInfoAMDX* pNodeInfo,
                                                           uint32_t* pNodeIndex, const RecordObject& record_obj) override;
@@ -710,7 +730,8 @@ void PostCallRecordBindAccelerationStructureMemoryNV(VkDevice device, uint32_t b
 void PostCallRecordCreateRayTracingPipelinesNV(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount,
                                                const VkRayTracingPipelineCreateInfoNV* pCreateInfos,
                                                const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines,
-                                               const RecordObject& record_obj, void* state_data) override;
+                                               const RecordObject& record_obj, PipelineStates& pipeline_states,
+                                               chassis::CreateRayTracingPipelinesNV& chassis_state) override;
 
 void PostCallRecordGetRayTracingShaderGroupHandlesKHR(VkDevice device, VkPipeline pipeline, uint32_t firstGroup,
                                                       uint32_t groupCount, size_t dataSize, void* pData,
@@ -731,11 +752,11 @@ void PostCallRecordGetMemoryHostPointerPropertiesEXT(VkDevice device, VkExternal
                                                      const RecordObject& record_obj) override;
 
 void PostCallRecordGetPhysicalDeviceCalibrateableTimeDomainsEXT(VkPhysicalDevice physicalDevice, uint32_t* pTimeDomainCount,
-                                                                VkTimeDomainEXT* pTimeDomains,
+                                                                VkTimeDomainKHR* pTimeDomains,
                                                                 const RecordObject& record_obj) override;
 
 void PostCallRecordGetCalibratedTimestampsEXT(VkDevice device, uint32_t timestampCount,
-                                              const VkCalibratedTimestampInfoEXT* pTimestampInfos, uint64_t* pTimestamps,
+                                              const VkCalibratedTimestampInfoKHR* pTimestampInfos, uint64_t* pTimestamps,
                                               uint64_t* pMaxDeviation, const RecordObject& record_obj) override;
 
 void PostCallRecordInitializePerformanceApiINTEL(VkDevice device, const VkInitializePerformanceApiInfoINTEL* pInitializeInfo,
@@ -796,18 +817,12 @@ void PostCallRecordGetPhysicalDeviceSurfacePresentModes2EXT(VkPhysicalDevice phy
                                                             uint32_t* pPresentModeCount, VkPresentModeKHR* pPresentModes,
                                                             const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordAcquireFullScreenExclusiveModeEXT(VkDevice device, VkSwapchainKHR swapchain,
                                                      const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordReleaseFullScreenExclusiveModeEXT(VkDevice device, VkSwapchainKHR swapchain,
                                                      const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordGetDeviceGroupSurfacePresentModes2EXT(VkDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* pSurfaceInfo,
                                                          VkDeviceGroupPresentModeFlagsKHR* pModes,
                                                          const RecordObject& record_obj) override;
@@ -817,17 +832,17 @@ void PostCallRecordCreateHeadlessSurfaceEXT(VkInstance instance, const VkHeadles
                                             const VkAllocationCallbacks* pAllocator, VkSurfaceKHR* pSurface,
                                             const RecordObject& record_obj) override;
 
-void PostCallRecordCopyMemoryToImageEXT(VkDevice device, const VkCopyMemoryToImageInfoEXT* pCopyMemoryToImageInfo,
+void PostCallRecordCopyMemoryToImageEXT(VkDevice device, const VkCopyMemoryToImageInfo* pCopyMemoryToImageInfo,
                                         const RecordObject& record_obj) override;
 
-void PostCallRecordCopyImageToMemoryEXT(VkDevice device, const VkCopyImageToMemoryInfoEXT* pCopyImageToMemoryInfo,
+void PostCallRecordCopyImageToMemoryEXT(VkDevice device, const VkCopyImageToMemoryInfo* pCopyImageToMemoryInfo,
                                         const RecordObject& record_obj) override;
 
-void PostCallRecordCopyImageToImageEXT(VkDevice device, const VkCopyImageToImageInfoEXT* pCopyImageToImageInfo,
+void PostCallRecordCopyImageToImageEXT(VkDevice device, const VkCopyImageToImageInfo* pCopyImageToImageInfo,
                                        const RecordObject& record_obj) override;
 
 void PostCallRecordTransitionImageLayoutEXT(VkDevice device, uint32_t transitionCount,
-                                            const VkHostImageLayoutTransitionInfoEXT* pTransitions,
+                                            const VkHostImageLayoutTransitionInfo* pTransitions,
                                             const RecordObject& record_obj) override;
 
 void PostCallRecordReleaseSwapchainImagesEXT(VkDevice device, const VkReleaseSwapchainImagesInfoEXT* pReleaseInfo,
@@ -850,6 +865,17 @@ void PostCallRecordCreatePrivateDataSlotEXT(VkDevice device, const VkPrivateData
 
 void PostCallRecordSetPrivateDataEXT(VkDevice device, VkObjectType objectType, uint64_t objectHandle,
                                      VkPrivateDataSlot privateDataSlot, uint64_t data, const RecordObject& record_obj) override;
+
+void PostCallRecordCreateCudaModuleNV(VkDevice device, const VkCudaModuleCreateInfoNV* pCreateInfo,
+                                      const VkAllocationCallbacks* pAllocator, VkCudaModuleNV* pModule,
+                                      const RecordObject& record_obj) override;
+
+void PostCallRecordGetCudaModuleCacheNV(VkDevice device, VkCudaModuleNV module, size_t* pCacheSize, void* pCacheData,
+                                        const RecordObject& record_obj) override;
+
+void PostCallRecordCreateCudaFunctionNV(VkDevice device, const VkCudaFunctionCreateInfoNV* pCreateInfo,
+                                        const VkAllocationCallbacks* pAllocator, VkCudaFunctionNV* pFunction,
+                                        const RecordObject& record_obj) override;
 
 void PostCallRecordGetBufferOpaqueCaptureDescriptorDataEXT(VkDevice device, const VkBufferCaptureDescriptorDataInfoEXT* pInfo,
                                                            void* pData, const RecordObject& record_obj) override;
@@ -874,8 +900,6 @@ void PostCallRecordGetDeviceFaultInfoEXT(VkDevice device, VkDeviceFaultCountsEXT
 void PostCallRecordAcquireWinrtDisplayNV(VkPhysicalDevice physicalDevice, VkDisplayKHR display,
                                          const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_WIN32_KHR
-#ifdef VK_USE_PLATFORM_WIN32_KHR
 void PostCallRecordGetWinrtDisplayNV(VkPhysicalDevice physicalDevice, uint32_t deviceRelativeId, VkDisplayKHR* pDisplay,
                                      const RecordObject& record_obj) override;
 
@@ -890,45 +914,31 @@ void PostCallRecordCreateDirectFBSurfaceEXT(VkInstance instance, const VkDirectF
 void PostCallRecordGetMemoryZirconHandleFUCHSIA(VkDevice device, const VkMemoryGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
                                                 zx_handle_t* pZirconHandle, const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordGetMemoryZirconHandlePropertiesFUCHSIA(VkDevice device, VkExternalMemoryHandleTypeFlagBits handleType,
                                                           zx_handle_t zirconHandle,
                                                           VkMemoryZirconHandlePropertiesFUCHSIA* pMemoryZirconHandleProperties,
                                                           const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordImportSemaphoreZirconHandleFUCHSIA(
     VkDevice device, const VkImportSemaphoreZirconHandleInfoFUCHSIA* pImportSemaphoreZirconHandleInfo,
     const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordGetSemaphoreZirconHandleFUCHSIA(VkDevice device,
                                                    const VkSemaphoreGetZirconHandleInfoFUCHSIA* pGetZirconHandleInfo,
                                                    zx_handle_t* pZirconHandle, const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordCreateBufferCollectionFUCHSIA(VkDevice device, const VkBufferCollectionCreateInfoFUCHSIA* pCreateInfo,
                                                  const VkAllocationCallbacks* pAllocator, VkBufferCollectionFUCHSIA* pCollection,
                                                  const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordSetBufferCollectionImageConstraintsFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection,
                                                               const VkImageConstraintsInfoFUCHSIA* pImageConstraintsInfo,
                                                               const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordSetBufferCollectionBufferConstraintsFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection,
                                                                const VkBufferConstraintsInfoFUCHSIA* pBufferConstraintsInfo,
                                                                const RecordObject& record_obj) override;
 
-#endif  // VK_USE_PLATFORM_FUCHSIA
-#ifdef VK_USE_PLATFORM_FUCHSIA
 void PostCallRecordGetBufferCollectionPropertiesFUCHSIA(VkDevice device, VkBufferCollectionFUCHSIA collection,
                                                         VkBufferCollectionPropertiesFUCHSIA* pProperties,
                                                         const RecordObject& record_obj) override;
@@ -986,7 +996,7 @@ void PostCallRecordBindOpticalFlowSessionImageNV(VkDevice device, VkOpticalFlowS
 
 void PostCallRecordCreateShadersEXT(VkDevice device, uint32_t createInfoCount, const VkShaderCreateInfoEXT* pCreateInfos,
                                     const VkAllocationCallbacks* pAllocator, VkShaderEXT* pShaders, const RecordObject& record_obj,
-                                    void* state_data) override;
+                                    chassis::ShaderObject& chassis_state) override;
 
 void PostCallRecordGetShaderBinaryDataEXT(VkDevice device, VkShaderEXT shader, size_t* pDataSize, void* pData,
                                           const RecordObject& record_obj) override;
@@ -997,14 +1007,25 @@ void PostCallRecordGetFramebufferTilePropertiesQCOM(VkDevice device, VkFramebuff
 void PostCallRecordSetLatencySleepModeNV(VkDevice device, VkSwapchainKHR swapchain, const VkLatencySleepModeInfoNV* pSleepModeInfo,
                                          const RecordObject& record_obj) override;
 
-void PostCallRecordLatencySleepNV(VkDevice device, VkSwapchainKHR swapchain, const VkLatencySleepInfoNV* pSleepInfo,
-                                  const RecordObject& record_obj) override;
-
 #ifdef VK_USE_PLATFORM_SCREEN_QNX
 void PostCallRecordGetScreenBufferPropertiesQNX(VkDevice device, const struct _screen_buffer* buffer,
                                                 VkScreenBufferPropertiesQNX* pProperties, const RecordObject& record_obj) override;
 
 #endif  // VK_USE_PLATFORM_SCREEN_QNX
+void PostCallRecordCreateIndirectCommandsLayoutEXT(VkDevice device, const VkIndirectCommandsLayoutCreateInfoEXT* pCreateInfo,
+                                                   const VkAllocationCallbacks* pAllocator,
+                                                   VkIndirectCommandsLayoutEXT* pIndirectCommandsLayout,
+                                                   const RecordObject& record_obj) override;
+
+void PostCallRecordCreateIndirectExecutionSetEXT(VkDevice device, const VkIndirectExecutionSetCreateInfoEXT* pCreateInfo,
+                                                 const VkAllocationCallbacks* pAllocator,
+                                                 VkIndirectExecutionSetEXT* pIndirectExecutionSet,
+                                                 const RecordObject& record_obj) override;
+
+void PostCallRecordGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV(
+    VkPhysicalDevice physicalDevice, uint32_t* pPropertyCount, VkCooperativeMatrixFlexibleDimensionsPropertiesNV* pProperties,
+    const RecordObject& record_obj) override;
+
 void PostCallRecordCreateAccelerationStructureKHR(VkDevice device, const VkAccelerationStructureCreateInfoKHR* pCreateInfo,
                                                   const VkAllocationCallbacks* pAllocator,
                                                   VkAccelerationStructureKHR* pAccelerationStructure,
@@ -1036,141 +1057,11 @@ void PostCallRecordCreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOpera
                                                 VkPipelineCache pipelineCache, uint32_t createInfoCount,
                                                 const VkRayTracingPipelineCreateInfoKHR* pCreateInfos,
                                                 const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines,
-                                                const RecordObject& record_obj, void* state_data) override;
+                                                const RecordObject& record_obj, PipelineStates& pipeline_states,
+                                                std::shared_ptr<chassis::CreateRayTracingPipelinesKHR> chassis_state) override;
 
 void PostCallRecordGetRayTracingCaptureReplayShaderGroupHandlesKHR(VkDevice device, VkPipeline pipeline, uint32_t firstGroup,
                                                                    uint32_t groupCount, size_t dataSize, void* pData,
                                                                    const RecordObject& record_obj) override;
-
-const vvl::unordered_map<std::string, DeprecationData> deprecated_extensions = {
-    {"VK_KHR_sampler_mirror_clamp_to_edge", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_dynamic_rendering", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_multiview", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_get_physical_device_properties2", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_device_group", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_shader_draw_parameters", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_maintenance1", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_device_group_creation", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_external_memory_capabilities", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_external_memory", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_external_semaphore_capabilities", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_external_semaphore", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_shader_float16_int8", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_16bit_storage", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_descriptor_update_template", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_imageless_framebuffer", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_create_renderpass2", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_external_fence_capabilities", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_external_fence", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_maintenance2", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_variable_pointers", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_dedicated_allocation", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_storage_buffer_storage_class", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_relaxed_block_layout", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_get_memory_requirements2", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_image_format_list", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_sampler_ycbcr_conversion", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_bind_memory2", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_maintenance3", {kExtPromoted, "VK_VERSION_1_1"}},
-    {"VK_KHR_draw_indirect_count", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_shader_subgroup_extended_types", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_8bit_storage", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_shader_atomic_int64", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_driver_properties", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_shader_float_controls", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_depth_stencil_resolve", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_timeline_semaphore", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_vulkan_memory_model", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_shader_terminate_invocation", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_spirv_1_4", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_separate_depth_stencil_layouts", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_uniform_buffer_standard_layout", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_buffer_device_address", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_KHR_shader_integer_dot_product", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_shader_non_semantic_info", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_synchronization2", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_zero_initialize_workgroup_memory", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_copy_commands2", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_format_feature_flags2", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_KHR_maintenance4", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_debug_report", {kExtDeprecated, "VK_EXT_debug_utils"}},
-    {"VK_NV_glsl_shader", {kExtDeprecated, ""}},
-    {"VK_EXT_debug_marker", {kExtPromoted, "VK_EXT_debug_utils"}},
-    {"VK_NV_dedicated_allocation", {kExtDeprecated, "VK_KHR_dedicated_allocation"}},
-    {"VK_AMD_draw_indirect_count", {kExtPromoted, "VK_KHR_draw_indirect_count"}},
-    {"VK_AMD_negative_viewport_height", {kExtObsoleted, "VK_KHR_maintenance1"}},
-    {"VK_AMD_gpu_shader_half_float", {kExtDeprecated, "VK_KHR_shader_float16_int8"}},
-    {"VK_IMG_format_pvrtc", {kExtDeprecated, ""}},
-    {"VK_NV_external_memory_capabilities", {kExtDeprecated, "VK_KHR_external_memory_capabilities"}},
-    {"VK_NV_external_memory", {kExtDeprecated, "VK_KHR_external_memory"}},
-    {"VK_NV_external_memory_win32", {kExtDeprecated, "VK_KHR_external_memory_win32"}},
-    {"VK_NV_win32_keyed_mutex", {kExtPromoted, "VK_KHR_win32_keyed_mutex"}},
-    {"VK_EXT_validation_flags", {kExtDeprecated, "VK_EXT_validation_features"}},
-    {"VK_EXT_shader_subgroup_ballot", {kExtDeprecated, "VK_VERSION_1_2"}},
-    {"VK_EXT_shader_subgroup_vote", {kExtDeprecated, "VK_VERSION_1_1"}},
-    {"VK_EXT_texture_compression_astc_hdr", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_MVK_ios_surface", {kExtDeprecated, "VK_EXT_metal_surface"}},
-    {"VK_MVK_macos_surface", {kExtDeprecated, "VK_EXT_metal_surface"}},
-    {"VK_EXT_sampler_filter_minmax", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_AMD_gpu_shader_int16", {kExtDeprecated, "VK_KHR_shader_float16_int8"}},
-    {"VK_EXT_inline_uniform_block", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_descriptor_indexing", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_EXT_shader_viewport_index_layer", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_EXT_global_priority", {kExtPromoted, "VK_KHR_global_priority"}},
-    {"VK_EXT_pipeline_creation_feedback", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_NV_fragment_shader_barycentric", {kExtPromoted, "VK_KHR_fragment_shader_barycentric"}},
-    {"VK_EXT_scalar_block_layout", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_EXT_subgroup_size_control", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_buffer_device_address", {kExtDeprecated, "VK_KHR_buffer_device_address"}},
-    {"VK_EXT_tooling_info", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_separate_stencil_usage", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_EXT_host_query_reset", {kExtPromoted, "VK_VERSION_1_2"}},
-    {"VK_EXT_extended_dynamic_state", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_shader_demote_to_helper_invocation", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_texel_buffer_alignment", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_private_data", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_pipeline_creation_cache_control", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_ycbcr_2plane_444_formats", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_image_robustness", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_4444_formats", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_ARM_rasterization_order_attachment_access", {kExtPromoted, "VK_EXT_rasterization_order_attachment_access"}},
-    {"VK_VALVE_mutable_descriptor_type", {kExtPromoted, "VK_EXT_mutable_descriptor_type"}},
-    {"VK_EXT_extended_dynamic_state2", {kExtPromoted, "VK_VERSION_1_3"}},
-    {"VK_EXT_global_priority_query", {kExtPromoted, "VK_KHR_global_priority"}},
-};
-const vvl::unordered_map<std::string, std::string> special_use_extensions = {
-    {"VK_KHR_performance_query", "devtools"},
-    {"VK_KHR_pipeline_executable_properties", "devtools"},
-    {"VK_EXT_debug_report", "debugging"},
-    {"VK_EXT_debug_marker", "debugging"},
-    {"VK_EXT_transform_feedback", "glemulation, d3demulation, devtools"},
-    {"VK_AMD_shader_info", "devtools"},
-    {"VK_EXT_validation_flags", "debugging"},
-    {"VK_EXT_depth_clip_enable", "d3demulation"},
-    {"VK_EXT_debug_utils", "debugging"},
-    {"VK_AMD_buffer_marker", "devtools"},
-    {"VK_EXT_pipeline_creation_feedback", "devtools"},
-    {"VK_INTEL_performance_query", "devtools"},
-    {"VK_EXT_validation_features", "debugging"},
-    {"VK_EXT_provoking_vertex", "glemulation"},
-    {"VK_EXT_line_rasterization", "cadsupport"},
-    {"VK_EXT_depth_bias_control", "d3demulation"},
-    {"VK_EXT_device_memory_report", "devtools"},
-    {"VK_EXT_custom_border_color", "glemulation, d3demulation"},
-    {"VK_VALVE_mutable_descriptor_type", "d3demulation"},
-    {"VK_EXT_device_address_binding_report", "debugging, devtools"},
-    {"VK_EXT_depth_clip_control", "glemulation"},
-    {"VK_EXT_primitive_topology_list_restart", "glemulation"},
-    {"VK_EXT_primitives_generated_query", "glemulation"},
-    {"VK_EXT_image_2d_view_of_3d", "glemulation"},
-    {"VK_EXT_border_color_swizzle", "glemulation, d3demulation"},
-    {"VK_EXT_image_sliced_view_of_3d", "d3demulation"},
-    {"VK_VALVE_descriptor_set_host_mapping", "d3demulation"},
-    {"VK_EXT_non_seamless_cube_map", "d3demulation, glemulation"},
-    {"VK_GOOGLE_surfaceless_query", "glemulation"},
-    {"VK_EXT_legacy_dithering", "glemulation"},
-    {"VK_ANDROID_external_format_resolve", "glemulation"},
-    {"VK_EXT_mutable_descriptor_type", "d3demulation"},
-};
 
 // NOLINTEND

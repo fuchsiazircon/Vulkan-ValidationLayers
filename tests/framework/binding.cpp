@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+ * Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,7 +28,7 @@
     do {                                                                                                   \
         assert(!initialized());                                                                            \
         handle_type handle;                                                                                \
-        auto result = create_func(dev.handle(), __VA_ARGS__, NULL, &handle);                               \
+        auto result = create_func(dev.handle(), __VA_ARGS__, nullptr, &handle);                            \
         ASSERT_TRUE((result == VK_SUCCESS) || (result == VK_ERROR_VALIDATION_FAILED_EXT) ||                \
                     (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) || (result == VK_ERROR_OUT_OF_HOST_MEMORY)); \
         if (result == VK_SUCCESS) {                                                                        \
@@ -49,35 +49,36 @@
 
 namespace vkt {
 
-VkPhysicalDeviceProperties PhysicalDevice::properties() const {
+void Instance::Init(const VkInstanceCreateInfo &info) { ASSERT_EQ(VK_SUCCESS, vk::CreateInstance(&info, NULL, &handle_)); }
+
+void Instance::Destroy() noexcept {
+    if (handle_ != VK_NULL_HANDLE) {
+        vk::DestroyInstance(handle_, nullptr);
+        handle_ = VK_NULL_HANDLE;
+    }
+}
+
+VkPhysicalDeviceProperties PhysicalDevice::Properties() const {
     VkPhysicalDeviceProperties info;
-
     vk::GetPhysicalDeviceProperties(handle(), &info);
-
     return info;
 }
 
-std::vector<VkQueueFamilyProperties> PhysicalDevice::queue_properties() const {
-    std::vector<VkQueueFamilyProperties> info;
-    uint32_t count;
-
-    // Call once with NULL data to receive count
-    vk::GetPhysicalDeviceQueueFamilyProperties(handle(), &count, NULL);
-    info.resize(count);
+std::vector<VkQueueFamilyProperties> PhysicalDevice::QueueProperties() const {
+    uint32_t count = 0;
+    vk::GetPhysicalDeviceQueueFamilyProperties(handle(), &count, nullptr);
+    std::vector<VkQueueFamilyProperties> info(count);
     vk::GetPhysicalDeviceQueueFamilyProperties(handle(), &count, info.data());
-
     return info;
 }
 
-VkPhysicalDeviceMemoryProperties PhysicalDevice::memory_properties() const {
+VkPhysicalDeviceMemoryProperties PhysicalDevice::MemoryProperties() const {
     VkPhysicalDeviceMemoryProperties info;
-
     vk::GetPhysicalDeviceMemoryProperties(handle(), &info);
-
     return info;
 }
 
-VkPhysicalDeviceFeatures PhysicalDevice::features() const {
+VkPhysicalDeviceFeatures PhysicalDevice::Features() const {
     VkPhysicalDeviceFeatures features;
     vk::GetPhysicalDeviceFeatures(handle(), &features);
     return features;
@@ -136,7 +137,7 @@ std::vector<VkExtensionProperties> GetGlobalExtensions(const char *pLayerName) {
  * Return list of PhysicalDevice extensions provided by the specified layer
  * If pLayerName is NULL, will return extensions for ICD / loader.
  */
-std::vector<VkExtensionProperties> PhysicalDevice::extensions(const char *pLayerName) const {
+std::vector<VkExtensionProperties> PhysicalDevice::Extensions(const char *pLayerName) const {
     VkResult err;
     uint32_t extension_count = 512;
     std::vector<VkExtensionProperties> extensions(extension_count);
@@ -154,8 +155,8 @@ std::vector<VkExtensionProperties> PhysicalDevice::extensions(const char *pLayer
     }
 }
 
-bool PhysicalDevice::set_memory_type(const uint32_t type_bits, VkMemoryAllocateInfo *info, const VkFlags properties,
-                                     const VkFlags forbid) const {
+bool PhysicalDevice::SetMemoryType(const uint32_t type_bits, VkMemoryAllocateInfo *info, const VkFlags properties,
+                                   const VkFlags forbid) const {
     uint32_t type_mask = type_bits;
     // Search memtypes to find first index with those properties
     for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; i++) {
@@ -177,7 +178,7 @@ bool PhysicalDevice::set_memory_type(const uint32_t type_bits, VkMemoryAllocateI
 /*
  * Return list of PhysicalDevice layers
  */
-std::vector<VkLayerProperties> PhysicalDevice::layers() const {
+std::vector<VkLayerProperties> PhysicalDevice::Layers() const {
     VkResult err;
     uint32_t layer_count = 32;
     std::vector<VkLayerProperties> layers(layer_count);
@@ -195,7 +196,7 @@ std::vector<VkLayerProperties> PhysicalDevice::layers() const {
     }
 }
 
-QueueCreateInfoArray::QueueCreateInfoArray(const std::vector<VkQueueFamilyProperties> &queue_props)
+QueueCreateInfoArray::QueueCreateInfoArray(const std::vector<VkQueueFamilyProperties> &queue_props, bool all_queue_count)
     : queue_info_(), queue_priorities_() {
     queue_info_.reserve(queue_props.size());
 
@@ -203,7 +204,8 @@ QueueCreateInfoArray::QueueCreateInfoArray(const std::vector<VkQueueFamilyProper
         if (queue_props[i].queueCount > 0) {
             VkDeviceQueueCreateInfo qi = vku::InitStructHelper();
             qi.queueFamilyIndex = i;
-            qi.queueCount = queue_props[i].queueCount;
+            // It is very slow on some drivers (ex Windows NVIDIA) to create all 16/32 queues supported
+            qi.queueCount = all_queue_count ? queue_props[i].queueCount : 1;
             queue_priorities_.emplace_back(qi.queueCount, 0.0f);
             qi.pQueuePriorities = queue_priorities_[i].data();
             queue_info_.push_back(qi);
@@ -219,19 +221,20 @@ void Device::destroy() noexcept {
 
 Device::~Device() noexcept { destroy(); }
 
-void Device::init(std::vector<const char *> &extensions, VkPhysicalDeviceFeatures *features, void *create_device_pnext) {
+void Device::init(std::vector<const char *> &extensions, VkPhysicalDeviceFeatures *features, void *create_device_pnext,
+                  bool all_queue_count) {
     // request all queues
-    QueueCreateInfoArray queue_info(phy_.queue_properties_);
-    for (uint32_t i = 0; i < (uint32_t)phy_.queue_properties_.size(); i++) {
-        if (phy_.queue_properties_[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+    QueueCreateInfoArray queue_info(physical_device_.queue_properties_, all_queue_count);
+    for (uint32_t i = 0; i < (uint32_t)physical_device_.queue_properties_.size(); i++) {
+        if (physical_device_.queue_properties_[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
             graphics_queue_node_index_ = i;
             break;
         }
     }
     // Only request creation with queuefamilies that have at least one queue
     std::vector<VkDeviceQueueCreateInfo> create_queue_infos;
-    auto qci = queue_info.data();
-    for (uint32_t j = 0; j < queue_info.size(); ++j) {
+    auto qci = queue_info.Data();
+    for (uint32_t j = 0; j < queue_info.Size(); ++j) {
         if (qci[j].queueCount) {
             create_queue_infos.push_back(qci[j]);
         }
@@ -256,7 +259,7 @@ void Device::init(std::vector<const char *> &extensions, VkPhysicalDeviceFeature
             dev_info.pEnabledFeatures = features;
         } else {
             // request all supportable features enabled
-            all_features = phy().features();
+            all_features = Physical().Features();
             dev_info.pEnabledFeatures = &all_features;
         }
     }
@@ -267,27 +270,24 @@ void Device::init(std::vector<const char *> &extensions, VkPhysicalDeviceFeature
 void Device::init(const VkDeviceCreateInfo &info) {
     VkDevice dev;
 
-    ASSERT_EQ(VK_SUCCESS, vk::CreateDevice(phy_.handle(), &info, NULL, &dev));
+    ASSERT_EQ(VK_SUCCESS, vk::CreateDevice(physical_device_.handle(), &info, NULL, &dev));
     Handle::init(dev);
 
-    init_queues(info);
-    init_formats();
+    InitQueues(info);
 }
 
-void Device::init_queues(const VkDeviceCreateInfo &info) {
-    uint32_t queue_node_count = phy_.queue_properties_.size();
+void Device::InitQueues(const VkDeviceCreateInfo &info) {
+    uint32_t queue_node_count = physical_device_.queue_properties_.size();
 
     queue_families_.resize(queue_node_count);
     for (uint32_t i = 0; i < info.queueCreateInfoCount; i++) {
         const auto &queue_create_info = info.pQueueCreateInfos[i];
         auto queue_family_i = queue_create_info.queueFamilyIndex;
-        const auto &queue_family_prop = phy_.queue_properties_[queue_family_i];
+        const auto &queue_family_prop = physical_device_.queue_properties_[queue_family_i];
 
         QueueFamilyQueues &queue_storage = queue_families_[queue_family_i];
         queue_storage.reserve(queue_create_info.queueCount);
         for (uint32_t queue_i = 0; queue_i < queue_create_info.queueCount; ++queue_i) {
-            // TODO: Need to add support for separate MEMMGR and work queues,
-            // including synchronization
             VkQueue queue = VK_NULL_HANDLE;
             vk::GetDeviceQueue(handle(), queue_family_i, queue_i, &queue);
 
@@ -303,65 +303,137 @@ void Device::init_queues(const VkDeviceCreateInfo &info) {
             }
 
             if (queue_family_prop.queueFlags & VK_QUEUE_TRANSFER_BIT) {
-                queues_[DMA].push_back(queue_storage.back().get());
+                queues_[TRANSFER].push_back(queue_storage.back().get());
+            }
+
+            if (queue_family_prop.queueFlags & VK_QUEUE_SPARSE_BINDING_BIT) {
+                queues_[SPARSE].push_back(queue_storage.back().get());
+            }
+
+            if (queue_family_prop.queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) {
+                queues_[VIDEO_DECODE].push_back(queue_storage.back().get());
+            }
+
+            if (queue_family_prop.queueFlags & VK_QUEUE_VIDEO_ENCODE_BIT_KHR) {
+                queues_[VIDEO_ENCODE].push_back(queue_storage.back().get());
             }
         }
     }
 
-    ASSERT_TRUE(!queues_[GRAPHICS].empty() || !queues_[COMPUTE].empty() || !queues_[DMA].empty());
+    ASSERT_TRUE(!queues_[GRAPHICS].empty() || !queues_[COMPUTE].empty() || !queues_[TRANSFER].empty() || !queues_[SPARSE].empty() ||
+                !queues_[VIDEO_DECODE].empty() || !queues_[VIDEO_ENCODE].empty());
 }
 
-const Device::QueueFamilyQueues &Device::queue_family_queues(uint32_t queue_family) const {
+const Device::QueueFamilyQueues &Device::QueuesFromFamily(uint32_t queue_family) const {
     assert(queue_family < queue_families_.size());
     return queue_families_[queue_family];
 }
 
-std::optional<uint32_t> Device::QueueFamilyMatching(VkQueueFlags with, VkQueueFlags without, bool all_bits) {
-    for (uint32_t i = 0; i < phy_.queue_properties_.size(); i++) {
-        const auto flags = phy_.queue_properties_[i].queueFlags;
-        const bool matches = all_bits ? (flags & with) == with : (flags & with) != 0;
-        if (matches && ((flags & without) == 0) && (phy_.queue_properties_[i].queueCount > 0)) {
-            return i;
+std::optional<uint32_t> Device::QueueFamily(VkQueueFlags with, VkQueueFlags without) const {
+    for (uint32_t i = 0; i < physical_device_.queue_properties_.size(); i++) {
+        if (physical_device_.queue_properties_[i].queueCount > 0) {
+            const auto flags = physical_device_.queue_properties_[i].queueFlags;
+            const bool matches = (flags & with) == with;
+            if (matches && ((flags & without) == 0)) {
+                return i;
+            }
         }
     }
     return {};
 }
 
-void Device::init_formats() {
-    // For each 1.0 core format, undefined = first, 12x12_SRGB_BLOCK = last
-    for (int f = VK_FORMAT_UNDEFINED; f <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK; f++) {
-        const VkFormat fmt = static_cast<VkFormat>(f);
-        const VkFormatProperties format_props = format_properties(fmt);
-
-        if (format_props.linearTilingFeatures) {
-            const Format tmp = {fmt, VK_IMAGE_TILING_LINEAR, format_props.linearTilingFeatures};
-            formats_.push_back(tmp);
-        }
-
-        if (format_props.optimalTilingFeatures) {
-            const Format tmp = {fmt, VK_IMAGE_TILING_OPTIMAL, format_props.optimalTilingFeatures};
-            formats_.push_back(tmp);
+std::optional<uint32_t> Device::QueueFamilyWithoutCapabilities(VkQueueFlags without) const {
+    for (uint32_t i = 0; i < physical_device_.queue_properties_.size(); i++) {
+        if (physical_device_.queue_properties_[i].queueCount > 0) {
+            const auto flags = physical_device_.queue_properties_[i].queueFlags;
+            if ((flags & without) == 0) {
+                return i;
+            }
         }
     }
-
-    ASSERT_TRUE(!formats_.empty());
+    return {};
 }
 
-bool Device::IsEnabledExtension(const char *extension) {
+Queue *Device::QueueWithoutCapabilities(VkQueueFlags without) const {
+    auto family_index = QueueFamilyWithoutCapabilities(without);
+    return family_index.has_value() ? QueuesFromFamily(*family_index)[0].get() : nullptr;
+}
+
+std::optional<uint32_t> Device::ComputeOnlyQueueFamily() const { return QueueFamily(VK_QUEUE_COMPUTE_BIT, VK_QUEUE_GRAPHICS_BIT); }
+
+Queue *Device::ComputeOnlyQueue() const {
+    auto family_index = ComputeOnlyQueueFamily();
+    return family_index.has_value() ? QueuesFromFamily(*family_index)[0].get() : nullptr;
+}
+
+std::optional<uint32_t> Device::TransferOnlyQueueFamily() const {
+    return QueueFamily(VK_QUEUE_TRANSFER_BIT, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+}
+
+Queue *Device::TransferOnlyQueue() const {
+    auto family_index = TransferOnlyQueueFamily();
+    return family_index.has_value() ? QueuesFromFamily(*family_index)[0].get() : nullptr;
+}
+
+std::optional<uint32_t> Device::NonGraphicsQueueFamily() const {
+    if (auto compute_qfi = ComputeOnlyQueueFamily(); compute_qfi.has_value()) {
+        return compute_qfi;
+    }
+    return TransferOnlyQueueFamily();
+}
+
+Queue *Device::NonGraphicsQueue() const {
+    auto family_index = NonGraphicsQueueFamily();
+    return family_index.has_value() ? QueuesFromFamily(*family_index)[0].get() : nullptr;
+}
+
+bool Device::IsEnabledExtension(const char *extension) const {
     const auto is_x = [&extension](const char *enabled_extension) { return strcmp(extension, enabled_extension) == 0; };
     return std::any_of(enabled_extensions_.begin(), enabled_extensions_.end(), is_x);
 }
 
-VkFormatProperties Device::format_properties(VkFormat format) {
-    VkFormatProperties data;
-    vk::GetPhysicalDeviceFormatProperties(phy().handle(), format, &data);
-
-    return data;
+VkFormatFeatureFlags2 Device::FormatFeaturesLinear(VkFormat format) const {
+    if (IsEnabledExtension(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME)) {
+        VkFormatProperties3KHR fmt_props_3 = vku::InitStructHelper();
+        VkFormatProperties2 fmt_props_2 = vku::InitStructHelper(&fmt_props_3);
+        vk::GetPhysicalDeviceFormatProperties2(Physical().handle(), format, &fmt_props_2);
+        return fmt_props_3.linearTilingFeatures;
+    } else {
+        VkFormatProperties format_properties;
+        vk::GetPhysicalDeviceFormatProperties(Physical().handle(), format, &format_properties);
+        return format_properties.linearTilingFeatures;
+    }
 }
 
-void Device::wait() { ASSERT_EQ(VK_SUCCESS, vk::DeviceWaitIdle(handle())); }
+VkFormatFeatureFlags2 Device::FormatFeaturesOptimal(VkFormat format) const {
+    if (IsEnabledExtension(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME)) {
+        VkFormatProperties3KHR fmt_props_3 = vku::InitStructHelper();
+        VkFormatProperties2 fmt_props_2 = vku::InitStructHelper(&fmt_props_3);
+        vk::GetPhysicalDeviceFormatProperties2(Physical().handle(), format, &fmt_props_2);
+        return fmt_props_3.optimalTilingFeatures;
+    } else {
+        VkFormatProperties format_properties;
+        vk::GetPhysicalDeviceFormatProperties(Physical().handle(), format, &format_properties);
+        return format_properties.optimalTilingFeatures;
+    }
+}
 
-VkResult Device::wait(const std::vector<const Fence *> &fences, bool wait_all, uint64_t timeout) {
+VkFormatFeatureFlags2 Device::FormatFeaturesBuffer(VkFormat format) const {
+    if (IsEnabledExtension(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME)) {
+        VkFormatProperties3KHR fmt_props_3 = vku::InitStructHelper();
+        VkFormatProperties2 fmt_props_2 = vku::InitStructHelper(&fmt_props_3);
+        vk::GetPhysicalDeviceFormatProperties2(Physical().handle(), format, &fmt_props_2);
+        return fmt_props_3.bufferFeatures;
+    } else {
+        VkFormatProperties format_properties;
+        vk::GetPhysicalDeviceFormatProperties(Physical().handle(), format, &format_properties);
+        return format_properties.bufferFeatures;
+    }
+}
+
+void Device::Wait() const { ASSERT_EQ(VK_SUCCESS, vk::DeviceWaitIdle(handle())); }
+
+VkResult Device::Wait(const std::vector<const Fence *> &fences, bool wait_all, uint64_t timeout) {
     const std::vector<VkFence> fence_handles = MakeVkHandles<VkFence>(fences);
     VkResult err =
         vk::WaitForFences(handle(), static_cast<uint32_t>(fence_handles.size()), fence_handles.data(), wait_all, timeout);
@@ -370,70 +442,381 @@ VkResult Device::wait(const std::vector<const Fence *> &fences, bool wait_all, u
     return err;
 }
 
-void Device::update_descriptor_sets(const std::vector<VkWriteDescriptorSet> &writes,
-                                    const std::vector<VkCopyDescriptorSet> &copies) {
-    vk::UpdateDescriptorSets(handle(), static_cast<uint32_t>(writes.size()), writes.data(), static_cast<uint32_t>(copies.size()),
-                             copies.data());
+VkResult Queue::Submit(const CommandBuffer &cmd, const Fence &fence) {
+    VkSubmitInfo submit = vku::InitStructHelper();
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
 }
 
-VkResult Queue::submit(const std::vector<const CommandBuffer *> &cmds, const Fence &fence, bool expect_success) {
+VkResult Queue::Submit(const vvl::span<CommandBuffer *> &cmds, const Fence &fence) {
     const std::vector<VkCommandBuffer> cmd_handles = MakeVkHandles<VkCommandBuffer>(cmds);
     VkSubmitInfo submit_info = vku::InitStructHelper();
-    submit_info.waitSemaphoreCount = 0;
-    submit_info.pWaitSemaphores = nullptr;
-    submit_info.pWaitDstStageMask = nullptr;
     submit_info.commandBufferCount = static_cast<uint32_t>(cmd_handles.size());
     submit_info.pCommandBuffers = cmd_handles.data();
-    submit_info.signalSemaphoreCount = 0;
-    submit_info.pSignalSemaphores = nullptr;
-
     VkResult result = vk::QueueSubmit(handle(), 1, &submit_info, fence.handle());
-    if (expect_success) {
-        EXPECT_EQ(VK_SUCCESS, result);
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const vkt::Wait &wait, const Fence &fence) {
+    assert(wait.stage_mask < VK_PIPELINE_STAGE_FLAG_BITS_MAX_ENUM);
+    const auto wait_stage_mask = static_cast<VkPipelineStageFlags>(wait.stage_mask);
+
+    VkSubmitInfo submit = vku::InitStructHelper();
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &wait.semaphore.handle();
+    submit.pWaitDstStageMask = &wait_stage_mask;
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence);
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const Signal &signal, const Fence &fence) {
+    assert(signal.stage_mask == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+
+    VkSubmitInfo submit = vku::InitStructHelper();
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &signal.semaphore.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const vkt::Wait &wait, const Signal &signal, const Fence &fence) {
+    assert(wait.stage_mask < VK_PIPELINE_STAGE_FLAG_BITS_MAX_ENUM);
+    assert(signal.stage_mask == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    const auto wait_stage_mask = static_cast<VkPipelineStageFlags>(wait.stage_mask);
+
+    VkSubmitInfo submit = vku::InitStructHelper();
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &wait.semaphore.handle();
+    submit.pWaitDstStageMask = &wait_stage_mask;
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &signal.semaphore.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const TimelineWait &wait, const Fence &fence) {
+    assert(wait.stage_mask < VK_PIPELINE_STAGE_FLAG_BITS_MAX_ENUM);
+    const auto wait_stage_mask = static_cast<VkPipelineStageFlags>(wait.stage_mask);
+
+    VkTimelineSemaphoreSubmitInfo timeline_info = vku::InitStructHelper();
+    timeline_info.waitSemaphoreValueCount = 1;
+    timeline_info.pWaitSemaphoreValues = &wait.value;
+
+    VkSubmitInfo submit = vku::InitStructHelper(&timeline_info);
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &wait.semaphore.handle();
+    submit.pWaitDstStageMask = &wait_stage_mask;
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const TimelineSignal &signal, const Fence &fence) {
+    assert(signal.stage_mask == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+
+    VkTimelineSemaphoreSubmitInfo timeline_info = vku::InitStructHelper();
+    timeline_info.signalSemaphoreValueCount = 1;
+    timeline_info.pSignalSemaphoreValues = &signal.value;
+
+    VkSubmitInfo submit = vku::InitStructHelper(&timeline_info);
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &signal.semaphore.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit(const CommandBuffer &cmd, const TimelineWait &wait, const TimelineSignal &signal, const Fence &fence) {
+    assert(wait.stage_mask < VK_PIPELINE_STAGE_FLAG_BITS_MAX_ENUM);
+    assert(signal.stage_mask == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    const auto wait_stage_mask = static_cast<VkPipelineStageFlags>(wait.stage_mask);
+
+    VkTimelineSemaphoreSubmitInfo timeline_info = vku::InitStructHelper();
+    timeline_info.waitSemaphoreValueCount = 1;
+    timeline_info.pWaitSemaphoreValues = &wait.value;
+    timeline_info.signalSemaphoreValueCount = 1;
+    timeline_info.pSignalSemaphoreValues = &signal.value;
+
+    VkSubmitInfo submit = vku::InitStructHelper(&timeline_info);
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &wait.semaphore.handle();
+    submit.pWaitDstStageMask = &wait_stage_mask;
+    submit.commandBufferCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBuffers = &cmd.handle();
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &signal.semaphore.handle();
+    VkResult result = vk::QueueSubmit(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
     }
     return result;
 }
 
-VkResult Queue::submit(const CommandBuffer &cmd, const Fence &fence, bool expect_success) {
-    return submit(std::vector<const CommandBuffer *>(1, &cmd), fence, expect_success);
-}
-
-VkResult Queue::submit(const CommandBuffer &cmd, bool expect_success) {
-    Fence fence;
-    return submit(cmd, fence, expect_success);
-}
-
-VkResult Queue::submit2(const std::vector<const CommandBuffer *> &cmds, const Fence &fence, bool expect_success) {
+VkResult Queue::Submit2(const vvl::span<const CommandBuffer> &cmds, const Fence &fence, bool use_khr) {
     std::vector<VkCommandBufferSubmitInfo> cmd_submit_infos;
+    cmd_submit_infos.reserve(cmds.size());
     for (size_t i = 0; i < cmds.size(); i++) {
         VkCommandBufferSubmitInfo cmd_submit_info = vku::InitStructHelper();
-        cmd_submit_info.deviceMask = 0;
-        cmd_submit_info.commandBuffer = cmds[i]->handle();
+        cmd_submit_info.commandBuffer = cmds[i].handle();
         cmd_submit_infos.push_back(cmd_submit_info);
     }
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.commandBufferInfoCount = static_cast<uint32_t>(cmd_submit_infos.size());
+    submit.pCommandBufferInfos = cmd_submit_infos.data();
 
-    VkSubmitInfo2 submit_info = vku::InitStructHelper();
-    submit_info.flags = 0;
-    submit_info.waitSemaphoreInfoCount = 0;
-    submit_info.pWaitSemaphoreInfos = nullptr;
-    submit_info.signalSemaphoreInfoCount = 0;
-    submit_info.pSignalSemaphoreInfos = nullptr;
-    submit_info.commandBufferInfoCount = static_cast<uint32_t>(cmd_submit_infos.size());
-    submit_info.pCommandBufferInfos = cmd_submit_infos.data();
-
-    // requires synchronization2 to be enabled
-    VkResult result = vk::QueueSubmit2(handle(), 1, &submit_info, fence.handle());
-    if (expect_success) {
-        EXPECT_EQ(VK_SUCCESS, result);
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
     }
     return result;
 }
 
-VkResult Queue::submit2(const CommandBuffer &cmd, const Fence &fence, bool expect_success) {
-    return submit2(std::vector<const CommandBuffer *>(1, &cmd), fence, expect_success);
+VkResult Queue::Submit2(const CommandBuffer &cmd, const vkt::Wait &wait, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
 }
 
-VkResult Queue::wait() {
+VkResult Queue::Submit2(const CommandBuffer &cmd, const Signal &signal, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const vkt::Wait &wait, const Signal &signal, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const TimelineWait &wait, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.value = wait.value;
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const TimelineSignal &signal, const Fence &fence, bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.value = signal.value;
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const TimelineWait &wait, const TimelineSignal &signal, const Fence &fence,
+                        bool use_khr) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.value = wait.value;
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.value = signal.value;
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result;
+    if (use_khr) {
+        result = vk::QueueSubmit2KHR(handle(), 1, &submit, fence.handle());
+    } else {
+        result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    }
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const vkt::Wait &wait, const TimelineSignal &signal, const Fence &fence) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.value = signal.value;
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Submit2(const CommandBuffer &cmd, const TimelineWait &wait, const Signal &signal, const Fence &fence) {
+    VkCommandBufferSubmitInfo cb_info = vku::InitStructHelper();
+    cb_info.commandBuffer = cmd.handle();
+
+    VkSemaphoreSubmitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphore = wait.semaphore.handle();
+    wait_info.value = wait.value;
+    wait_info.stageMask = wait.stage_mask;
+
+    VkSemaphoreSubmitInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = signal.semaphore.handle();
+    signal_info.stageMask = signal.stage_mask;
+
+    VkSubmitInfo2 submit = vku::InitStructHelper();
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &wait_info;
+    submit.commandBufferInfoCount = cmd.initialized() ? 1 : 0;
+    submit.pCommandBufferInfos = &cb_info;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal_info;
+
+    VkResult result = vk::QueueSubmit2(handle(), 1, &submit, fence.handle());
+    return result;
+}
+
+VkResult Queue::Present(const Swapchain &swapchain, uint32_t image_index, const Semaphore &wait_semaphore,
+                        void *present_info_pnext) {
+    VkPresentInfoKHR present = vku::InitStructHelper(present_info_pnext);
+    if (wait_semaphore.initialized()) {
+        present.waitSemaphoreCount = 1;
+        present.pWaitSemaphores = &wait_semaphore.handle();
+    }
+    present.swapchainCount = 1;
+    present.pSwapchains = &swapchain.handle();
+    present.pImageIndices = &image_index;
+    VkResult result = vk::QueuePresentKHR(handle(), &present);
+    return result;
+}
+
+VkResult Queue::Wait() {
     VkResult result = vk::QueueWaitIdle(handle());
     EXPECT_EQ(VK_SUCCESS, result);
     return result;
@@ -455,7 +838,7 @@ void DeviceMemory::init(const Device &dev, const VkMemoryAllocateInfo &info) {
     memory_allocate_info_ = info;
 }
 
-VkResult DeviceMemory::try_init(const Device &dev, const VkMemoryAllocateInfo &info) {
+VkResult DeviceMemory::TryInit(const Device &dev, const VkMemoryAllocateInfo &info) {
     assert(!initialized());
     VkDeviceMemory handle = VK_NULL_HANDLE;
     auto result = vk::AllocateMemory(dev.handle(), &info, nullptr, &handle);
@@ -465,7 +848,7 @@ VkResult DeviceMemory::try_init(const Device &dev, const VkMemoryAllocateInfo &i
     return result;
 }
 
-const void *DeviceMemory::map(VkFlags flags) const {
+const void *DeviceMemory::Map(VkFlags flags) const {
     void *data;
     VkResult result = vk::MapMemory(device(), handle(), 0, VK_WHOLE_SIZE, flags, &data);
     EXPECT_EQ(VK_SUCCESS, result);
@@ -473,7 +856,7 @@ const void *DeviceMemory::map(VkFlags flags) const {
     return data;
 }
 
-void *DeviceMemory::map(VkFlags flags) {
+void *DeviceMemory::Map(VkFlags flags) {
     void *data;
     VkResult result = vk::MapMemory(device(), handle(), 0, VK_WHOLE_SIZE, flags, &data);
     EXPECT_EQ(VK_SUCCESS, result);
@@ -482,39 +865,45 @@ void *DeviceMemory::map(VkFlags flags) {
     return data;
 }
 
-void DeviceMemory::unmap() const { vk::UnmapMemory(device(), handle()); }
+void DeviceMemory::Unmap() const { vk::UnmapMemory(device(), handle()); }
 
-VkMemoryAllocateInfo DeviceMemory::get_resource_alloc_info(const Device &dev, const VkMemoryRequirements &reqs,
-                                                           VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
+VkMemoryAllocateInfo DeviceMemory::GetResourceAllocInfo(const Device &dev, const VkMemoryRequirements &reqs,
+                                                        VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
     VkMemoryAllocateInfo alloc_info = vku::InitStructHelper(alloc_info_pnext);
     alloc_info.allocationSize = reqs.size;
-    EXPECT_TRUE(dev.phy().set_memory_type(reqs.memoryTypeBits, &alloc_info, mem_props));
+    EXPECT_TRUE(dev.Physical().SetMemoryType(reqs.memoryTypeBits, &alloc_info, mem_props));
     return alloc_info;
 }
 
 NON_DISPATCHABLE_HANDLE_DTOR(Fence, vk::DestroyFence)
 
-void Fence::init(const Device &dev, const VkFenceCreateInfo &info) { NON_DISPATCHABLE_HANDLE_INIT(vk::CreateFence, dev, &info); }
-
-VkResult Fence::wait(uint64_t timeout) const {
-    VkFence fence = handle();
-    return vk::WaitForFences(device(), 1, &fence, VK_TRUE, timeout);
+Fence &Fence::operator=(Fence &&rhs) noexcept {
+    destroy();
+    NonDispHandle<VkFence>::operator=(std::move(rhs));
+    return *this;
 }
 
-VkResult Fence::reset() {
-    VkFence fence = handle();
-    return vk::ResetFences(device(), 1, &fence);
+void Fence::Init(const Device &dev, const VkFenceCreateInfo &info) { NON_DISPATCHABLE_HANDLE_INIT(vk::CreateFence, dev, &info); }
+
+void Fence::Init(const Device &dev, const VkFenceCreateFlags flags) {
+    VkFenceCreateInfo fence_ci = vku::InitStructHelper();
+    fence_ci.flags = flags;
+    Init(dev, fence_ci);
 }
+
+VkResult Fence::Wait(uint64_t timeout) const { return vk::WaitForFences(device(), 1, &handle(), VK_TRUE, timeout); }
+
+VkResult Fence::Reset() const { return vk::ResetFences(device(), 1, &handle()); }
 
 #ifdef VK_USE_PLATFORM_WIN32_KHR
-VkResult Fence::export_handle(HANDLE &win32_handle, VkExternalFenceHandleTypeFlagBits handle_type) {
+VkResult Fence::ExportHandle(HANDLE &win32_handle, VkExternalFenceHandleTypeFlagBits handle_type) {
     VkFenceGetWin32HandleInfoKHR ghi = vku::InitStructHelper();
     ghi.fence = handle();
     ghi.handleType = handle_type;
     return vk::GetFenceWin32HandleKHR(device(), &ghi, &win32_handle);
 }
 
-VkResult Fence::import_handle(HANDLE win32_handle, VkExternalFenceHandleTypeFlagBits handle_type, VkFenceImportFlags flags) {
+VkResult Fence::ImportHandle(HANDLE win32_handle, VkExternalFenceHandleTypeFlagBits handle_type, VkFenceImportFlags flags) {
     VkImportFenceWin32HandleInfoKHR ifi = vku::InitStructHelper();
     ifi.fence = handle();
     ifi.handleType = handle_type;
@@ -524,14 +913,14 @@ VkResult Fence::import_handle(HANDLE win32_handle, VkExternalFenceHandleTypeFlag
 }
 #endif  // VK_USE_PLATFORM_WIN32_KHR
 
-VkResult Fence::export_handle(int &fd_handle, VkExternalFenceHandleTypeFlagBits handle_type) {
+VkResult Fence::ExportHandle(int &fd_handle, VkExternalFenceHandleTypeFlagBits handle_type) {
     VkFenceGetFdInfoKHR gfi = vku::InitStructHelper();
     gfi.fence = handle();
     gfi.handleType = handle_type;
     return vk::GetFenceFdKHR(device(), &gfi, &fd_handle);
 }
 
-VkResult Fence::import_handle(int fd_handle, VkExternalFenceHandleTypeFlagBits handle_type, VkFenceImportFlags flags) {
+VkResult Fence::ImportHandle(int fd_handle, VkExternalFenceHandleTypeFlagBits handle_type, VkFenceImportFlags flags) {
     VkImportFenceFdInfoKHR ifi = vku::InitStructHelper();
     ifi.fence = handle();
     ifi.handleType = handle_type;
@@ -542,12 +931,74 @@ VkResult Fence::import_handle(int fd_handle, VkExternalFenceHandleTypeFlagBits h
 
 NON_DISPATCHABLE_HANDLE_DTOR(Semaphore, vk::DestroySemaphore)
 
+Semaphore::Semaphore(const Device &dev, VkSemaphoreType type, uint64_t initial_value) {
+    if (type == VK_SEMAPHORE_TYPE_BINARY) {
+        init(dev, vku::InitStruct<VkSemaphoreCreateInfo>());
+    } else {
+        VkSemaphoreTypeCreateInfo semaphore_type_ci = vku::InitStructHelper();
+        semaphore_type_ci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        semaphore_type_ci.initialValue = initial_value;
+        VkSemaphoreCreateInfo semaphore_ci = vku::InitStructHelper(&semaphore_type_ci);
+        init(dev, semaphore_ci);
+    }
+}
+
+Semaphore &Semaphore::operator=(Semaphore &&rhs) noexcept {
+    destroy();
+    NonDispHandle<VkSemaphore>::operator=(std::move(rhs));
+    return *this;
+}
+
 void Semaphore::init(const Device &dev, const VkSemaphoreCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateSemaphore, dev, &info);
 }
 
+VkResult Semaphore::Wait(uint64_t value, uint64_t timeout) {
+    VkSemaphoreWaitInfo wait_info = vku::InitStructHelper();
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &handle();
+    wait_info.pValues = &value;
+    VkResult result = vk::WaitSemaphores(device(), &wait_info, timeout);
+    return result;
+}
+
+VkResult Semaphore::WaitKHR(uint64_t value, uint64_t timeout) {
+    VkSemaphoreWaitInfoKHR wait_info = vku::InitStructHelper();
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &handle();
+    wait_info.pValues = &value;
+    VkResult result = vk::WaitSemaphoresKHR(device(), &wait_info, timeout);
+    return result;
+}
+
+VkResult Semaphore::Signal(uint64_t value) {
+    VkSemaphoreSignalInfo signal_info = vku::InitStructHelper();
+    signal_info.semaphore = handle();
+    signal_info.value = value;
+    VkResult result = vk::SignalSemaphore(device(), &signal_info);
+    return result;
+}
+
+VkResult Semaphore::SignalKHR(uint64_t value) {
+    VkSemaphoreSignalInfoKHR signal_info = vku::InitStructHelper();
+    signal_info.semaphore = handle();
+    signal_info.value = value;
+    VkResult result = vk::SignalSemaphoreKHR(device(), &signal_info);
+    return result;
+}
+
+uint64_t Semaphore::GetCounterValue(bool use_khr) const {
+    uint64_t counter = 0;
+    if (use_khr) {
+        vk::GetSemaphoreCounterValueKHR(device(), handle(), &counter);
+    } else {
+        vk::GetSemaphoreCounterValue(device(), handle(), &counter);
+    }
+    return counter;
+}
+
 #ifdef VK_USE_PLATFORM_WIN32_KHR
-VkResult Semaphore::export_handle(HANDLE &win32_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type) {
+VkResult Semaphore::ExportHandle(HANDLE &win32_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type) {
     win32_handle = nullptr;
     VkSemaphoreGetWin32HandleInfoKHR ghi = vku::InitStructHelper();
     ghi.semaphore = handle();
@@ -555,8 +1006,8 @@ VkResult Semaphore::export_handle(HANDLE &win32_handle, VkExternalSemaphoreHandl
     return vk::GetSemaphoreWin32HandleKHR(device(), &ghi, &win32_handle);
 }
 
-VkResult Semaphore::import_handle(HANDLE win32_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type,
-                                  VkSemaphoreImportFlags flags) {
+VkResult Semaphore::ImportHandle(HANDLE win32_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type,
+                                 VkSemaphoreImportFlags flags) {
     VkImportSemaphoreWin32HandleInfoKHR ihi = vku::InitStructHelper();
     ihi.semaphore = handle();
     ihi.handleType = handle_type;
@@ -566,7 +1017,7 @@ VkResult Semaphore::import_handle(HANDLE win32_handle, VkExternalSemaphoreHandle
 }
 #endif  // VK_USE_PLATFORM_WIN32_KHR
 
-VkResult Semaphore::export_handle(int &fd_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type) {
+VkResult Semaphore::ExportHandle(int &fd_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type) {
     fd_handle = -1;
     VkSemaphoreGetFdInfoKHR ghi = vku::InitStructHelper();
     ghi.semaphore = handle();
@@ -574,7 +1025,7 @@ VkResult Semaphore::export_handle(int &fd_handle, VkExternalSemaphoreHandleTypeF
     return vk::GetSemaphoreFdKHR(device(), &ghi, &fd_handle);
 }
 
-VkResult Semaphore::import_handle(int fd_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type, VkSemaphoreImportFlags flags) {
+VkResult Semaphore::ImportHandle(int fd_handle, VkExternalSemaphoreHandleTypeFlagBits handle_type, VkSemaphoreImportFlags flags) {
     // Import opaque handle exported above
     VkImportSemaphoreFdInfoKHR ihi = vku::InitStructHelper();
     ihi.semaphore = handle();
@@ -588,26 +1039,26 @@ NON_DISPATCHABLE_HANDLE_DTOR(Event, vk::DestroyEvent)
 
 void Event::init(const Device &dev, const VkEventCreateInfo &info) { NON_DISPATCHABLE_HANDLE_INIT(vk::CreateEvent, dev, &info); }
 
-void Event::set() { ASSERT_EQ(VK_SUCCESS, vk::SetEvent(device(), handle())); }
+void Event::Set() { ASSERT_EQ(VK_SUCCESS, vk::SetEvent(device(), handle())); }
 
-void Event::cmd_set(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask) {
+void Event::CmdSet(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask) {
     vk::CmdSetEvent(cmd.handle(), handle(), stage_mask);
 }
 
-void Event::cmd_reset(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask) {
+void Event::CmdReset(const CommandBuffer &cmd, VkPipelineStageFlags stage_mask) {
     vk::CmdResetEvent(cmd.handle(), handle(), stage_mask);
 }
 
-void Event::cmd_wait(const CommandBuffer &cmd, VkPipelineStageFlags src_stage_mask, VkPipelineStageFlags dst_stage_mask,
-                     const std::vector<VkMemoryBarrier> &memory_barriers, const std::vector<VkBufferMemoryBarrier> &buffer_barriers,
-                     const std::vector<VkImageMemoryBarrier> &image_barriers) {
+void Event::CmdWait(const CommandBuffer &cmd, VkPipelineStageFlags src_stage_mask, VkPipelineStageFlags dst_stage_mask,
+                    const std::vector<VkMemoryBarrier> &memory_barriers, const std::vector<VkBufferMemoryBarrier> &buffer_barriers,
+                    const std::vector<VkImageMemoryBarrier> &image_barriers) {
     VkEvent event_handle = handle();
     vk::CmdWaitEvents(cmd.handle(), 1, &event_handle, src_stage_mask, dst_stage_mask, static_cast<uint32_t>(memory_barriers.size()),
                       memory_barriers.data(), static_cast<uint32_t>(buffer_barriers.size()), buffer_barriers.data(),
                       static_cast<uint32_t>(image_barriers.size()), image_barriers.data());
 }
 
-void Event::reset() { ASSERT_EQ(VK_SUCCESS, vk::ResetEvent(device(), handle())); }
+void Event::Reset() { ASSERT_EQ(VK_SUCCESS, vk::ResetEvent(device(), handle())); }
 
 NON_DISPATCHABLE_HANDLE_DTOR(QueryPool, vk::DestroyQueryPool)
 
@@ -615,7 +1066,7 @@ void QueryPool::init(const Device &dev, const VkQueryPoolCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateQueryPool, dev, &info);
 }
 
-VkResult QueryPool::results(uint32_t first, uint32_t count, size_t size, void *data, size_t stride) {
+VkResult QueryPool::Results(uint32_t first, uint32_t count, size_t size, void *data, size_t stride) {
     VkResult err = vk::GetQueryPoolResults(device(), handle(), first, count, size, data, stride, 0);
     EXPECT_TRUE(err == VK_SUCCESS || err == VK_NOT_READY);
 
@@ -624,21 +1075,58 @@ VkResult QueryPool::results(uint32_t first, uint32_t count, size_t size, void *d
 
 NON_DISPATCHABLE_HANDLE_DTOR(Buffer, vk::DestroyBuffer)
 
-void Buffer::init(const Device &dev, const VkBufferCreateInfo &info, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
-    init_no_mem(dev, info);
-
-    auto alloc_info = DeviceMemory::get_resource_alloc_info(dev, memory_requirements(), mem_props, alloc_info_pnext);
-    internal_mem_.init(dev, alloc_info);
-
-    bind_memory(internal_mem_, 0);
+Buffer::Buffer(Buffer &&rhs) noexcept : NonDispHandle(std::move(rhs)) {
+    create_info_ = std::move(rhs.create_info_);
+    internal_mem_ = std::move(rhs.internal_mem_);
 }
 
-void Buffer::init_no_mem(const Device &dev, const VkBufferCreateInfo &info) {
+Buffer &Buffer::operator=(Buffer &&rhs) noexcept {
+    if (&rhs == this) {
+        return *this;
+    }
+    destroy();
+    internal_mem_.destroy();
+    NonDispHandle::operator=(std::move(rhs));
+    create_info_ = std::move(rhs.create_info_);
+    internal_mem_ = std::move(rhs.internal_mem_);
+    return *this;
+}
+
+void Buffer::init(const Device &dev, const VkBufferCreateInfo &info, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
+    InitNoMemory(dev, info);
+
+    auto alloc_info = DeviceMemory::GetResourceAllocInfo(dev, MemoryRequirements(), mem_props, alloc_info_pnext);
+    internal_mem_.init(dev, alloc_info);
+
+    BindMemory(internal_mem_, 0);
+}
+
+void Buffer::InitHostVisibleWithData(const Device &dev, VkBufferUsageFlags usage, const void *data, size_t data_size,
+                                     const vvl::span<uint32_t> &queue_families) {
+    const auto create_info = CreateInfo(static_cast<VkDeviceSize>(data_size), usage, queue_families);
+    InitNoMemory(dev, create_info);
+
+    // According to the specification there is always a host visible coherent memory type.
+    // It can always be bound to a buffer created without SPARSE_BIDNING/PROTECTED flags.
+    const VkMemoryPropertyFlags memory_properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const VkMemoryRequirements memory_requirements = MemoryRequirements();
+    VkMemoryAllocateInfo alloc_info = vku::InitStructHelper();
+    alloc_info.allocationSize = memory_requirements.size;
+    dev.Physical().SetMemoryType(memory_requirements.memoryTypeBits, &alloc_info, memory_properties);
+    internal_mem_.init(dev, alloc_info);
+    BindMemory(internal_mem_, 0);
+
+    void *ptr = internal_mem_.Map();
+    std::memcpy(ptr, data, data_size);
+    internal_mem_.Unmap();
+}
+
+void Buffer::InitNoMemory(const Device &dev, const VkBufferCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateBuffer, dev, &info);
     create_info_ = info;
 }
 
-VkMemoryRequirements Buffer::memory_requirements() const {
+VkMemoryRequirements Buffer::MemoryRequirements() const {
     VkMemoryRequirements reqs;
 
     vk::GetBufferMemoryRequirements(device(), handle(), &reqs);
@@ -646,20 +1134,20 @@ VkMemoryRequirements Buffer::memory_requirements() const {
     return reqs;
 }
 
-void Buffer::allocate_and_bind_memory(const Device &dev, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
+void Buffer::AllocateAndBindMemory(const Device &dev, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
     assert(!internal_mem_.initialized());
-    internal_mem_.init(dev, DeviceMemory::get_resource_alloc_info(dev, memory_requirements(), mem_props, alloc_info_pnext));
-    bind_memory(internal_mem_, 0);
+    internal_mem_.init(dev, DeviceMemory::GetResourceAllocInfo(dev, MemoryRequirements(), mem_props, alloc_info_pnext));
+    BindMemory(internal_mem_, 0);
 }
 
-void Buffer::bind_memory(const DeviceMemory &mem, VkDeviceSize mem_offset) {
+void Buffer::BindMemory(const DeviceMemory &mem, VkDeviceSize mem_offset) {
     const auto result = vk::BindBufferMemory(device(), handle(), mem.handle(), mem_offset);
     // Allow successful calls and the calls that cause validation errors (but not actual Vulkan errors).
     // In the case of a validation error, it's part of the test logic how to handle it.
     ASSERT_TRUE(result == VK_SUCCESS || result == VK_ERROR_VALIDATION_FAILED_EXT);
 }
 
-VkDeviceAddress Buffer::address() const {
+VkDeviceAddress Buffer::Address() const {
     VkBufferDeviceAddressInfo bdai = vku::InitStructHelper();
     bdai.buffer = handle();
     if (vk::GetBufferDeviceAddressKHR) {
@@ -677,40 +1165,171 @@ void BufferView::init(const Device &dev, const VkBufferViewCreateInfo &info) {
 
 NON_DISPATCHABLE_HANDLE_DTOR(Image, vk::DestroyImage)
 
+Image::Image(const Device &dev, const VkImageCreateInfo &info) : device_(&dev) { init(dev, info, 0); }
+
 Image::Image(const Device &dev, const VkImageCreateInfo &info, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext)
-    : format_features_(0) {
+    : device_(&dev) {
     init(dev, info, mem_props, alloc_info_pnext);
 }
 
+Image::Image(const Device &dev, uint32_t const width, uint32_t const height, uint32_t const mip_levels, VkFormat const format,
+             VkFlags const usage)
+    : device_(&dev) {
+    Init(dev, width, height, mip_levels, format, usage);
+}
+
+Image::Image(const Device &dev, const VkImageCreateInfo &info, NoMemT) : device_(&dev) { InitNoMemory(dev, info); }
+
+// If you find yourself wanting to expand this or making another overload, then you might really just want to call
+//     SetLayout(VK_IMAGE_LAYOUT_GENERAL);
+// after you init the image manually
+Image::Image(const Device &dev, const VkImageCreateInfo &info, SetLayoutT) : device_(&dev) {
+    init(*device_, info, 0);
+
+    VkImageLayout newLayout;
+    const auto usage = info.usage;
+    if (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) {
+        newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    } else if (usage & VK_IMAGE_USAGE_SAMPLED_BIT) {
+        newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    } else {
+        newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    }
+
+    VkImageAspectFlags image_aspect = AspectMask(info.format);
+    SetLayout(image_aspect, newLayout);
+}
+
+Image::Image(Image &&rhs) noexcept : NonDispHandle(std::move(rhs)) {
+    device_ = std::move(rhs.device_);
+    rhs.device_ = nullptr;
+
+    create_info_ = std::move(rhs.create_info_);
+    rhs.create_info_ = vku::InitStructHelper();
+
+    internal_mem_ = std::move(rhs.internal_mem_);
+
+    image_layout_ = std::move(rhs.image_layout_);
+    rhs.image_layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+Image &Image::operator=(Image &&rhs) noexcept {
+    if (&rhs == this) {
+        return *this;
+    }
+    destroy();
+    internal_mem_.destroy();
+    NonDispHandle::operator=(std::move(rhs));
+
+    device_ = std::move(rhs.device_);
+    rhs.device_ = nullptr;
+
+    create_info_ = std::move(rhs.create_info_);
+    rhs.create_info_ = vku::InitStructHelper();
+
+    internal_mem_ = std::move(rhs.internal_mem_);
+
+    image_layout_ = std::move(rhs.image_layout_);
+    rhs.image_layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    return *this;
+}
+
 void Image::init(const Device &dev, const VkImageCreateInfo &info, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
-    init_no_mem(dev, info);
+    InitNoMemory(dev, info);
 
     if (initialized()) {
-        auto alloc_info = DeviceMemory::get_resource_alloc_info(dev, memory_requirements(), mem_props, alloc_info_pnext);
+        auto alloc_info = DeviceMemory::GetResourceAllocInfo(dev, MemoryRequirements(), mem_props, alloc_info_pnext);
         internal_mem_.init(dev, alloc_info);
-        bind_memory(internal_mem_, 0);
+        BindMemory(internal_mem_, 0);
     }
 }
 
-void Image::init_no_mem(const Device &dev, const VkImageCreateInfo &info) {
+void Image::Init(const Device &dev, uint32_t const width, uint32_t const height, uint32_t const mip_levels, VkFormat const format,
+                 VkFlags const usage) {
+    const VkImageCreateInfo info = ImageCreateInfo2D(width, height, mip_levels, 1, format, usage, VK_IMAGE_TILING_OPTIMAL);
+    init(dev, info, 0);
+}
+
+// Currently all init call here, so can set things for all path
+void Image::InitNoMemory(const Device &dev, const VkImageCreateInfo &info) {
+    if (!device_) {
+        device_ = &dev;
+    }
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateImage, dev, &info);
-    if (initialized()) {
-        init_info(dev, info);
-    }
-}
-
-void Image::init_info(const Device &dev, const VkImageCreateInfo &info) {
     create_info_ = info;
-
-    for (std::vector<Device::Format>::const_iterator it = dev.formats().begin(); it != dev.formats().end(); it++) {
-        if (memcmp(&it->format, &create_info_.format, sizeof(it->format)) == 0 && it->tiling == create_info_.tiling) {
-            format_features_ = it->features;
-            break;
-        }
-    }
+    image_layout_ = info.initialLayout;
 }
 
-VkMemoryRequirements Image::memory_requirements() const {
+bool Image::IsCompatible(const Device &dev, const VkImageUsageFlags usages, const VkFormatFeatureFlags2 features) {
+    VkFormatFeatureFlags2 all_feature_flags =
+        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+        VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT | VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT |
+        VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT | VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_ATOMIC_BIT |
+        VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT | VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+        VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT |
+        VK_FORMAT_FEATURE_2_BLIT_SRC_BIT | VK_FORMAT_FEATURE_2_BLIT_DST_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    if (dev.IsEnabledExtension(VK_IMG_FILTER_CUBIC_EXTENSION_NAME)) {
+        all_feature_flags |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_CUBIC_BIT;
+    }
+
+    if (dev.IsEnabledExtension(VK_KHR_MAINTENANCE_1_EXTENSION_NAME)) {
+        all_feature_flags |= VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT;
+    }
+
+    if (dev.IsEnabledExtension(VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME)) {
+        all_feature_flags |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
+    }
+
+    if (dev.IsEnabledExtension(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)) {
+        all_feature_flags |= VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT |
+                             VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT |
+                             VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT |
+                             VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT |
+                             VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT |
+                             VK_FORMAT_FEATURE_2_DISJOINT_BIT | VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT;
+    }
+
+    if (dev.IsEnabledExtension(VK_KHR_FORMAT_FEATURE_FLAGS_2_EXTENSION_NAME)) {
+        all_feature_flags |= VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+                             VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT |
+                             VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
+    }
+
+    if ((features & all_feature_flags) == 0) return false;  // whole format unsupported
+
+    if ((usages & VK_IMAGE_USAGE_SAMPLED_BIT) && !(features & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT)) return false;
+    if ((usages & VK_IMAGE_USAGE_STORAGE_BIT) && !(features & VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT)) return false;
+    if ((usages & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && !(features & VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT)) return false;
+    if ((usages & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) && !(features & VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT))
+        return false;
+
+    return true;
+}
+
+VkImageCreateInfo Image::ImageCreateInfo2D(uint32_t const width, uint32_t const height, uint32_t const mip_levels,
+                                           uint32_t const layers, VkFormat const format, VkFlags const usage,
+                                           VkImageTiling const requested_tiling, const vvl::span<uint32_t> &queue_families) {
+    VkImageCreateInfo imageCreateInfo = CreateInfo();
+    imageCreateInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageCreateInfo.format = format;
+    imageCreateInfo.extent.width = width;
+    imageCreateInfo.extent.height = height;
+    imageCreateInfo.mipLevels = mip_levels;
+    imageCreateInfo.arrayLayers = layers;
+    imageCreateInfo.tiling = requested_tiling;  // This will be touched up below...
+    imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    // Automatically set sharing mode etc. based on queue family information
+    if (queue_families.size() > 1) {
+        imageCreateInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        imageCreateInfo.queueFamilyIndexCount = static_cast<uint32_t>(queue_families.size());
+        imageCreateInfo.pQueueFamilyIndices = queue_families.data();
+    }
+    imageCreateInfo.usage = usage;
+    return imageCreateInfo;
+}
+
+VkMemoryRequirements Image::MemoryRequirements() const {
     VkMemoryRequirements reqs;
 
     vk::GetImageMemoryRequirements(device(), handle(), &reqs);
@@ -718,44 +1337,20 @@ VkMemoryRequirements Image::memory_requirements() const {
     return reqs;
 }
 
-void Image::allocate_and_bind_memory(const Device &dev, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
+void Image::AllocateAndBindMemory(const Device &dev, VkMemoryPropertyFlags mem_props, void *alloc_info_pnext) {
     assert(!internal_mem_.initialized());
-    internal_mem_.init(dev, DeviceMemory::get_resource_alloc_info(dev, memory_requirements(), mem_props, alloc_info_pnext));
-    bind_memory(internal_mem_, 0);
+    internal_mem_.init(dev, DeviceMemory::GetResourceAllocInfo(dev, MemoryRequirements(), mem_props, alloc_info_pnext));
+    BindMemory(internal_mem_, 0);
 }
 
-void Image::bind_memory(const DeviceMemory &mem, VkDeviceSize mem_offset) {
+void Image::BindMemory(const DeviceMemory &mem, VkDeviceSize mem_offset) {
     const auto result = vk::BindImageMemory(device(), handle(), mem.handle(), mem_offset);
     // Allow successful calls and the calls that cause validation errors (but not actual Vulkan errors).
     // In the case of a validation error, it's part of the test logic how to handle it.
     ASSERT_TRUE(result == VK_SUCCESS || result == VK_ERROR_VALIDATION_FAILED_EXT);
 }
 
-VkSubresourceLayout Image::subresource_layout(const VkImageSubresource &subres) const {
-    VkSubresourceLayout data;
-    size_t size = sizeof(data);
-    vk::GetImageSubresourceLayout(device(), handle(), &subres, &data);
-    if (size != sizeof(data)) memset(&data, 0, sizeof(data));
-
-    return data;
-}
-
-VkSubresourceLayout Image::subresource_layout(const VkImageSubresourceLayers &subrescopy) const {
-    VkSubresourceLayout data;
-    VkImageSubresource subres = subresource(subrescopy.aspectMask, subrescopy.mipLevel, subrescopy.baseArrayLayer);
-    size_t size = sizeof(data);
-    vk::GetImageSubresourceLayout(device(), handle(), &subres, &data);
-    if (size != sizeof(data)) memset(&data, 0, sizeof(data));
-
-    return data;
-}
-
-bool Image::transparent() const {
-    return (create_info_.tiling == VK_IMAGE_TILING_LINEAR && create_info_.samples == VK_SAMPLE_COUNT_1_BIT &&
-            !(create_info_.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)));
-}
-
-VkImageAspectFlags Image::aspect_mask(VkFormat format) {
+VkImageAspectFlags Image::AspectMask(VkFormat format) {
     VkImageAspectFlags image_aspect;
     if (vkuFormatIsDepthAndStencil(format)) {
         image_aspect = VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -769,13 +1364,144 @@ VkImageAspectFlags Image::aspect_mask(VkFormat format) {
     return image_aspect;
 }
 
+void Image::ImageMemoryBarrier(CommandBuffer &cmd_buf, VkImageAspectFlags aspect, VkFlags output_mask, VkFlags input_mask,
+                               VkImageLayout image_layout, VkPipelineStageFlags src_stages, VkPipelineStageFlags dest_stages) {
+    // clang-format on
+    const VkImageSubresourceRange subresourceRange =
+        SubresourceRange(aspect, 0, create_info_.mipLevels, 0, create_info_.arrayLayers);
+    VkImageMemoryBarrier barrier;
+    barrier = ImageMemoryBarrier(output_mask, input_mask, image_layout_, image_layout, subresourceRange);
+
+    VkImageMemoryBarrier *pmemory_barrier = &barrier;
+
+    // write barrier to the command buffer
+    vk::CmdPipelineBarrier(cmd_buf.handle(), src_stages, dest_stages, VK_DEPENDENCY_BY_REGION_BIT, 0, NULL, 0, NULL, 1,
+                           pmemory_barrier);
+}
+
+void Image::SetLayout(CommandBuffer &cmd_buf, VkImageAspectFlags aspect, VkImageLayout image_layout) {
+    VkFlags src_mask, dst_mask;
+    const VkFlags all_cache_outputs = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    const VkFlags all_cache_inputs = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_INDEX_READ_BIT |
+                                     VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT |
+                                     VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                     VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+
+    const VkFlags shader_read_inputs = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+
+    if (image_layout == image_layout_) {
+        return;
+    }
+
+    // Attempt to narrow the src_mask, by what the image could have validly been used for in it's current layout
+    switch (image_layout_) {
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+            src_mask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            src_mask = shader_read_inputs;
+            break;
+        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+            src_mask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+            src_mask = VK_ACCESS_TRANSFER_READ_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_UNDEFINED:
+            src_mask = 0;
+            break;
+        default:
+            src_mask = all_cache_outputs;  // Only need to worry about writes, as the stage mask will protect reads
+    }
+
+    // Narrow the dst mask by the valid accesss for the new layout
+    switch (image_layout) {
+        case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+            // NOTE: not sure why shader read is here...
+            dst_mask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+            break;
+
+        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+            dst_mask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            break;
+
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            dst_mask = shader_read_inputs;
+            break;
+
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+            dst_mask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            break;
+
+        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+            dst_mask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            break;
+
+        default:
+            // Must wait all read and write operations for the completion of the layout tranisition
+            dst_mask = all_cache_inputs | all_cache_outputs;
+            break;
+    }
+
+    ImageMemoryBarrier(cmd_buf, aspect, src_mask, dst_mask, image_layout);
+    image_layout_ = image_layout;
+}
+
+void Image::SetLayout(VkImageAspectFlags aspect, VkImageLayout image_layout) {
+    if (image_layout == image_layout_) {
+        return;
+    }
+
+    CommandPool pool(*device_, device_->graphics_queue_node_index_);
+    CommandBuffer cmd_buf(*device_, pool);
+
+    /* Build command buffer to set image layout in the driver */
+    cmd_buf.Begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+    SetLayout(cmd_buf, aspect, image_layout);
+    cmd_buf.End();
+
+    auto graphics_queue = device_->QueuesWithGraphicsCapability()[0];
+    graphics_queue->Submit(cmd_buf);
+    graphics_queue->Wait();
+}
+
+VkImageViewCreateInfo Image::BasicViewCreatInfo(VkImageAspectFlags aspect_mask) const {
+    VkImageViewCreateInfo ci = vku::InitStructHelper();
+    ci.image = handle();
+    ci.format = Format();
+    ci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    ci.components.r = VK_COMPONENT_SWIZZLE_R;
+    ci.components.g = VK_COMPONENT_SWIZZLE_G;
+    ci.components.b = VK_COMPONENT_SWIZZLE_B;
+    ci.components.a = VK_COMPONENT_SWIZZLE_A;
+    ci.subresourceRange = {aspect_mask, 0, 1, 0, 1};
+    return ci;
+}
+
+ImageView Image::CreateView(VkImageAspectFlags aspect, void *pNext) const {
+    VkImageViewCreateInfo ci = BasicViewCreatInfo(aspect);
+    ci.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+    ci.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+    ci.pNext = pNext;
+    return ImageView(*device_, ci);
+}
+
+ImageView Image::CreateView(VkImageViewType type, uint32_t baseMipLevel, uint32_t levelCount, uint32_t baseArrayLayer,
+                            uint32_t layerCount, VkImageAspectFlags aspect) const {
+    VkImageViewCreateInfo ci = BasicViewCreatInfo();
+    ci.viewType = type;
+    ci.subresourceRange = {aspect, baseMipLevel, levelCount, baseArrayLayer, layerCount};
+    return ImageView(*device_, ci);
+}
+
 NON_DISPATCHABLE_HANDLE_DTOR(ImageView, vk::DestroyImageView)
 
 void ImageView::init(const Device &dev, const VkImageViewCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateImageView, dev, &info);
 }
 
-void AccelerationStructure::destroy() noexcept {
+void AccelerationStructureNV::destroy() noexcept {
     if (!initialized()) {
         return;
     }
@@ -786,9 +1512,9 @@ void AccelerationStructure::destroy() noexcept {
     vkDestroyAccelerationStructureNV(device(), handle(), nullptr);
     handle_ = VK_NULL_HANDLE;
 }
-AccelerationStructure::~AccelerationStructure() noexcept { destroy(); }
+AccelerationStructureNV::~AccelerationStructureNV() noexcept { destroy(); }
 
-VkMemoryRequirements2 AccelerationStructure::memory_requirements() const {
+VkMemoryRequirements2 AccelerationStructureNV::MemoryRequirements() const {
     PFN_vkGetAccelerationStructureMemoryRequirementsNV vkGetAccelerationStructureMemoryRequirementsNV =
         (PFN_vkGetAccelerationStructureMemoryRequirementsNV)vk::GetDeviceProcAddr(device(),
                                                                                   "vkGetAccelerationStructureMemoryRequirementsNV");
@@ -801,7 +1527,7 @@ VkMemoryRequirements2 AccelerationStructure::memory_requirements() const {
     return memoryRequirements;
 }
 
-VkMemoryRequirements2 AccelerationStructure::build_scratch_memory_requirements() const {
+VkMemoryRequirements2 AccelerationStructureNV::BuildScratchMemoryRequirements() const {
     PFN_vkGetAccelerationStructureMemoryRequirementsNV vkGetAccelerationStructureMemoryRequirementsNV =
         (PFN_vkGetAccelerationStructureMemoryRequirementsNV)vk::GetDeviceProcAddr(device(),
                                                                                   "vkGetAccelerationStructureMemoryRequirementsNV");
@@ -816,7 +1542,7 @@ VkMemoryRequirements2 AccelerationStructure::build_scratch_memory_requirements()
     return memoryRequirements;
 }
 
-void AccelerationStructure::init(const Device &dev, const VkAccelerationStructureCreateInfoNV &info, bool init_memory) {
+void AccelerationStructureNV::init(const Device &dev, const VkAccelerationStructureCreateInfoNV &info, bool init_memory) {
     PFN_vkCreateAccelerationStructureNV vkCreateAccelerationStructureNV =
         (PFN_vkCreateAccelerationStructureNV)vk::GetDeviceProcAddr(dev.handle(), "vkCreateAccelerationStructureNV");
     assert(vkCreateAccelerationStructureNV != nullptr);
@@ -826,8 +1552,8 @@ void AccelerationStructure::init(const Device &dev, const VkAccelerationStructur
     info_ = info.info;
 
     if (init_memory) {
-        memory_.init(dev, DeviceMemory::get_resource_alloc_info(dev, memory_requirements().memoryRequirements,
-                                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+        memory_.init(dev, DeviceMemory::GetResourceAllocInfo(dev, MemoryRequirements().memoryRequirements,
+                                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
 
         PFN_vkBindAccelerationStructureMemoryNV vkBindAccelerationStructureMemoryNV =
             (PFN_vkBindAccelerationStructureMemoryNV)vk::GetDeviceProcAddr(dev.handle(), "vkBindAccelerationStructureMemoryNV");
@@ -844,9 +1570,10 @@ void AccelerationStructure::init(const Device &dev, const VkAccelerationStructur
         ASSERT_EQ(VK_SUCCESS, vkGetAccelerationStructureHandleNV(dev.handle(), handle(), sizeof(uint64_t), &opaque_handle_));
     }
 }
-vkt::Buffer AccelerationStructure::create_scratch_buffer(const Device &device, VkBufferCreateInfo *pCreateInfo /*= nullptr*/,
-                                                         bool buffer_device_address /*= false*/) const {
-    VkMemoryRequirements scratch_buffer_memory_requirements = build_scratch_memory_requirements().memoryRequirements;
+
+Buffer AccelerationStructureNV::CreateScratchBuffer(const Device &device, VkBufferCreateInfo *pCreateInfo /*= nullptr*/,
+                                                    bool buffer_device_address /*= false*/) const {
+    VkMemoryRequirements scratch_buffer_memory_requirements = BuildScratchMemoryRequirements().memoryRequirements;
     VkBufferCreateInfo create_info = {};
     create_info.size = scratch_buffer_memory_requirements.size;
     if (pCreateInfo) {
@@ -861,11 +1588,11 @@ vkt::Buffer AccelerationStructure::create_scratch_buffer(const Device &device, V
     VkMemoryAllocateFlagsInfo alloc_flags = vku::InitStructHelper();
     void *pNext = nullptr;
     if (buffer_device_address) {
-        alloc_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT_KHR;
+        alloc_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         pNext = &alloc_flags;
     }
 
-    return vkt::Buffer(device, create_info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, pNext);
+    return Buffer(device, create_info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, pNext);
 }
 
 NON_DISPATCHABLE_HANDLE_DTOR(ShaderModule, vk::DestroyShaderModule)
@@ -874,7 +1601,7 @@ void ShaderModule::init(const Device &dev, const VkShaderModuleCreateInfo &info)
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateShaderModule, dev, &info);
 }
 
-VkResult ShaderModule::init_try(const Device &dev, const VkShaderModuleCreateInfo &info) {
+VkResult ShaderModule::InitTry(const Device &dev, const VkShaderModuleCreateInfo &info) {
     VkShaderModule mod;
 
     VkResult err = vk::CreateShaderModule(dev.handle(), &info, NULL, &mod);
@@ -889,7 +1616,7 @@ void Shader::init(const Device &dev, const VkShaderCreateInfoEXT &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateShadersEXT, dev, 1u, &info);
 }
 
-VkResult Shader::init_try(const Device &dev, const VkShaderCreateInfoEXT &info) {
+VkResult Shader::InitTry(const Device &dev, const VkShaderCreateInfoEXT &info) {
     VkShaderEXT mod;
 
     VkResult err = vk::CreateShadersEXT(dev.handle(), 1u, &info, NULL, &mod);
@@ -936,16 +1663,10 @@ Shader::Shader(const Device &dev, const VkShaderStageFlagBits stage, const std::
     init(dev, createInfo);
 }
 
-Shader::Shader(const Device &dev, const VkShaderStageFlagBits stage, const std::vector<uint32_t> &spv,
-               VkShaderCreateFlagsEXT flags) {
-    VkShaderCreateInfoEXT createInfo = vku::InitStructHelper();
-    createInfo.flags = flags;
-    createInfo.stage = stage;
-    createInfo.codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT;
-    createInfo.codeSize = spv.size() * sizeof(spv[0]);
-    createInfo.pCode = spv.data();
-    createInfo.pName = "main";
-    init(dev, createInfo);
+NON_DISPATCHABLE_HANDLE_DTOR(PipelineCache, vk::DestroyPipelineCache)
+
+void PipelineCache::init(const Device &dev, const VkPipelineCacheCreateInfo &info) {
+    NON_DISPATCHABLE_HANDLE_INIT(vk::CreatePipelineCache, dev, &info);
 }
 
 NON_DISPATCHABLE_HANDLE_DTOR(Pipeline, vk::DestroyPipeline)
@@ -960,7 +1681,7 @@ void Pipeline::init(const Device &dev, const VkGraphicsPipelineCreateInfo &info)
     }
 }
 
-VkResult Pipeline::init_try(const Device &dev, const VkGraphicsPipelineCreateInfo &info) {
+VkResult Pipeline::InitTry(const Device &dev, const VkGraphicsPipelineCreateInfo &info) {
     VkPipeline pipe;
     VkPipelineCache cache;
     VkPipelineCacheCreateInfo ci = vku::InitStructHelper();
@@ -985,6 +1706,20 @@ void Pipeline::init(const Device &dev, const VkComputePipelineCreateInfo &info) 
         NON_DISPATCHABLE_HANDLE_INIT(vk::CreateComputePipelines, dev, cache, 1, &info);
         vk::DestroyPipelineCache(dev.handle(), cache, NULL);
     }
+}
+
+void Pipeline::init(const Device &dev, const VkRayTracingPipelineCreateInfoKHR &info) {
+    NON_DISPATCHABLE_HANDLE_INIT(vk::CreateRayTracingPipelinesKHR, dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info);
+}
+
+void Pipeline::InitDeferred(const Device &dev, const VkRayTracingPipelineCreateInfoKHR &info, VkDeferredOperationKHR deferred_op) {
+    // ALL parameters need to survive until deferred operation is completed
+    // In our case, it means both info and handle need to be kept alive
+    // => cannot use NON_DISPATCHABLE_HANDLE_INIT because used handle is a temporary
+    const VkResult result =
+        vk::CreateRayTracingPipelinesKHR(dev.handle(), deferred_op, VK_NULL_HANDLE, 1, &info, nullptr, &handle());
+    ASSERT_TRUE(result == VK_OPERATION_DEFERRED_KHR || result == VK_OPERATION_NOT_DEFERRED_KHR || result == VK_SUCCESS);
+    NonDispHandle::SetDevice(dev.handle());
 }
 
 NON_DISPATCHABLE_HANDLE_DTOR(PipelineLayout, vk::DestroyPipelineLayout)
@@ -1017,14 +1752,14 @@ void DescriptorSetLayout::init(const Device &dev, const VkDescriptorSetLayoutCre
 NON_DISPATCHABLE_HANDLE_DTOR(DescriptorPool, vk::DestroyDescriptorPool)
 
 void DescriptorPool::init(const Device &dev, const VkDescriptorPoolCreateInfo &info) {
-    setDynamicUsage(info.flags & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT);
+    dynamic_usage_ = (info.flags & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT) != 0;
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateDescriptorPool, dev, &info);
 }
 
-void DescriptorPool::reset() { ASSERT_EQ(VK_SUCCESS, vk::ResetDescriptorPool(device(), handle(), 0)); }
+void DescriptorPool::Reset() { ASSERT_EQ(VK_SUCCESS, vk::ResetDescriptorPool(device(), handle(), 0)); }
 
-std::vector<DescriptorSet *> DescriptorPool::alloc_sets(const Device &dev,
-                                                        const std::vector<const DescriptorSetLayout *> &layouts) {
+std::vector<DescriptorSet *> DescriptorPool::AllocateSets(const Device &dev,
+                                                          const std::vector<const DescriptorSetLayout *> &layouts) {
     const std::vector<VkDescriptorSetLayout> layout_handles = MakeVkHandles<VkDescriptorSetLayout>(layouts);
 
     std::vector<VkDescriptorSet> set_handles;
@@ -1046,12 +1781,12 @@ std::vector<DescriptorSet *> DescriptorPool::alloc_sets(const Device &dev,
     return sets;
 }
 
-std::vector<DescriptorSet *> DescriptorPool::alloc_sets(const Device &dev, const DescriptorSetLayout &layout, uint32_t count) {
-    return alloc_sets(dev, std::vector<const DescriptorSetLayout *>(count, &layout));
+std::vector<DescriptorSet *> DescriptorPool::AllocateSets(const Device &dev, const DescriptorSetLayout &layout, uint32_t count) {
+    return AllocateSets(dev, std::vector<const DescriptorSetLayout *>(count, &layout));
 }
 
-DescriptorSet *DescriptorPool::alloc_sets(const Device &dev, const DescriptorSetLayout &layout) {
-    std::vector<DescriptorSet *> set = alloc_sets(dev, layout, 1);
+DescriptorSet *DescriptorPool::AllocateSets(const Device &dev, const DescriptorSetLayout &layout) {
+    std::vector<DescriptorSet *> set = AllocateSets(dev, layout, 1);
     return (set.empty()) ? NULL : set[0];
 }
 void DescriptorSet::destroy() noexcept {
@@ -1059,7 +1794,7 @@ void DescriptorSet::destroy() noexcept {
         return;
     }
     // Only call vk::Free* on sets allocated from pool with usage *_DYNAMIC
-    if (containing_pool_->getDynamicUsage()) {
+    if (containing_pool_->GetDynamicUsage()) {
         VkDescriptorSet sets[1] = {handle()};
         ASSERT_EQ(VK_SUCCESS, vk::FreeDescriptorSets(device(), containing_pool_->handle(), 1, sets));
     }
@@ -1067,10 +1802,44 @@ void DescriptorSet::destroy() noexcept {
 }
 DescriptorSet::~DescriptorSet() noexcept { destroy(); }
 
+void DescriptorUpdateTemplate::Init(const Device &dev, const VkDescriptorUpdateTemplateCreateInfo &info) {
+    if (vk::CreateDescriptorUpdateTemplateKHR) {
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateDescriptorUpdateTemplateKHR, dev, &info);
+    } else {
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateDescriptorUpdateTemplate, dev, &info);
+    }
+}
+
+void DescriptorUpdateTemplate::destroy() noexcept {
+    if (!initialized()) {
+        return;
+    }
+    if (vk::DestroyDescriptorUpdateTemplateKHR) {
+        vk::DestroyDescriptorUpdateTemplateKHR(device(), handle(), nullptr);
+    } else {
+        vk::DestroyDescriptorUpdateTemplate(device(), handle(), nullptr);
+    }
+    handle_ = VK_NULL_HANDLE;
+    internal::NonDispHandle<decltype(handle_)>::destroy();
+}
+
+DescriptorUpdateTemplate::~DescriptorUpdateTemplate() noexcept { destroy(); }
+
 NON_DISPATCHABLE_HANDLE_DTOR(CommandPool, vk::DestroyCommandPool)
 
-void CommandPool::init(const Device &dev, const VkCommandPoolCreateInfo &info) {
+void CommandPool::Init(const Device &dev, const VkCommandPoolCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateCommandPool, dev, &info);
+}
+
+void CommandPool::Init(const Device &dev, uint32_t queue_family_index, VkCommandPoolCreateFlags flags) {
+    VkCommandPoolCreateInfo pool_ci = vku::InitStructHelper();
+    pool_ci.flags = flags;
+    pool_ci.queueFamilyIndex = queue_family_index;
+    Init(dev, pool_ci);
+}
+
+CommandPool::CommandPool(const Device &dev, uint32_t queue_family_index, VkCommandPoolCreateFlags flags) {
+    Init(dev, queue_family_index, flags);
 }
 
 void CommandBuffer::destroy() noexcept {
@@ -1095,25 +1864,18 @@ void CommandBuffer::init(const Device &dev, const VkCommandBufferAllocateInfo &i
     cmd_pool_ = info.commandPool;
 }
 
-void CommandBuffer::Init(Device *device, const CommandPool *pool, VkCommandBufferLevel level, Queue *queue) {
-    if (queue) {
-        m_queue = queue;
-    } else {
-        m_queue = device->graphics_queues()[0];
-    }
-    assert(m_queue);
-
-    auto create_info = CommandBuffer::create_info(pool->handle());
+void CommandBuffer::Init(const Device &dev, const CommandPool &pool, VkCommandBufferLevel level) {
+    auto create_info = CommandBuffer::CreateInfo(pool.handle());
     create_info.level = level;
-    init(*device, create_info);
+    init(dev, create_info);
 }
 
-void CommandBuffer::begin(const VkCommandBufferBeginInfo *info) { ASSERT_EQ(VK_SUCCESS, vk::BeginCommandBuffer(handle(), info)); }
+void CommandBuffer::Begin(const VkCommandBufferBeginInfo *info) { ASSERT_EQ(VK_SUCCESS, vk::BeginCommandBuffer(handle(), info)); }
 
-void CommandBuffer::begin() {
+void CommandBuffer::Begin(VkCommandBufferUsageFlags flags) {
     VkCommandBufferBeginInfo info = vku::InitStructHelper();
     VkCommandBufferInheritanceInfo hinfo = vku::InitStructHelper();
-    info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    info.flags = flags;
     info.pInheritanceInfo = &hinfo;
     hinfo.renderPass = VK_NULL_HANDLE;
     hinfo.subpass = 0;
@@ -1122,14 +1884,24 @@ void CommandBuffer::begin() {
     hinfo.queryFlags = 0;
     hinfo.pipelineStatistics = 0;
 
-    begin(&info);
+    Begin(&info);
 }
 
-void CommandBuffer::end() { ASSERT_EQ(VK_SUCCESS, vk::EndCommandBuffer(handle())); }
+void CommandBuffer::End() {
+    VkResult result = vk::EndCommandBuffer(handle());
+    if (result == VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR) {
+        GTEST_MESSAGE_AT_(__FILE__, __LINE__, "", ::testing::TestPartResult::kSkip)
+            << "This test cannot be executed on an implementation that reports VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR in "
+               "vkEndCommandBuffer()";
+        throw testing::AssertionException(testing::TestPartResult(testing::TestPartResult::kSkip, __FILE__, __LINE__, ""));
+    } else {
+        ASSERT_EQ(VK_SUCCESS, result);
+    }
+}
 
-void CommandBuffer::reset(VkCommandBufferResetFlags flags) { ASSERT_EQ(VK_SUCCESS, vk::ResetCommandBuffer(handle(), flags)); }
+void CommandBuffer::Reset(VkCommandBufferResetFlags flags) { ASSERT_EQ(VK_SUCCESS, vk::ResetCommandBuffer(handle(), flags)); }
 
-VkCommandBufferAllocateInfo CommandBuffer::create_info(VkCommandPool const &pool) {
+VkCommandBufferAllocateInfo CommandBuffer::CreateInfo(VkCommandPool const &pool) {
     VkCommandBufferAllocateInfo info = vku::InitStructHelper();
     info.commandPool = pool;
     info.commandBufferCount = 1;
@@ -1140,11 +1912,23 @@ void CommandBuffer::BeginRenderPass(const VkRenderPassBeginInfo &info, VkSubpass
     vk::CmdBeginRenderPass(handle(), &info, contents);
 }
 
+void CommandBuffer::BeginRenderPass(VkRenderPass rp, VkFramebuffer fb, uint32_t render_area_width, uint32_t render_area_height,
+                                    uint32_t clear_count, VkClearValue *clear_values) {
+    VkRenderPassBeginInfo render_pass_begin_info = vku::InitStructHelper();
+    render_pass_begin_info.renderPass = rp;
+    render_pass_begin_info.framebuffer = fb;
+    render_pass_begin_info.renderArea.extent.width = render_area_width;
+    render_pass_begin_info.renderArea.extent.height = render_area_height;
+    render_pass_begin_info.clearValueCount = clear_count;
+    render_pass_begin_info.pClearValues = clear_values;
+    vk::CmdBeginRenderPass(handle(), &render_pass_begin_info, VK_SUBPASS_CONTENTS_INLINE);
+}
+
 void CommandBuffer::NextSubpass(VkSubpassContents contents) { vk::CmdNextSubpass(handle(), contents); }
 
 void CommandBuffer::EndRenderPass() { vk::CmdEndRenderPass(handle()); }
 
-void CommandBuffer::BeginRendering(const VkRenderingInfoKHR &renderingInfo) {
+void CommandBuffer::BeginRendering(const VkRenderingInfo &renderingInfo) {
     if (vk::CmdBeginRenderingKHR) {
         vk::CmdBeginRenderingKHR(handle(), &renderingInfo);
     } else {
@@ -1152,16 +1936,16 @@ void CommandBuffer::BeginRendering(const VkRenderingInfoKHR &renderingInfo) {
     }
 }
 
-void CommandBuffer::BeginRenderingColor(const VkImageView imageView) {
-    VkRenderingAttachmentInfoKHR color_attachment = vku::InitStructHelper();
+void CommandBuffer::BeginRenderingColor(const VkImageView imageView, VkRect2D render_area) {
+    VkRenderingAttachmentInfo color_attachment = vku::InitStructHelper();
     color_attachment.imageView = imageView;
     color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
-    VkRenderingInfoKHR renderingInfo = vku::InitStructHelper();
+    VkRenderingInfo renderingInfo = vku::InitStructHelper();
     renderingInfo.colorAttachmentCount = 1;
     renderingInfo.pColorAttachments = &color_attachment;
     renderingInfo.layerCount = 1;
-    renderingInfo.renderArea = {{0, 0}, {1, 1}};
+    renderingInfo.renderArea = render_area;
 
     BeginRendering(renderingInfo);
 }
@@ -1174,78 +1958,51 @@ void CommandBuffer::EndRendering() {
     }
 }
 
-void CommandBuffer::BeginVideoCoding(const VkVideoBeginCodingInfoKHR &beginInfo) {
-    PFN_vkCmdBeginVideoCodingKHR vkCmdBeginVideoCodingKHR =
-        (PFN_vkCmdBeginVideoCodingKHR)vk::GetDeviceProcAddr(dev_handle_, "vkCmdBeginVideoCodingKHR");
-    assert(vkCmdBeginVideoCodingKHR);
+void CommandBuffer::BindVertFragShader(const vkt::Shader &vert_shader, const vkt::Shader &frag_shader) {
+    const VkShaderStageFlagBits stages[] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+                                            VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_GEOMETRY_BIT,
+                                            VK_SHADER_STAGE_FRAGMENT_BIT};
+    const VkShaderEXT shaders[] = {vert_shader.handle(), VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, frag_shader.handle()};
+    vk::CmdBindShadersEXT(handle(), 5, stages, shaders);
+}
 
-    vkCmdBeginVideoCodingKHR(handle(), &beginInfo);
+void CommandBuffer::BindCompShader(const vkt::Shader &comp_shader) {
+    const VkShaderStageFlagBits stages[] = {VK_SHADER_STAGE_COMPUTE_BIT};
+    const VkShaderEXT shaders[] = {comp_shader.handle()};
+    vk::CmdBindShadersEXT(handle(), 1, stages, shaders);
+}
+
+void CommandBuffer::BeginVideoCoding(const VkVideoBeginCodingInfoKHR &beginInfo) {
+    vk::CmdBeginVideoCodingKHR(handle(), &beginInfo);
 }
 
 void CommandBuffer::ControlVideoCoding(const VkVideoCodingControlInfoKHR &controlInfo) {
-    PFN_vkCmdControlVideoCodingKHR vkCmdControlVideoCodingKHR =
-        (PFN_vkCmdControlVideoCodingKHR)vk::GetDeviceProcAddr(dev_handle_, "vkCmdControlVideoCodingKHR");
-    assert(vkCmdControlVideoCodingKHR);
-
-    vkCmdControlVideoCodingKHR(handle(), &controlInfo);
+    vk::CmdControlVideoCodingKHR(handle(), &controlInfo);
 }
 
-void CommandBuffer::DecodeVideo(const VkVideoDecodeInfoKHR &decodeInfo) {
-    PFN_vkCmdDecodeVideoKHR vkCmdDecodeVideoKHR =
-        (PFN_vkCmdDecodeVideoKHR)vk::GetDeviceProcAddr(dev_handle_, "vkCmdDecodeVideoKHR");
-    assert(vkCmdDecodeVideoKHR);
+void CommandBuffer::DecodeVideo(const VkVideoDecodeInfoKHR &decodeInfo) { vk::CmdDecodeVideoKHR(handle(), &decodeInfo); }
 
-    vkCmdDecodeVideoKHR(handle(), &decodeInfo);
+void CommandBuffer::EncodeVideo(const VkVideoEncodeInfoKHR &encodeInfo) { vk::CmdEncodeVideoKHR(handle(), &encodeInfo); }
+
+void CommandBuffer::EndVideoCoding(const VkVideoEndCodingInfoKHR &endInfo) { vk::CmdEndVideoCodingKHR(handle(), &endInfo); }
+
+void CommandBuffer::Copy(const Buffer &src, const Buffer &dst) {
+    assert(src.CreateInfo().size == dst.CreateInfo().size);
+    const VkBufferCopy region = {0, 0, src.CreateInfo().size};
+    vk::CmdCopyBuffer(handle(), src.handle(), dst.handle(), 1, &region);
 }
 
-void CommandBuffer::EndVideoCoding(const VkVideoEndCodingInfoKHR &endInfo) {
-    PFN_vkCmdEndVideoCodingKHR vkCmdEndVideoCodingKHR =
-        (PFN_vkCmdEndVideoCodingKHR)vk::GetDeviceProcAddr(dev_handle_, "vkCmdEndVideoCodingKHR");
-    assert(vkCmdEndVideoCodingKHR);
-
-    vkCmdEndVideoCodingKHR(handle(), &endInfo);
-}
-
-void CommandBuffer::QueueCommandBuffer(bool check_success) {
-    vkt::Fence null_fence;
-    QueueCommandBuffer(null_fence, check_success);
-}
-
-void CommandBuffer::QueueCommandBuffer(const vkt::Fence &fence, bool check_success, bool submit_2) {
-    VkResult err = VK_SUCCESS;
-    (void)err;
-
-    if (submit_2) {
-        err = m_queue->submit2(*this, fence, check_success);
-    } else {
-        err = m_queue->submit(*this, fence, check_success);
-    }
-    if (check_success) {
-        assert(err == VK_SUCCESS);
-    }
-
-    err = m_queue->wait();
-    if (check_success) {
-        assert(err == VK_SUCCESS);
-    }
-
-    // TODO: Determine if we really want this serialization here
-    // Wait for work to finish before cleaning up.
-    vk::DeviceWaitIdle(dev_handle_);
-}
+void CommandBuffer::ExecuteCommands(const CommandBuffer &secondary) { vk::CmdExecuteCommands(handle(), 1, &secondary.handle()); }
 
 void RenderPass::init(const Device &dev, const VkRenderPassCreateInfo &info) {
     NON_DISPATCHABLE_HANDLE_INIT(vk::CreateRenderPass, dev, &info);
 }
 
-void RenderPass::init(const Device &dev, const VkRenderPassCreateInfo2 &info, bool khr) {
-    if (!khr) {
-        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateRenderPass2, dev, &info);
+void RenderPass::init(const Device &dev, const VkRenderPassCreateInfo2 &info) {
+    if (vk::CreateRenderPass2KHR) {
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateRenderPass2KHR, dev, &info);
     } else {
-        auto vkCreateRenderPass2KHR =
-            reinterpret_cast<PFN_vkCreateRenderPass2KHR>(vk::GetDeviceProcAddr(dev.handle(), "vkCreateRenderPass2KHR"));
-        ASSERT_NE(vkCreateRenderPass2KHR, nullptr);
-        NON_DISPATCHABLE_HANDLE_INIT(vkCreateRenderPass2KHR, dev, &info);
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateRenderPass2, dev, &info);
     }
 }
 
@@ -1257,14 +2014,11 @@ void Framebuffer::init(const Device &dev, const VkFramebufferCreateInfo &info) {
 
 NON_DISPATCHABLE_HANDLE_DTOR(Framebuffer, vk::DestroyFramebuffer)
 
-void SamplerYcbcrConversion::init(const Device &dev, const VkSamplerYcbcrConversionCreateInfo &info, bool khr) {
-    if (!khr) {
-        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateSamplerYcbcrConversion, dev, &info);
+void SamplerYcbcrConversion::init(const Device &dev, const VkSamplerYcbcrConversionCreateInfo &info) {
+    if (vk::CreateSamplerYcbcrConversionKHR) {
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateSamplerYcbcrConversionKHR, dev, &info);
     } else {
-        auto vkCreateSamplerYcbcrConversionKHR = reinterpret_cast<PFN_vkCreateSamplerYcbcrConversionKHR>(
-            vk::GetDeviceProcAddr(dev.handle(), "vkCreateSamplerYcbcrConversionKHR"));
-        ASSERT_NE(vkCreateSamplerYcbcrConversionKHR, nullptr);
-        NON_DISPATCHABLE_HANDLE_INIT(vkCreateSamplerYcbcrConversionKHR, dev, &info);
+        NON_DISPATCHABLE_HANDLE_INIT(vk::CreateSamplerYcbcrConversion, dev, &info);
     }
 }
 
@@ -1293,17 +2047,124 @@ void SamplerYcbcrConversion::destroy() noexcept {
     if (!initialized()) {
         return;
     }
-    if (!khr_) {
-        vk::DestroySamplerYcbcrConversion(device(), handle(), nullptr);
+    if (vk::DestroySamplerYcbcrConversionKHR) {
+        vk::DestroySamplerYcbcrConversionKHR(device(), handle(), nullptr);
     } else {
-        auto vkDestroySamplerYcbcrConversionKHR = reinterpret_cast<PFN_vkDestroySamplerYcbcrConversionKHR>(
-            vk::GetDeviceProcAddr(device(), "vkDestroySamplerYcbcrConversionKHR"));
-        assert(vkDestroySamplerYcbcrConversionKHR != nullptr);
-        vkDestroySamplerYcbcrConversionKHR(device(), handle(), nullptr);
+        vk::DestroySamplerYcbcrConversion(device(), handle(), nullptr);
     }
     handle_ = VK_NULL_HANDLE;
+    internal::NonDispHandle<decltype(handle_)>::destroy();
 }
 
 SamplerYcbcrConversion::~SamplerYcbcrConversion() noexcept { destroy(); }
 
+NON_DISPATCHABLE_HANDLE_DTOR(Swapchain, vk::DestroySwapchainKHR)
+
+void Swapchain::Init(const Device &dev, const VkSwapchainCreateInfoKHR &info) {
+    assert(!initialized());
+    VkSwapchainKHR handle = VK_NULL_HANDLE;
+    auto result = vk::CreateSwapchainKHR(dev.handle(), &info, nullptr, &handle);
+    // NOTE: Swapchain creation has more error codes comparing to other objects that use NON_DISPATCHABLE_HANDLE_INIT macro
+    ASSERT_TRUE((result == VK_SUCCESS) || (result == VK_ERROR_VALIDATION_FAILED_EXT) || (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) ||
+                (result == VK_ERROR_OUT_OF_HOST_MEMORY) || (result == VK_ERROR_SURFACE_LOST_KHR) ||
+                (result == VK_ERROR_DEVICE_LOST) || (result == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) ||
+                (result == VK_ERROR_INITIALIZATION_FAILED));
+    if (result == VK_SUCCESS) {
+        NonDispHandle::init(dev.handle(), handle);
+    }
+}
+
+uint32_t Swapchain::GetImageCount() const {
+    uint32_t image_count = 0;
+    vk::GetSwapchainImagesKHR(device(), handle(), &image_count, nullptr);
+    return image_count;
+}
+
+std::vector<VkImage> Swapchain::GetImages() const {
+    uint32_t image_count = GetImageCount();
+    std::vector<VkImage> images(image_count);
+    vk::GetSwapchainImagesKHR(device(), handle(), &image_count, images.data());
+    return images;
+}
+
+uint32_t Swapchain::AcquireNextImage(const Semaphore &image_acquired, uint64_t timeout, VkResult *result) {
+    uint32_t image_index = 0;
+    VkResult acquire_result = vk::AcquireNextImageKHR(device(), handle(), timeout, image_acquired, VK_NULL_HANDLE, &image_index);
+    if (result) {
+        *result = acquire_result;
+    }
+    return image_index;
+}
+
+uint32_t Swapchain::AcquireNextImage(const Fence &image_acquired, uint64_t timeout, VkResult *result) {
+    uint32_t image_index = 0;
+    VkResult acquire_result = vk::AcquireNextImageKHR(device(), handle(), timeout, VK_NULL_HANDLE, image_acquired, &image_index);
+    if (result) {
+        *result = acquire_result;
+    }
+    return image_index;
+}
+
+NON_DISPATCHABLE_HANDLE_DTOR(IndirectCommandsLayout, vk::DestroyIndirectCommandsLayoutEXT)
+void IndirectCommandsLayout::Init(const Device &dev, const VkIndirectCommandsLayoutCreateInfoEXT &info) {
+    NON_DISPATCHABLE_HANDLE_INIT(vk::CreateIndirectCommandsLayoutEXT, dev, &info);
+}
+
+NON_DISPATCHABLE_HANDLE_DTOR(IndirectExecutionSet, vk::DestroyIndirectExecutionSetEXT)
+void IndirectExecutionSet::Init(const Device &dev, const VkIndirectExecutionSetCreateInfoEXT &info) {
+    NON_DISPATCHABLE_HANDLE_INIT(vk::CreateIndirectExecutionSetEXT, dev, &info);
+}
+
+IndirectExecutionSet::IndirectExecutionSet(const Device &dev, VkPipeline init_pipeline, uint32_t max_pipelines) {
+    VkIndirectExecutionSetPipelineInfoEXT exe_set_pipeline_info = vku::InitStructHelper();
+    exe_set_pipeline_info.initialPipeline = init_pipeline;
+    exe_set_pipeline_info.maxPipelineCount = max_pipelines;
+
+    VkIndirectExecutionSetCreateInfoEXT exe_set_ci = vku::InitStructHelper();
+    exe_set_ci.type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT;
+    exe_set_ci.info.pPipelineInfo = &exe_set_pipeline_info;
+    Init(dev, exe_set_ci);
+}
+IndirectExecutionSet::IndirectExecutionSet(const Device &dev, const VkIndirectExecutionSetShaderInfoEXT &shader_info) {
+    VkIndirectExecutionSetCreateInfoEXT exe_set_ci = vku::InitStructHelper();
+    exe_set_ci.type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_SHADER_OBJECTS_EXT;
+    exe_set_ci.info.pShaderInfo = &shader_info;
+    Init(dev, exe_set_ci);
+}
+
+#if defined(VK_USE_PLATFORM_WIN32_KHR)
+VkResult Surface::Init(VkInstance instance, const VkWin32SurfaceCreateInfoKHR &info) {
+    VkResult result = vk::CreateWin32SurfaceKHR(instance, &info, nullptr, &handle_);
+    instance_ = instance;
+    return result;
+}
+#endif
+#if defined(VK_USE_PLATFORM_METAL_EXT)
+VkResult Surface::Init(VkInstance instance, const VkMetalSurfaceCreateInfoEXT &info) {
+    VkResult result = vk::CreateMetalSurfaceEXT(instance, &info, nullptr, &handle_);
+    instance_ = instance;
+    return result;
+}
+#endif
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+VkResult Surface::Init(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR &info) {
+    VkResult result = vk::CreateAndroidSurfaceKHR(instance, &info, nullptr, &handle_);
+    instance_ = instance;
+    return result;
+}
+#endif
+#if defined(VK_USE_PLATFORM_XLIB_KHR)
+VkResult Surface::Init(VkInstance instance, const VkXlibSurfaceCreateInfoKHR &info) {
+    VkResult result = vk::CreateXlibSurfaceKHR(instance, &info, nullptr, &handle_);
+    instance_ = instance;
+    return result;
+}
+#endif
+#if defined(VK_USE_PLATFORM_XCB_KHR)
+VkResult Surface::Init(VkInstance instance, const VkXcbSurfaceCreateInfoKHR &info) {
+    VkResult result = vk::CreateXcbSurfaceKHR(instance, &info, nullptr, &handle_);
+    instance_ = instance;
+    return result;
+}
+#endif
 }  // namespace vkt
