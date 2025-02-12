@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,7 +17,8 @@
  * limitations under the License.
  */
 #pragma once
-#include "state_tracker/base_node.h"
+#include "state_tracker/state_object.h"
+#include <vulkan/utility/vk_safe_struct.hpp>
 
 // Note: some of the types in this header are needed by both the DescriptorSet and Pipeline
 // state objects. It is helpful to have a separate header to avoid circular #include madness.
@@ -54,57 +55,54 @@ struct hash<SamplerUsedByImage> {
 };
 }  // namespace std
 
-class SAMPLER_STATE : public BASE_NODE {
+namespace vvl {
+
+class Sampler : public StateObject {
   public:
-    const VkSamplerCreateInfo createInfo;
+    const vku::safe_VkSamplerCreateInfo safe_create_info;
+    const VkSamplerCreateInfo &create_info;
+
     const VkSamplerYcbcrConversion samplerConversion;
     const VkSamplerCustomBorderColorCreateInfoEXT customCreateInfo;
 
-    SAMPLER_STATE(const VkSampler s, const VkSamplerCreateInfo *pci)
-        : BASE_NODE(s, kVulkanObjectTypeSampler),
-          createInfo(*pci),
-          samplerConversion(GetConversion(pci)),
-          customCreateInfo(GetCustomCreateInfo(pci)) {}
+    Sampler(const VkSampler handle, const VkSamplerCreateInfo *pCreateInfo)
+        : StateObject(handle, kVulkanObjectTypeSampler),
+          safe_create_info(pCreateInfo),
+          create_info(*safe_create_info.ptr()),
+          samplerConversion(GetConversion(pCreateInfo)),
+          customCreateInfo(GetCustomCreateInfo(pCreateInfo)) {}
 
-    VkSampler sampler() const { return handle_.Cast<VkSampler>(); }
+    VkSampler VkHandle() const { return handle_.Cast<VkSampler>(); }
 
   private:
-    static inline VkSamplerYcbcrConversion GetConversion(const VkSamplerCreateInfo *pci) {
-        auto *conversionInfo = vku::FindStructInPNextChain<VkSamplerYcbcrConversionInfo>(pci->pNext);
-        return conversionInfo ? conversionInfo->conversion : VK_NULL_HANDLE;
+    static inline VkSamplerYcbcrConversion GetConversion(const VkSamplerCreateInfo *pCreateInfo) {
+        auto *conversion_info = vku::FindStructInPNextChain<VkSamplerYcbcrConversionInfo>(pCreateInfo->pNext);
+        return conversion_info ? conversion_info->conversion : VK_NULL_HANDLE;
     }
-    static inline VkSamplerCustomBorderColorCreateInfoEXT GetCustomCreateInfo(const VkSamplerCreateInfo *pci) {
+    static inline VkSamplerCustomBorderColorCreateInfoEXT GetCustomCreateInfo(const VkSamplerCreateInfo *pCreateInfo) {
         VkSamplerCustomBorderColorCreateInfoEXT result{};
-        auto cbci = vku::FindStructInPNextChain<VkSamplerCustomBorderColorCreateInfoEXT>(pci->pNext);
+        auto cbci = vku::FindStructInPNextChain<VkSamplerCustomBorderColorCreateInfoEXT>(pCreateInfo->pNext);
         if (cbci) result = *cbci;
         return result;
     }
 };
 
-class SAMPLER_YCBCR_CONVERSION_STATE : public BASE_NODE {
+class SamplerYcbcrConversion : public StateObject {
   public:
     const VkFormatFeatureFlags2KHR format_features;
     const VkFormat format;
     const VkFilter chromaFilter;
     const uint64_t external_format;
 
-    SAMPLER_YCBCR_CONVERSION_STATE(VkSamplerYcbcrConversion ycbcr, const VkSamplerYcbcrConversionCreateInfo *info,
-                                   VkFormatFeatureFlags2KHR features)
-        : BASE_NODE(ycbcr, kVulkanObjectTypeSamplerYcbcrConversion),
+    SamplerYcbcrConversion(VkSamplerYcbcrConversion handle, const VkSamplerYcbcrConversionCreateInfo *info,
+                           VkFormatFeatureFlags2KHR features)
+        : StateObject(handle, kVulkanObjectTypeSamplerYcbcrConversion),
           format_features(features),
           format(info->format),
           chromaFilter(info->chromaFilter),
-          external_format(GetExternalFormat(info)) {}
+          external_format(GetExternalFormat(info->pNext)) {}
 
-    VkSamplerYcbcrConversion ycbcr_conversion() const { return handle_.Cast<VkSamplerYcbcrConversion>(); }
-
-  private:
-#ifdef VK_USE_PLATFORM_ANDROID_KHR
-    uint64_t GetExternalFormat(const VkSamplerYcbcrConversionCreateInfo *info) {
-        const VkExternalFormatANDROID *ext_format_android = vku::FindStructInPNextChain<VkExternalFormatANDROID>(info->pNext);
-        return ext_format_android ? ext_format_android->externalFormat : 0;
-    }
-#else
-    uint64_t GetExternalFormat(const VkSamplerYcbcrConversionCreateInfo *info) { return 0; }
-#endif  // VK_USE_PLATFORM_ANDROID_KHR
+    VkSamplerYcbcrConversion VkHandle() const { return handle_.Cast<VkSamplerYcbcrConversion>(); }
 };
+
+}  // namespace vvl

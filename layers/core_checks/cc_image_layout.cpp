@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  * Modifications Copyright (C) 2020-2022 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,91 +21,20 @@
 #include <vector>
 
 #include <vulkan/vk_enum_string_helper.h>
-#include "generated/chassis.h"
 #include "core_validation.h"
+#include "cc_vuid_maps.h"
+#include "error_message/error_strings.h"
+#include "generated/error_location_helper.h"
 #include "sync/sync_vuid_maps.h"
+#include "utils/image_layout_utils.h"
+#include "state_tracker/image_state.h"
+#include "state_tracker/render_pass_state.h"
+#include "drawdispatch/drawdispatch_vuids.h"
 
 bool VerifyAspectsPresent(VkImageAspectFlags aspect_mask, VkFormat format);
 
-using LayoutRange = image_layout_map::ImageSubresourceLayoutMap::RangeType;
-using LayoutEntry = image_layout_map::ImageSubresourceLayoutMap::LayoutEntry;
-
-static VkImageLayout NormalizeDepthImageLayout(VkImageLayout layout) {
-    switch (layout) {
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
-        case VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL:
-            return VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
-
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-        case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL:
-            return VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-
-        default:
-            return layout;
-    }
-}
-
-static VkImageLayout NormalizeStencilImageLayout(VkImageLayout layout) {
-    switch (layout) {
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
-        case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL:
-            return VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL;
-
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-        case VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL:
-            return VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
-
-        default:
-            return layout;
-    }
-}
-
-static VkImageLayout NormalizeSynchronization2Layout(const VkImageAspectFlags aspect_mask, VkImageLayout layout) {
-    if (layout == VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL_KHR) {
-        if (aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT) {
-            layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        } else if (aspect_mask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-            layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        } else if (aspect_mask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-            layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-        } else if (aspect_mask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-            layout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
-        }
-    } else if (layout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL_KHR) {
-        if (aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT) {
-            layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        } else if (aspect_mask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-            layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-        } else if (aspect_mask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-            layout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
-        } else if (aspect_mask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-            layout = VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL;
-        }
-    }
-    return layout;
-}
-
-static bool ImageLayoutMatches(const VkImageAspectFlags aspect_mask, VkImageLayout a, VkImageLayout b) {
-    bool matches = (a == b);
-    if (!matches) {
-        a = NormalizeSynchronization2Layout(aspect_mask, a);
-        b = NormalizeSynchronization2Layout(aspect_mask, b);
-        matches = (a == b);
-        if (!matches) {
-            // Relaxed rules when referencing *only* the depth or stencil aspects.
-            // When accessing both, normalize layouts for aspects separately.
-            if (aspect_mask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-                matches = NormalizeDepthImageLayout(a) == NormalizeDepthImageLayout(b) &&
-                          NormalizeStencilImageLayout(a) == NormalizeStencilImageLayout(b);
-            } else if (aspect_mask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-                matches = NormalizeDepthImageLayout(a) == NormalizeDepthImageLayout(b);
-            } else if (aspect_mask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-                matches = NormalizeStencilImageLayout(a) == NormalizeStencilImageLayout(b);
-            }
-        }
-    }
-    return matches;
-}
+using LayoutRange = image_layout_map::ImageLayoutRegistry::RangeType;
+using LayoutEntry = image_layout_map::ImageLayoutRegistry::LayoutEntry;
 
 // Utility type for checking Image layouts
 struct LayoutUseCheckAndMessage {
@@ -141,23 +70,24 @@ struct LayoutUseCheckAndMessage {
 };
 
 template <typename RangeFactory>
-bool CoreChecks::VerifyImageLayoutRange(const CMD_BUFFER_STATE &cb_state, const IMAGE_STATE &image_state,
+bool CoreChecks::VerifyImageLayoutRange(const vvl::CommandBuffer &cb_state, const vvl::Image &image_state,
                                         VkImageAspectFlags aspect_mask, VkImageLayout explicit_layout,
                                         const RangeFactory &range_factory, const Location &loc, const char *mismatch_layout_vuid,
                                         bool *error) const {
     bool skip = false;
-    const auto *subresource_map = cb_state.GetImageSubresourceLayoutMap(image_state);
-    if (!subresource_map) return skip;
+    const auto image_layout_registry = cb_state.GetImageLayoutRegistry(image_state.VkHandle());
+    if (!image_layout_registry) return skip;
 
     LayoutUseCheckAndMessage layout_check(explicit_layout, aspect_mask);
-    skip |= subresource_map->AnyInRange(
-        range_factory(*subresource_map), [this, subresource_map, &cb_state, &image_state, &layout_check, mismatch_layout_vuid, loc,
-                                          error](const LayoutRange &range, const LayoutEntry &state) {
+    skip |= image_layout_registry->AnyInRange(
+        range_factory(*image_layout_registry),
+        [this, image_layout_registry, &cb_state, &image_state, &layout_check, mismatch_layout_vuid, loc, error](
+            const LayoutRange &range, const LayoutEntry &state) {
             bool subres_skip = false;
             if (!layout_check.Check(state)) {
                 *error = true;
-                auto subres = subresource_map->Decode(range.begin);
-                const LogObjectList objlist(cb_state.commandBuffer(), image_state.image());
+                auto subres = image_layout_registry->Decode(range.begin);
+                const LogObjectList objlist(cb_state.Handle(), image_state.Handle());
                 subres_skip |= LogError(mismatch_layout_vuid, objlist, loc,
                                         "Cannot use %s (layer=%" PRIu32 " mip=%" PRIu32
                                         ") with specific layout %s that doesn't match the "
@@ -172,56 +102,28 @@ bool CoreChecks::VerifyImageLayoutRange(const CMD_BUFFER_STATE &cb_state, const 
     return skip;
 }
 
-bool CoreChecks::VerifyImageLayoutSubresource(const CMD_BUFFER_STATE &cb_state, const IMAGE_STATE &image_state,
+bool CoreChecks::VerifyImageLayoutSubresource(const vvl::CommandBuffer &cb_state, const vvl::Image &image_state,
                                               const VkImageSubresourceLayers &subresource_layers, VkImageLayout explicit_layout,
-                                              VkImageLayout optimal_layout, const Location &loc, const char *invalid_layout_vuid,
-                                              const char *mismatch_layout_vuid) const {
+                                              const Location &loc, const char *vuid) const {
     if (disabled[image_layout_validation]) return false;
     bool skip = false;
 
     const VkImageSubresourceRange range = RangeFromLayers(subresource_layers);
 
     VkImageSubresourceRange normalized_isr = image_state.NormalizeSubresourceRange(range);
-    auto range_factory = [&normalized_isr](const ImageSubresourceLayoutMap &map) { return map.RangeGen(normalized_isr); };
+    auto range_factory = [&normalized_isr](const ImageLayoutRegistry &registry) { return registry.RangeGen(normalized_isr); };
     bool unused_error = false;
-    skip |= VerifyImageLayoutRange(cb_state, image_state, normalized_isr.aspectMask, explicit_layout, range_factory, loc,
-                                   mismatch_layout_vuid, &unused_error);
-
-    // If optimal_layout is not UNDEFINED, check that layout matches optimal for this case
-    if ((VK_IMAGE_LAYOUT_UNDEFINED != optimal_layout) && (explicit_layout != optimal_layout)) {
-        if (VK_IMAGE_LAYOUT_GENERAL == explicit_layout) {
-            if (image_state.createInfo.tiling != VK_IMAGE_TILING_LINEAR) {
-                // LAYOUT_GENERAL is allowed, but may not be performance optimal, flag as perf warning.
-                const LogObjectList objlist(cb_state.commandBuffer(), image_state.Handle());
-                skip |= LogPerformanceWarning(kVUID_Core_DrawState_InvalidImageLayout, objlist, loc,
-                                              "For optimal performance %s layout should be %s instead of GENERAL.",
-                                              FormatHandle(image_state).c_str(), string_VkImageLayout(optimal_layout));
-            }
-        } else if (IsExtEnabled(device_extensions.vk_khr_shared_presentable_image)) {
-            if (image_state.shared_presentable) {
-                if (VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR != explicit_layout) {
-                    const LogObjectList objlist(cb_state.commandBuffer(), image_state.Handle());
-                    skip |= LogError(invalid_layout_vuid, objlist, loc,
-                                     "Layout for shared presentable image is %s but must be VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR.",
-                                     string_VkImageLayout(optimal_layout));
-                }
-            }
-        } else {
-            const LogObjectList objlist(cb_state.commandBuffer(), image_state.Handle());
-            skip |= LogError(
-                invalid_layout_vuid, objlist, loc, "Layout for %s is %s but can only be %s or VK_IMAGE_LAYOUT_GENERAL.",
-                FormatHandle(image_state).c_str(), string_VkImageLayout(explicit_layout), string_VkImageLayout(optimal_layout));
-        }
-    }
+    skip |= VerifyImageLayoutRange(cb_state, image_state, normalized_isr.aspectMask, explicit_layout, range_factory, loc, vuid,
+                                   &unused_error);
     return skip;
 }
 
-bool CoreChecks::VerifyImageLayout(const CMD_BUFFER_STATE &cb_state, const IMAGE_VIEW_STATE &image_view_state,
+bool CoreChecks::VerifyImageLayout(const vvl::CommandBuffer &cb_state, const vvl::ImageView &image_view_state,
                                    VkImageLayout explicit_layout, const Location &loc, const char *mismatch_layout_vuid,
                                    bool *error) const {
     if (disabled[image_layout_validation]) return false;
     assert(image_view_state.image_state);
-    auto range_factory = [&image_view_state](const ImageSubresourceLayoutMap &map) {
+    auto range_factory = [&image_view_state](const ImageLayoutRegistry &registry) {
         return image_layout_map::RangeGenerator(image_view_state.range_generator);
     };
 
@@ -229,42 +131,42 @@ bool CoreChecks::VerifyImageLayout(const CMD_BUFFER_STATE &cb_state, const IMAGE
                                   explicit_layout, range_factory, loc, mismatch_layout_vuid, error);
 }
 
-bool CoreChecks::VerifyImageLayout(const CMD_BUFFER_STATE &cb_state, const IMAGE_STATE &image_state,
+bool CoreChecks::VerifyImageLayout(const vvl::CommandBuffer &cb_state, const vvl::Image &image_state,
                                    const VkImageSubresourceRange &range, VkImageLayout explicit_layout, const Location &loc,
                                    const char *mismatch_layout_vuid, bool *error) const {
     if (disabled[image_layout_validation]) return false;
 
-    auto range_factory = [&range](const ImageSubresourceLayoutMap &map) { return map.RangeGen(range); };
+    auto range_factory = [&range](const ImageLayoutRegistry &registry) { return registry.RangeGen(range); };
 
     return VerifyImageLayoutRange(cb_state, image_state, range.aspectMask, explicit_layout, range_factory, loc,
                                   mismatch_layout_vuid, error);
 }
 
-void CoreChecks::TransitionFinalSubpassLayouts(CMD_BUFFER_STATE *cb_state) {
-    auto render_pass_state = cb_state->activeRenderPass.get();
-    auto framebuffer_state = cb_state->activeFramebuffer.get();
+void CoreChecks::TransitionFinalSubpassLayouts(vvl::CommandBuffer &cb_state) {
+    auto render_pass_state = cb_state.activeRenderPass.get();
+    auto framebuffer_state = cb_state.activeFramebuffer.get();
     if (!render_pass_state || !framebuffer_state) {
         return;
     }
 
-    const VkRenderPassCreateInfo2 *render_pass_info = render_pass_state->createInfo.ptr();
+    const VkRenderPassCreateInfo2 *render_pass_info = render_pass_state->create_info.ptr();
     for (uint32_t i = 0; i < render_pass_info->attachmentCount; ++i) {
-        auto *view_state = cb_state->GetActiveAttachmentImageViewState(i);
-        if (view_state) {
-            VkImageLayout stencil_layout = kInvalidLayout;
-            const auto *attachment_description_stencil_layout =
-                vku::FindStructInPNextChain<VkAttachmentDescriptionStencilLayout>(render_pass_info->pAttachments[i].pNext);
-            if (attachment_description_stencil_layout) {
-                stencil_layout = attachment_description_stencil_layout->stencilFinalLayout;
-            }
-            cb_state->SetImageViewLayout(*view_state, render_pass_info->pAttachments[i].finalLayout, stencil_layout);
+        auto *view_state = cb_state.GetActiveAttachmentImageViewState(i);
+        if (!view_state) continue;
+
+        VkImageLayout stencil_layout = kInvalidLayout;
+        const auto *attachment_description_stencil_layout =
+            vku::FindStructInPNextChain<VkAttachmentDescriptionStencilLayout>(render_pass_info->pAttachments[i].pNext);
+        if (attachment_description_stencil_layout) {
+            stencil_layout = attachment_description_stencil_layout->stencilFinalLayout;
         }
+        cb_state.SetImageViewLayout(*view_state, render_pass_info->pAttachments[i].finalLayout, stencil_layout);
     }
 }
 
-static GlobalImageLayoutRangeMap *GetLayoutRangeMap(GlobalImageLayoutMap &map, const IMAGE_STATE &image_state) {
+static GlobalImageLayoutRangeMap *GetLayoutRangeMap(GlobalImageLayoutMap &global_image_layout_map, const vvl::Image &image_state) {
     // This approach allows for a single hash lookup or/create new
-    auto &layout_map = map[&image_state];
+    auto &layout_map = global_image_layout_map[&image_state];
     if (!layout_map) {
         layout_map.emplace(image_state.subresource_encoder.SubresourceCount());
     }
@@ -273,7 +175,7 @@ static GlobalImageLayoutRangeMap *GetLayoutRangeMap(GlobalImageLayoutMap &map, c
 
 // Helper to update the Global or Overlay layout map
 struct GlobalLayoutUpdater {
-    bool update(VkImageLayout &dst, const image_layout_map::ImageSubresourceLayoutMap::LayoutEntry &src) const {
+    bool update(VkImageLayout &dst, const image_layout_map::ImageLayoutRegistry::LayoutEntry &src) const {
         if (src.current_layout != image_layout_map::kInvalidLayout && dst != src.current_layout) {
             dst = src.current_layout;
             return true;
@@ -281,7 +183,7 @@ struct GlobalLayoutUpdater {
         return false;
     }
 
-    std::optional<VkImageLayout> insert(const image_layout_map::ImageSubresourceLayoutMap::LayoutEntry &src) const {
+    std::optional<VkImageLayout> insert(const image_layout_map::ImageLayoutRegistry::LayoutEntry &src) const {
         std::optional<VkImageLayout> result;
         if (src.current_layout != image_layout_map::kInvalidLayout) {
             result.emplace(src.current_layout);
@@ -291,34 +193,41 @@ struct GlobalLayoutUpdater {
 };
 
 // This validates that the initial layout specified in the command buffer for the IMAGE is the same as the global IMAGE layout
-bool CoreChecks::ValidateCmdBufImageLayouts(const Location &loc, const CMD_BUFFER_STATE &cb_state,
-                                            GlobalImageLayoutMap &overlayLayoutMap) const {
+bool CoreChecks::ValidateCmdBufImageLayouts(const Location &loc, const vvl::CommandBuffer &cb_state,
+                                            GlobalImageLayoutMap &global_image_layout_map) const {
     if (disabled[image_layout_validation]) return false;
     bool skip = false;
     // Iterate over the layout maps for each referenced image
     GlobalImageLayoutRangeMap empty_map(1);
-    for (const auto &layout_map_entry : cb_state.image_layout_map) {
-        const auto *image_state = layout_map_entry.first;
-        const auto &subres_map = layout_map_entry.second;
-        const auto &layout_map = subres_map->GetLayoutMap();
+    for (const auto &[image, image_layout_registry] : cb_state.image_layout_map) {
+        if (!image_layout_registry) continue;
+        const auto image_state = Get<vvl::Image>(image);
+        if (!image_state) continue;
+
+        // TODO - things like ANGLE might have external images which have their layouts transitioned implicitly
+        // https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8940
+        if (image_state->external_memory_handle_types != 0) {
+            continue;
+        }
+
+        const auto &layout_map = image_layout_registry->GetLayoutMap();
         // Validate the initial_uses for each subresource referenced
         if (layout_map.empty()) continue;
 
-        auto *overlay_map = GetLayoutRangeMap(overlayLayoutMap, *image_state);
-        const auto *global_map = image_state->layout_range_map.get();
-        assert(global_map);
-        auto global_map_guard = global_map->ReadLock();
+        auto *overlay_map = GetLayoutRangeMap(global_image_layout_map, *image_state);
+        const auto *global_range_map = image_state->layout_range_map.get();
+        ASSERT_AND_CONTINUE(global_range_map);
+        auto global_range_map_guard = global_range_map->ReadLock();
 
         // Note: don't know if it would matter
-        // if (global_map->empty() && overlay_map->empty()) // skip this next loop...;
+        // if (global_range_map->empty() && overlay_map->empty()) // skip this next loop...;
 
         auto pos = layout_map.begin();
         const auto end = layout_map.end();
-        sparse_container::parallel_iterator<const GlobalImageLayoutRangeMap> current_layout(*overlay_map, *global_map,
+        sparse_container::parallel_iterator<const GlobalImageLayoutRangeMap> current_layout(*overlay_map, *global_range_map,
                                                                                             pos->first.begin);
         while (pos != end) {
             VkImageLayout initial_layout = pos->second.initial_layout;
-            assert(initial_layout != image_layout_map::kInvalidLayout);
             if (initial_layout == image_layout_map::kInvalidLayout) {
                 continue;
             }
@@ -341,15 +250,15 @@ bool CoreChecks::ValidateCmdBufImageLayouts(const Location &loc, const CMD_BUFFE
                     // We can report all the errors for the intersected range directly
                     for (auto index : sparse_container::range_view<decltype(intersected_range)>(intersected_range)) {
                         const auto subresource = image_state->subresource_encoder.Decode(index);
-                        const LogObjectList objlist(cb_state.commandBuffer(), image_state->Handle());
-                        skip |= LogError(objlist, kVUID_Core_DrawState_InvalidImageLayout,
-                                         "%s command buffer %s expects %s (subresource: aspectMask 0x%x array layer %" PRIu32
-                                         ", mip level %" PRIu32
-                                         ") "
-                                         "to be in layout %s--instead, current layout is %s.",
-                                         loc.Message().c_str(), FormatHandle(cb_state).c_str(), FormatHandle(*image_state).c_str(),
-                                         subresource.aspectMask, subresource.arrayLayer, subresource.mipLevel,
-                                         string_VkImageLayout(initial_layout), string_VkImageLayout(image_layout));
+                        const LogObjectList objlist(cb_state.Handle(), image_state->Handle());
+                        // TODO - We need a way to map the action command to which caused this error
+                        const vvl::DrawDispatchVuid &vuid = GetDrawDispatchVuid(vvl::Func::vkCmdDraw);
+                        skip |= LogError(
+                            vuid.image_layout_09600, objlist, loc,
+                            "command buffer %s expects %s (subresource: %s) to be in layout %s--instead, current layout is %s.",
+                            FormatHandle(cb_state).c_str(), FormatHandle(*image_state).c_str(),
+                            string_VkImageSubresource(subresource).c_str(), string_VkImageLayout(initial_layout),
+                            string_VkImageLayout(image_layout));
                     }
                 }
             }
@@ -363,18 +272,19 @@ bool CoreChecks::ValidateCmdBufImageLayouts(const Location &loc, const CMD_BUFFE
             }
         }
         // Update all layout set operations (which will be a subset of the initial_layouts)
-        sparse_container::splice(*overlay_map, subres_map->GetLayoutMap(), GlobalLayoutUpdater());
+        sparse_container::splice(*overlay_map, layout_map, GlobalLayoutUpdater());
     }
 
     return skip;
 }
 
-void CoreChecks::UpdateCmdBufImageLayouts(const CMD_BUFFER_STATE &cb_state) {
-    for (const auto &layout_map_entry : cb_state.image_layout_map) {
-        const auto *image_state = layout_map_entry.first;
-        const auto &subres_map = layout_map_entry.second;
-        auto guard = image_state->layout_range_map->WriteLock();
-        sparse_container::splice(*image_state->layout_range_map, subres_map->GetLayoutMap(), GlobalLayoutUpdater());
+void CoreChecks::UpdateCmdBufImageLayouts(const vvl::CommandBuffer &cb_state) {
+    for (const auto &[image, image_layout_registry] : cb_state.image_layout_map) {
+        const auto image_state = Get<vvl::Image>(image);
+        if (image_state && image_layout_registry && image_state->GetId() == image_layout_registry->GetImageId()) {
+            auto guard = image_state->layout_range_map->WriteLock();
+            sparse_container::splice(*image_state->layout_range_map, image_layout_registry->GetLayoutMap(), GlobalLayoutUpdater());
+        }
     }
 }
 
@@ -435,16 +345,16 @@ bool CoreChecks::ValidateLayoutVsAttachmentDescription(const VkImageLayout first
 }
 
 bool CoreChecks::ValidateMultipassRenderedToSingleSampledSampleCount(VkFramebuffer framebuffer, VkRenderPass renderpass,
-                                                                     IMAGE_STATE *image_state, VkSampleCountFlagBits msrtss_samples,
+                                                                     vvl::Image &image_state, VkSampleCountFlagBits msrtss_samples,
                                                                      const Location &rasterization_samples_loc) const {
     bool skip = false;
-    const auto image_create_info = image_state->createInfo;
-    if (!image_state->image_format_properties.sampleCounts) {
-        skip |= GetPhysicalDeviceImageFormatProperties(*image_state, "VUID-VkRenderPassAttachmentBeginInfo-pAttachments-07010",
+    const auto image_create_info = image_state.create_info;
+    if (!image_state.image_format_properties.sampleCounts) {
+        skip |= GetPhysicalDeviceImageFormatProperties(image_state, "VUID-VkRenderPassAttachmentBeginInfo-pAttachments-07010",
                                                        rasterization_samples_loc);
     }
-    if (!(image_state->image_format_properties.sampleCounts & msrtss_samples)) {
-        const LogObjectList objlist(renderpass, framebuffer, image_state->Handle());
+    if (!(image_state.image_format_properties.sampleCounts & msrtss_samples)) {
+        const LogObjectList objlist(renderpass, framebuffer, image_state.Handle());
         skip |= LogError("VUID-VkRenderPassAttachmentBeginInfo-pAttachments-07010", objlist, rasterization_samples_loc,
                          "is %s but is not supported with image (%s) created with\n"
                          "format: %s\n"
@@ -452,7 +362,7 @@ bool CoreChecks::ValidateMultipassRenderedToSingleSampledSampleCount(VkFramebuff
                          "tiling: %s\n"
                          "usage: %s\n"
                          "flags: %s\n",
-                         string_VkSampleCountFlagBits(msrtss_samples), FormatHandle(*image_state).c_str(),
+                         string_VkSampleCountFlagBits(msrtss_samples), FormatHandle(image_state).c_str(),
                          string_VkFormat(image_create_info.format), string_VkImageType(image_create_info.imageType),
                          string_VkImageTiling(image_create_info.tiling), string_VkImageUsageFlags(image_create_info.usage).c_str(),
                          string_VkImageCreateFlags(image_create_info.flags).c_str());
@@ -460,8 +370,7 @@ bool CoreChecks::ValidateMultipassRenderedToSingleSampledSampleCount(VkFramebuff
     return skip;
 }
 
-bool CoreChecks::ValidateRenderPassLayoutAgainstFramebufferImageUsage(VkImageLayout layout,
-                                                                      const IMAGE_VIEW_STATE &image_view_state,
+bool CoreChecks::ValidateRenderPassLayoutAgainstFramebufferImageUsage(VkImageLayout layout, const vvl::ImageView &image_view_state,
                                                                       VkFramebuffer framebuffer, VkRenderPass renderpass,
                                                                       uint32_t attachment_index, const Location &rp_loc,
                                                                       const Location &attachment_reference_loc) const {
@@ -474,8 +383,8 @@ bool CoreChecks::ValidateRenderPassLayoutAgainstFramebufferImageUsage(VkImageLay
     const auto &image = image_state->Handle();
     const bool use_rp2 = rp_loc.function != Func::vkCmdBeginRenderPass;
 
-    auto image_usage = image_state->createInfo.usage;
-    const auto stencil_usage_info = vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_state->createInfo.pNext);
+    auto image_usage = image_state->create_info.usage;
+    const auto stencil_usage_info = vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_state->create_info.pNext);
     if (stencil_usage_info) {
         image_usage |= stencil_usage_info->stencilUsage;
     }
@@ -512,6 +421,9 @@ bool CoreChecks::ValidateRenderPassLayoutAgainstFramebufferImageUsage(VkImageLay
                !(image_usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
         vuid = use_rp2 ? "VUID-vkCmdBeginRenderPass2-initialLayout-03096" : "VUID-vkCmdBeginRenderPass-initialLayout-01758";
         skip = true;
+    } else if (layout == VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ && !IsShaderTileImageUsageValid(image_usage)) {
+        vuid = use_rp2 ? "VUID-vkCmdBeginRenderPass2-initialLayout-09538" : "VUID-vkCmdBeginRenderPass-initialLayout-09537";
+        skip = true;
     } else if ((IsImageLayoutDepthOnly(layout) || IsImageLayoutStencilOnly(layout)) &&
                !(image_usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
         vuid = use_rp2 ? "VUID-vkCmdBeginRenderPass2-initialLayout-02844" : "VUID-vkCmdBeginRenderPass-initialLayout-02842";
@@ -536,7 +448,7 @@ bool CoreChecks::ValidateRenderPassLayoutAgainstFramebufferImageUsage(VkImageLay
 }
 
 bool CoreChecks::ValidateRenderPassStencilLayoutAgainstFramebufferImageUsage(VkImageLayout layout,
-                                                                             const IMAGE_VIEW_STATE &image_view_state,
+                                                                             const vvl::ImageView &image_view_state,
                                                                              VkFramebuffer framebuffer, VkRenderPass renderpass,
                                                                              const Location &layout_loc) const {
     bool skip = false;
@@ -548,9 +460,9 @@ bool CoreChecks::ValidateRenderPassStencilLayoutAgainstFramebufferImageUsage(VkI
     if (!image_state) {
         return skip;  // validated at VUID-VkRenderPassBeginInfo-framebuffer-parameter
     }
-    auto image_usage = image_state->createInfo.usage;
-    const auto stencil_usage_info = vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_state->createInfo.pNext);
-    if (stencil_usage_info) {
+    auto image_usage = image_state->create_info.usage;
+    if (const auto stencil_usage_info =
+            vku::FindStructInPNextChain<VkImageStencilUsageCreateInfo>(image_state->create_info.pNext)) {
         image_usage |= stencil_usage_info->stencilUsage;
     }
 
@@ -568,28 +480,28 @@ bool CoreChecks::ValidateRenderPassStencilLayoutAgainstFramebufferImageUsage(VkI
     return skip;
 }
 
-bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &cb_state,
-                                                       const VkRenderPassBeginInfo *pRenderPassBegin,
-                                                       const FRAMEBUFFER_STATE &framebuffer_state,
+bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const vvl::CommandBuffer &cb_state, const VkRenderPassBeginInfo &begin_info,
+                                                       const vvl::RenderPass &render_pass_state,
+                                                       const vvl::Framebuffer &framebuffer_state,
                                                        const Location &rp_begin_loc) const {
     bool skip = false;
-    auto render_pass_state = Get<RENDER_PASS_STATE>(pRenderPassBegin->renderPass);
-    const auto *render_pass_info = render_pass_state->createInfo.ptr();
-    auto render_pass = render_pass_state->renderPass();
-    auto const &framebuffer_info = framebuffer_state.createInfo;
+    const auto *render_pass_info = render_pass_state.create_info.ptr();
+    const VkRenderPass render_pass = render_pass_state.VkHandle();
+    auto const &framebuffer_info = framebuffer_state.create_info;
     const VkImageView *attachments = framebuffer_info.pAttachments;
 
-    auto framebuffer = framebuffer_state.framebuffer();
+    const VkFramebuffer framebuffer = framebuffer_state.VkHandle();
 
     if (render_pass_info->attachmentCount != framebuffer_info.attachmentCount) {
-        const LogObjectList objlist(pRenderPassBegin->renderPass, framebuffer_state.framebuffer());
-        skip |= LogError(kVUID_Core_DrawState_InvalidRenderpass, objlist, rp_begin_loc,
+        const LogObjectList objlist(render_pass, framebuffer_state.Handle());
+        // VU bieng worked on at https://gitlab.khronos.org/vulkan/vulkan/-/issues/2267
+        skip |= LogError("UNASSIGNED-CoreValidation-DrawState-InvalidRenderpass", objlist, rp_begin_loc,
                          "You cannot start a render pass using a framebuffer with a different number of attachments (%" PRIu32
                          " vs %" PRIu32 ").",
                          render_pass_info->attachmentCount, framebuffer_info.attachmentCount);
     }
 
-    const auto *attachment_info = vku::FindStructInPNextChain<VkRenderPassAttachmentBeginInfo>(pRenderPassBegin->pNext);
+    const auto *attachment_info = vku::FindStructInPNextChain<VkRenderPassAttachmentBeginInfo>(begin_info.pNext);
     if (((framebuffer_info.flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT) != 0) && attachment_info != nullptr) {
         attachments = attachment_info->pAttachments;
     }
@@ -606,10 +518,10 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
     for (uint32_t i = 0; i < render_pass_info->attachmentCount && i < framebuffer_info.attachmentCount; ++i) {
         const Location attachment_loc = rp_create_info.dot(Field::pAttachments, i);
         auto image_view = attachments[i];
-        auto view_state = Get<IMAGE_VIEW_STATE>(image_view);
+        auto view_state = Get<vvl::ImageView>(image_view);
 
         if (!view_state) {
-            const LogObjectList objlist(pRenderPassBegin->renderPass, framebuffer_state.framebuffer(), image_view);
+            const LogObjectList objlist(render_pass, framebuffer_state.Handle(), image_view);
             skip |= LogError("VUID-VkRenderPassBeginInfo-framebuffer-parameter", objlist, attachment_loc, "%s is invalid.",
                              FormatHandle(image_view).c_str());
             continue;
@@ -619,13 +531,13 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
         const auto *image_state = view_state->image_state.get();
 
         if (!image_state) {
-            const LogObjectList objlist(pRenderPassBegin->renderPass, framebuffer_state.framebuffer(), image_view, image);
+            const LogObjectList objlist(render_pass, framebuffer_state.Handle(), image_view, image);
             skip |= LogError("VUID-VkRenderPassBeginInfo-framebuffer-parameter", objlist, attachment_loc,
                              "%s references invalid image (%s).", FormatHandle(image_view).c_str(), FormatHandle(image).c_str());
             continue;
         }
         if (image_state->IsSwapchainImage() && image_state->owned_by_swapchain && !image_state->bind_swapchain) {
-            const LogObjectList objlist(pRenderPassBegin->renderPass, framebuffer_state.framebuffer(), image_view, image);
+            const LogObjectList objlist(render_pass, framebuffer_state.Handle(), image_view, image);
             skip |= LogError("VUID-VkRenderPassBeginInfo-framebuffer-parameter", objlist, attachment_loc,
                              "%s references a swapchain image (%s) from a swapchain that has been destroyed.",
                              FormatHandle(image_view).c_str(), FormatHandle(image).c_str());
@@ -646,7 +558,7 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
             attachment_stencil_initial_layout = attachment_description_stencil_layout->stencilInitialLayout;
         }
 
-        const ImageSubresourceLayoutMap *subresource_map = nullptr;
+        std::shared_ptr<const ImageLayoutRegistry> image_layout_registry;
         bool has_queried_map = false;
 
         for (uint32_t aspect_index = 0; aspect_index < 32; aspect_index++) {
@@ -666,10 +578,10 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
                 continue;
             }
             if (!has_queried_map) {
-                subresource_map = cb_state.GetImageSubresourceLayoutMap(*image_state);
+                image_layout_registry = cb_state.GetImageLayoutRegistry(image_state->VkHandle());
                 has_queried_map = true;
             }
-            if (!subresource_map) {
+            if (!image_layout_registry) {
                 // If no layout information for image yet, will be checked at QueueSubmit time
                 continue;
             }
@@ -677,22 +589,24 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
             normalized_range.aspectMask = test_aspect;
             LayoutUseCheckAndMessage layout_check(check_layout, test_aspect);
 
-            skip |= subresource_map->AnyInRange(
-                normalized_range,
-                [this, &layout_check, i, cb = cb_state.commandBuffer(), render_pass = pRenderPassBegin->renderPass,
-                 framebuffer = framebuffer_state.framebuffer(), image = view_state->image_state->image(),
-                 image_view = view_state->image_view(), attachment_loc](const LayoutRange &range, const LayoutEntry &state) {
+            skip |= image_layout_registry->AnyInRange(
+                normalized_range, [this, &layout_check, i, cb = cb_state.Handle(), render_pass = render_pass,
+                                   framebuffer = framebuffer_state.Handle(), image = view_state->image_state->Handle(),
+                                   image_view = view_state->Handle(), attachment_loc,
+                                   rp_begin_loc](const LayoutRange &range, const LayoutEntry &state) {
                     bool subres_skip = false;
                     if (!layout_check.Check(state)) {
                         const LogObjectList objlist(cb, render_pass, framebuffer, image, image_view);
-                        subres_skip = LogError(kVUID_Core_DrawState_InvalidRenderpass, objlist, attachment_loc,
-                                               "You cannot start a render pass using attachment %" PRIu32
-                                               " where the render pass initial "
-                                               "layout is %s "
-                                               "and the %s layout of the attachment is %s. The layouts must match, or the render "
-                                               "pass initial layout for the attachment must be VK_IMAGE_LAYOUT_UNDEFINED.",
-                                               i, string_VkImageLayout(layout_check.expected_layout), layout_check.message,
-                                               string_VkImageLayout(layout_check.layout));
+                        const char *vuid = rp_begin_loc.function != Func::vkCmdBeginRenderPass
+                                               ? "VUID-vkCmdBeginRenderPass2-initialLayout-03100"
+                                               : "VUID-vkCmdBeginRenderPass-initialLayout-00900";
+                        subres_skip |= LogError(
+                            vuid, objlist, attachment_loc,
+                            "You cannot start a render pass using attachment %" PRIu32
+                            " where the render pass initial layout is %s and the %s layout of the attachment is %s. The layouts "
+                            "must match, or the render pass initial layout for the attachment must be VK_IMAGE_LAYOUT_UNDEFINED.",
+                            i, string_VkImageLayout(layout_check.expected_layout), layout_check.message,
+                            string_VkImageLayout(layout_check.layout));
                     }
                     return subres_skip;
                 });
@@ -720,21 +634,19 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
             vku::FindStructInPNextChain<VkMultisampledRenderToSingleSampledInfoEXT>(render_pass_info->pSubpasses[j].pNext);
         for (uint32_t k = 0; k < render_pass_info->pSubpasses[j].inputAttachmentCount; ++k) {
             auto &attachment_ref = subpass.pInputAttachments[k];
-            if (attachment_ref.attachment != VK_ATTACHMENT_UNUSED) {
-                const Location input_loc = subpass_loc.dot(Field::pInputAttachments, k);
-                auto image_view = attachments[attachment_ref.attachment];
-                auto view_state = Get<IMAGE_VIEW_STATE>(image_view);
+            if (attachment_ref.attachment == VK_ATTACHMENT_UNUSED) continue;
+            const Location input_loc = subpass_loc.dot(Field::pInputAttachments, k);
+            auto image_view = attachments[attachment_ref.attachment];
 
-                if (view_state) {
-                    skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
-                                                                                 render_pass, attachment_ref.attachment, rp_loc,
-                                                                                 input_loc.dot(Field::layout));
-                }
+            if (auto view_state = Get<vvl::ImageView>(image_view)) {
+                skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
+                                                                             render_pass, attachment_ref.attachment, rp_loc,
+                                                                             input_loc.dot(Field::layout));
+
                 if (ms_rendered_to_single_sampled && ms_rendered_to_single_sampled->multisampledRenderToSingleSampledEnable) {
                     if (render_pass_info->pAttachments[attachment_ref.attachment].samples == VK_SAMPLE_COUNT_1_BIT) {
                         skip |= ValidateMultipassRenderedToSingleSampledSampleCount(
-                            framebuffer, render_pass, view_state->image_state.get(),
-                            ms_rendered_to_single_sampled->rasterizationSamples,
+                            framebuffer, render_pass, *view_state->image_state, ms_rendered_to_single_sampled->rasterizationSamples,
                             subpass_loc.pNext(Struct::VkMultisampledRenderToSingleSampledInfoEXT, Field::rasterizationSamples));
                     }
                 }
@@ -743,26 +655,24 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
 
         for (uint32_t k = 0; k < render_pass_info->pSubpasses[j].colorAttachmentCount; ++k) {
             auto &attachment_ref = subpass.pColorAttachments[k];
-            if (attachment_ref.attachment != VK_ATTACHMENT_UNUSED) {
-                const Location color_loc = subpass_loc.dot(Field::pColorAttachments, k);
-                auto image_view = attachments[attachment_ref.attachment];
-                auto view_state = Get<IMAGE_VIEW_STATE>(image_view);
+            if (attachment_ref.attachment == VK_ATTACHMENT_UNUSED) continue;
+            const Location color_attachment_loc = subpass_loc.dot(Field::pColorAttachments, k);
+            auto image_view = attachments[attachment_ref.attachment];
 
-                if (view_state) {
-                    skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
-                                                                                 render_pass, attachment_ref.attachment, rp_loc,
-                                                                                 color_loc.dot(Field::layout));
-                    if (subpass.pResolveAttachments) {
-                        skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(
-                            attachment_ref.layout, *view_state, framebuffer, render_pass, attachment_ref.attachment, rp_loc,
-                            subpass_loc.dot(Field::pResolveAttachments, k).dot(Field::layout));
-                    }
+            if (auto view_state = Get<vvl::ImageView>(image_view)) {
+                skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
+                                                                             render_pass, attachment_ref.attachment, rp_loc,
+                                                                             color_attachment_loc.dot(Field::layout));
+                if (subpass.pResolveAttachments) {
+                    skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(
+                        attachment_ref.layout, *view_state, framebuffer, render_pass, attachment_ref.attachment, rp_loc,
+                        subpass_loc.dot(Field::pResolveAttachments, k).dot(Field::layout));
                 }
+
                 if (ms_rendered_to_single_sampled && ms_rendered_to_single_sampled->multisampledRenderToSingleSampledEnable) {
                     if (render_pass_info->pAttachments[attachment_ref.attachment].samples == VK_SAMPLE_COUNT_1_BIT) {
                         skip |= ValidateMultipassRenderedToSingleSampledSampleCount(
-                            framebuffer, render_pass, view_state->image_state.get(),
-                            ms_rendered_to_single_sampled->rasterizationSamples,
+                            framebuffer, render_pass, *view_state->image_state, ms_rendered_to_single_sampled->rasterizationSamples,
                             subpass_loc.pNext(Struct::VkMultisampledRenderToSingleSampledInfoEXT, Field::rasterizationSamples));
                     }
                 }
@@ -771,28 +681,27 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
 
         if (render_pass_info->pSubpasses[j].pDepthStencilAttachment) {
             auto &attachment_ref = *subpass.pDepthStencilAttachment;
-            if (attachment_ref.attachment != VK_ATTACHMENT_UNUSED) {
-                const Location ds_loc = subpass_loc.dot(Field::pDepthStencilAttachment);
-                auto image_view = attachments[attachment_ref.attachment];
-                auto view_state = Get<IMAGE_VIEW_STATE>(image_view);
+            if (attachment_ref.attachment == VK_ATTACHMENT_UNUSED) continue;
+            const Location ds_loc = subpass_loc.dot(Field::pDepthStencilAttachment);
+            auto image_view = attachments[attachment_ref.attachment];
 
-                if (view_state) {
-                    skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
-                                                                                 render_pass, attachment_ref.attachment, rp_loc,
-                                                                                 ds_loc.dot(Field::layout));
+            if (auto view_state = Get<vvl::ImageView>(image_view)) {
+                skip |= ValidateRenderPassLayoutAgainstFramebufferImageUsage(attachment_ref.layout, *view_state, framebuffer,
+                                                                             render_pass, attachment_ref.attachment, rp_loc,
+                                                                             ds_loc.dot(Field::layout));
 
-                    if (const auto *stencil_layout = vku::FindStructInPNextChain<VkAttachmentReferenceStencilLayout>(attachment_ref.pNext);
-                        stencil_layout != nullptr) {
-                        skip |= ValidateRenderPassStencilLayoutAgainstFramebufferImageUsage(
-                            stencil_layout->stencilLayout, *view_state, framebuffer, render_pass,
-                            ds_loc.pNext(Struct::VkAttachmentReferenceStencilLayout, Field::stencilLayout));
-                    }
+                if (const auto *stencil_layout =
+                        vku::FindStructInPNextChain<VkAttachmentReferenceStencilLayout>(attachment_ref.pNext);
+                    stencil_layout != nullptr) {
+                    skip |= ValidateRenderPassStencilLayoutAgainstFramebufferImageUsage(
+                        stencil_layout->stencilLayout, *view_state, framebuffer, render_pass,
+                        ds_loc.pNext(Struct::VkAttachmentReferenceStencilLayout, Field::stencilLayout));
                 }
+
                 if (ms_rendered_to_single_sampled && ms_rendered_to_single_sampled->multisampledRenderToSingleSampledEnable) {
                     if (render_pass_info->pAttachments[attachment_ref.attachment].samples == VK_SAMPLE_COUNT_1_BIT) {
                         skip |= ValidateMultipassRenderedToSingleSampledSampleCount(
-                            framebuffer, render_pass, view_state->image_state.get(),
-                            ms_rendered_to_single_sampled->rasterizationSamples,
+                            framebuffer, render_pass, *view_state->image_state, ms_rendered_to_single_sampled->rasterizationSamples,
                             subpass_loc.pNext(Struct::VkMultisampledRenderToSingleSampledInfoEXT, Field::rasterizationSamples));
                     }
                 }
@@ -802,24 +711,24 @@ bool CoreChecks::VerifyFramebufferAndRenderPassLayouts(const CMD_BUFFER_STATE &c
     return skip;
 }
 
-void CoreChecks::TransitionAttachmentRefLayout(CMD_BUFFER_STATE *cb_state, const safe_VkAttachmentReference2 &ref) {
-    if (ref.attachment != VK_ATTACHMENT_UNUSED) {
-        IMAGE_VIEW_STATE *image_view = cb_state->GetActiveAttachmentImageViewState(ref.attachment);
-        if (image_view) {
-            VkImageLayout stencil_layout = kInvalidLayout;
-            const auto *attachment_reference_stencil_layout = vku::FindStructInPNextChain<VkAttachmentReferenceStencilLayout>(ref.pNext);
-            if (attachment_reference_stencil_layout) {
-                stencil_layout = attachment_reference_stencil_layout->stencilLayout;
-            }
-
-            cb_state->SetImageViewLayout(*image_view, ref.layout, stencil_layout);
+void CoreChecks::TransitionAttachmentRefLayout(vvl::CommandBuffer &cb_state, const vku::safe_VkAttachmentReference2 &ref) {
+    if (ref.attachment == VK_ATTACHMENT_UNUSED) return;
+    vvl::ImageView *image_view = cb_state.GetActiveAttachmentImageViewState(ref.attachment);
+    if (image_view) {
+        VkImageLayout stencil_layout = kInvalidLayout;
+        const auto *attachment_reference_stencil_layout =
+            vku::FindStructInPNextChain<VkAttachmentReferenceStencilLayout>(ref.pNext);
+        if (attachment_reference_stencil_layout) {
+            stencil_layout = attachment_reference_stencil_layout->stencilLayout;
         }
+
+        cb_state.SetImageViewLayout(*image_view, ref.layout, stencil_layout);
     }
 }
 
-void CoreChecks::TransitionSubpassLayouts(CMD_BUFFER_STATE *cb_state, const RENDER_PASS_STATE &render_pass_state,
+void CoreChecks::TransitionSubpassLayouts(vvl::CommandBuffer &cb_state, const vvl::RenderPass &render_pass_state,
                                           const int subpass_index) {
-    auto const &subpass = render_pass_state.createInfo.pSubpasses[subpass_index];
+    auto const &subpass = render_pass_state.create_info.pSubpasses[subpass_index];
     for (uint32_t j = 0; j < subpass.inputAttachmentCount; ++j) {
         TransitionAttachmentRefLayout(cb_state, subpass.pInputAttachments[j]);
     }
@@ -834,39 +743,50 @@ void CoreChecks::TransitionSubpassLayouts(CMD_BUFFER_STATE *cb_state, const REND
 // Transition the layout state for renderpass attachments based on the BeginRenderPass() call. This includes:
 // 1. Transition into initialLayout state
 // 2. Transition from initialLayout to layout used in subpass 0
-void CoreChecks::TransitionBeginRenderPassLayouts(CMD_BUFFER_STATE *cb_state, const RENDER_PASS_STATE &render_pass_state) {
+void CoreChecks::TransitionBeginRenderPassLayouts(vvl::CommandBuffer &cb_state, const vvl::RenderPass &render_pass_state) {
     // First record expected initialLayout as a potential initial layout usage.
-    auto const rpci = render_pass_state.createInfo.ptr();
+    auto const rpci = render_pass_state.create_info.ptr();
     for (uint32_t i = 0; i < rpci->attachmentCount; ++i) {
-        auto *view_state = cb_state->GetActiveAttachmentImageViewState(i);
-        if (view_state) {
-            IMAGE_STATE *image_state = view_state->image_state.get();
-            const auto initial_layout = rpci->pAttachments[i].initialLayout;
-            const auto *attachment_description_stencil_layout =
-                vku::FindStructInPNextChain<VkAttachmentDescriptionStencilLayout>(rpci->pAttachments[i].pNext);
-            if (attachment_description_stencil_layout) {
-                const auto stencil_initial_layout = attachment_description_stencil_layout->stencilInitialLayout;
-                VkImageSubresourceRange sub_range = view_state->normalized_subresource_range;
-                sub_range.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-                cb_state->SetImageInitialLayout(*image_state, sub_range, initial_layout);
-                sub_range.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-                cb_state->SetImageInitialLayout(*image_state, sub_range, stencil_initial_layout);
-            } else {
-                cb_state->SetImageInitialLayout(*image_state, view_state->normalized_subresource_range, initial_layout);
+        auto *view_state = cb_state.GetActiveAttachmentImageViewState(i);
+        if (!view_state) continue;
+
+        vvl::Image *image_state = view_state->image_state.get();
+        ASSERT_AND_CONTINUE(image_state);
+
+        const auto initial_layout = rpci->pAttachments[i].initialLayout;
+        const auto *attachment_description_stencil_layout =
+            vku::FindStructInPNextChain<VkAttachmentDescriptionStencilLayout>(rpci->pAttachments[i].pNext);
+        if (attachment_description_stencil_layout) {
+            const auto stencil_initial_layout = attachment_description_stencil_layout->stencilInitialLayout;
+            VkImageSubresourceRange sub_range = view_state->normalized_subresource_range;
+            sub_range.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            cb_state.SetImageInitialLayout(*image_state, sub_range, initial_layout);
+            sub_range.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+            cb_state.SetImageInitialLayout(*image_state, sub_range, stencil_initial_layout);
+        } else {
+            // If layoutStencil is kInvalidLayout (meaning no separate depth/stencil layout), image view format has both depth
+            // and stencil aspects, and subresource has only one of aspect out of depth or stencil, then the missing aspect will
+            // also be transitioned and thus must be included explicitly
+            auto subresource_range = view_state->normalized_subresource_range;
+            if (const VkFormat format = view_state->create_info.format; vkuFormatIsDepthAndStencil(format)) {
+                if (subresource_range.aspectMask & (VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT)) {
+                    subresource_range.aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+                }
             }
+            cb_state.SetImageInitialLayout(*image_state, subresource_range, initial_layout);
         }
     }
     // Now transition for first subpass (index 0)
     TransitionSubpassLayouts(cb_state, render_pass_state, 0);
 }
 
-bool CoreChecks::VerifyClearImageLayout(const CMD_BUFFER_STATE &cb_state, const IMAGE_STATE &image_state,
+bool CoreChecks::VerifyClearImageLayout(const vvl::CommandBuffer &cb_state, const vvl::Image &image_state,
                                         const VkImageSubresourceRange &range, VkImageLayout dest_image_layout,
                                         const Location &loc) const {
     bool skip = false;
     if (loc.function == Func::vkCmdClearDepthStencilImage) {
         if ((dest_image_layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) && (dest_image_layout != VK_IMAGE_LAYOUT_GENERAL)) {
-            LogObjectList objlist(cb_state.commandBuffer(), image_state.image());
+            LogObjectList objlist(cb_state.Handle(), image_state.Handle());
             skip |= LogError("VUID-vkCmdClearDepthStencilImage-imageLayout-00012", objlist, loc,
                              "Layout for cleared image is %s but can only be TRANSFER_DST_OPTIMAL or GENERAL.",
                              string_VkImageLayout(dest_image_layout));
@@ -875,7 +795,7 @@ bool CoreChecks::VerifyClearImageLayout(const CMD_BUFFER_STATE &cb_state, const 
     } else if (loc.function == Func::vkCmdClearColorImage) {
         if ((dest_image_layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) && (dest_image_layout != VK_IMAGE_LAYOUT_GENERAL) &&
             (dest_image_layout != VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR)) {
-            LogObjectList objlist(cb_state.commandBuffer(), image_state.image());
+            LogObjectList objlist(cb_state.Handle(), image_state.Handle());
             skip |= LogError("VUID-vkCmdClearColorImage-imageLayout-01394", objlist, loc,
                              "Layout for cleared image is %s but can only be TRANSFER_DST_OPTIMAL, SHARED_PRESENT_KHR, or GENERAL.",
                              string_VkImageLayout(dest_image_layout));
@@ -883,20 +803,21 @@ bool CoreChecks::VerifyClearImageLayout(const CMD_BUFFER_STATE &cb_state, const 
     }
 
     // Cast to const to prevent creation at validate time.
-    const auto *subresource_map = cb_state.GetImageSubresourceLayoutMap(image_state);
-    if (subresource_map) {
+    const auto image_layout_registry = cb_state.GetImageLayoutRegistry(image_state.VkHandle());
+    if (image_layout_registry) {
         LayoutUseCheckAndMessage layout_check(dest_image_layout);
         auto normalized_isr = image_state.NormalizeSubresourceRange(range);
         // IncrementInterval skips over all the subresources that have the same state as we just checked, incrementing to
         // the next "constant value" range
-        skip |= subresource_map->AnyInRange(normalized_isr, [this, &cb_state, &layout_check, loc, image = image_state.image()](
-                                                                const LayoutRange &range, const LayoutEntry &state) {
+        skip |= image_layout_registry->AnyInRange(normalized_isr, [this, &cb_state, &layout_check, loc,
+                                                                   image = image_state.Handle()](const LayoutRange &range,
+                                                                                                 const LayoutEntry &state) {
             bool subres_skip = false;
             if (!layout_check.Check(state)) {
                 const char *vuid = (loc.function == Func::vkCmdClearDepthStencilImage)
                                        ? "VUID-vkCmdClearDepthStencilImage-imageLayout-00011"
                                        : "VUID-vkCmdClearColorImage-imageLayout-00004";
-                LogObjectList objlist(cb_state.commandBuffer(), image);
+                LogObjectList objlist(cb_state.Handle(), image);
                 subres_skip |=
                     LogError(vuid, objlist, loc, "Cannot clear an image whose layout is %s and doesn't match the %s layout %s.",
                              string_VkImageLayout(layout_check.expected_layout), layout_check.message,
@@ -909,20 +830,30 @@ bool CoreChecks::VerifyClearImageLayout(const CMD_BUFFER_STATE &cb_state, const 
     return skip;
 }
 
-bool CoreChecks::UpdateCommandBufferImageLayoutMap(const CMD_BUFFER_STATE *cb_state, const Location &image_loc,
-                                                   const ImageBarrier &img_barrier, const CommandBufferImageLayoutMap &current_map,
-                                                   CommandBufferImageLayoutMap &layout_updates) const {
+bool CoreChecks::UpdateCommandBufferImageLayoutMap(const vvl::CommandBuffer &cb_state, const Location &image_loc,
+                                                   const ImageBarrier &img_barrier, const vvl::CommandBuffer::ImageLayoutMap &current_map,
+                                                   vvl::CommandBuffer::ImageLayoutMap &layout_updates) const {
     bool skip = false;
-    auto image_state = Get<IMAGE_STATE>(img_barrier.image);
-    auto &write_subresource_map = layout_updates[image_state.get()];
+    auto image_state = Get<vvl::Image>(img_barrier.image);
+    ASSERT_AND_RETURN_SKIP(image_state);
+
+    std::shared_ptr<ImageLayoutRegistry> image_layout_registry;
+    auto iter = layout_updates.find(image_state->VkHandle());
     bool new_write = false;
-    if (!write_subresource_map) {
-        write_subresource_map = std::make_shared<ImageSubresourceLayoutMap>(*image_state);
+    if (iter == layout_updates.end()) {
+        image_layout_registry = std::make_shared<ImageLayoutRegistry>(*image_state);
         new_write = true;
+        layout_updates.emplace(image_state->VkHandle(), image_layout_registry);
+    } else if (iter->second->GetImageId() != image_state->GetId()) {
+        image_layout_registry = std::make_shared<ImageLayoutRegistry>(*image_state);
+        iter->second = image_layout_registry;
+        new_write = true;
+    } else {
+        image_layout_registry = iter->second;
     }
-    const auto &current_subresource_map = current_map.find(image_state.get());
-    const auto &read_subresource_map =
-        (new_write && current_subresource_map != current_map.end()) ? (*current_subresource_map).second : write_subresource_map;
+    const auto &current_subresource_map = current_map.find(image_state->VkHandle());
+    const auto read_subresource_map =
+        (new_write && current_subresource_map != current_map.end()) ? current_subresource_map->second : image_layout_registry;
     // Validate aspects in isolation.
     // This is required when handling separate depth-stencil layouts.
     for (uint32_t aspect_index = 0; aspect_index < 32; aspect_index++) {
@@ -936,13 +867,13 @@ bool CoreChecks::UpdateCommandBufferImageLayoutMap(const CMD_BUFFER_STATE *cb_st
         auto normalized_isr = image_state->NormalizeSubresourceRange(img_barrier.subresourceRange);
         normalized_isr.aspectMask = test_aspect;
         skip |=
-            read_subresource_map->AnyInRange(normalized_isr, [this, read_subresource_map, cb_state, &layout_check, &image_loc,
+            read_subresource_map->AnyInRange(normalized_isr, [this, read_subresource_map, &cb_state, &layout_check, &image_loc,
                                                               &img_barrier](const LayoutRange &range, const LayoutEntry &state) {
                 bool subres_skip = false;
                 if (!layout_check.Check(state)) {
                     const auto &vuid = GetImageBarrierVUID(image_loc, sync_vuid_maps::ImageError::kConflictingLayout);
                     auto subres = read_subresource_map->Decode(range.begin);
-                    const LogObjectList objlist(cb_state->commandBuffer(), img_barrier.image);
+                    const LogObjectList objlist(cb_state.Handle(), img_barrier.image);
                     subres_skip =
                         LogError(vuid, objlist, image_loc,
                                  "(%s) cannot transition the layout of aspect=%" PRIu32 ", level=%" PRIu32 ", layer=%" PRIu32
@@ -954,12 +885,12 @@ bool CoreChecks::UpdateCommandBufferImageLayoutMap(const CMD_BUFFER_STATE *cb_st
                 }
                 return subres_skip;
             });
-        write_subresource_map->SetSubresourceRangeLayout(*cb_state, normalized_isr, img_barrier.newLayout);
+        image_layout_registry->SetSubresourceRangeLayout(cb_state, normalized_isr, img_barrier.newLayout);
     }
     return skip;
 }
 
-bool CoreChecks::FindLayouts(const IMAGE_STATE &image_state, std::vector<VkImageLayout> &layouts) const {
+bool CoreChecks::FindLayouts(const vvl::Image &image_state, std::vector<VkImageLayout> &layouts) const {
     const auto *layout_range_map = image_state.layout_range_map.get();
     if (!layout_range_map) return false;
 
@@ -970,26 +901,25 @@ bool CoreChecks::FindLayouts(const IMAGE_STATE &image_state, std::vector<VkImage
     // TODO: what is this test and what is it supposed to do?! -- the logic doesn't match the comment below?!
 
     // TODO: Make this robust for >1 aspect mask. Now it will just say ignore potential errors in this case.
-    if (layout_range_map->size() >= (image_state.createInfo.arrayLayers * image_state.createInfo.mipLevels + 1)) {
+    if (layout_range_map->size() >= (image_state.create_info.arrayLayers * image_state.create_info.mipLevels + 1)) {
         return false;
     }
 
     for (const auto &entry : *layout_range_map) {
-        layouts.push_back(entry.second);
+        layouts.emplace_back(entry.second);
     }
     return true;
 }
 
-void CoreChecks::RecordTransitionImageLayout(CMD_BUFFER_STATE *cb_state, const ImageBarrier &mem_barrier) {
-    if (enabled_features.core13.synchronization2) {
+void CoreChecks::RecordTransitionImageLayout(vvl::CommandBuffer &cb_state, const ImageBarrier &mem_barrier) {
+    if (enabled_features.synchronization2) {
         if (mem_barrier.oldLayout == mem_barrier.newLayout) {
             return;
         }
     }
-    auto image_state = Get<IMAGE_STATE>(mem_barrier.image);
-    if (!image_state) {
-        return;
-    }
+    auto image_state = Get<vvl::Image>(mem_barrier.image);
+    ASSERT_AND_RETURN(image_state);
+
     auto normalized_isr = image_state->NormalizeSubresourceRange(mem_barrier.subresourceRange);
 
     VkImageLayout initial_layout = NormalizeSynchronization2Layout(mem_barrier.subresourceRange.aspectMask, mem_barrier.oldLayout);
@@ -1009,14 +939,14 @@ void CoreChecks::RecordTransitionImageLayout(CMD_BUFFER_STATE *cb_state, const I
     // choose to perform it as part of the acquire operation.
     //
     // However, we still need to record initial layout for the "initial layout" validation
-    if (cb_state->IsReleaseOp(mem_barrier)) {
-        cb_state->SetImageInitialLayout(*image_state, normalized_isr, initial_layout);
+    if (cb_state.IsReleaseOp(mem_barrier)) {
+        cb_state.SetImageInitialLayout(*image_state, normalized_isr, initial_layout);
     } else {
-        cb_state->SetImageLayout(*image_state, normalized_isr, new_layout, initial_layout);
+        cb_state.SetImageLayout(*image_state, normalized_isr, new_layout, initial_layout);
     }
 }
 
-void CoreChecks::TransitionImageLayouts(CMD_BUFFER_STATE *cb_state, uint32_t barrier_count,
+void CoreChecks::TransitionImageLayouts(vvl::CommandBuffer &cb_state, uint32_t barrier_count,
                                         const VkImageMemoryBarrier2 *image_barriers) {
     for (uint32_t i = 0; i < barrier_count; i++) {
         const ImageBarrier barrier(image_barriers[i]);
@@ -1024,7 +954,7 @@ void CoreChecks::TransitionImageLayouts(CMD_BUFFER_STATE *cb_state, uint32_t bar
     }
 }
 
-void CoreChecks::TransitionImageLayouts(CMD_BUFFER_STATE *cb_state, uint32_t barrier_count,
+void CoreChecks::TransitionImageLayouts(vvl::CommandBuffer &cb_state, uint32_t barrier_count,
                                         const VkImageMemoryBarrier *image_barriers, VkPipelineStageFlags src_stage_mask,
                                         VkPipelineStageFlags dst_stage_mask) {
     for (uint32_t i = 0; i < barrier_count; i++) {
@@ -1033,16 +963,17 @@ void CoreChecks::TransitionImageLayouts(CMD_BUFFER_STATE *cb_state, uint32_t bar
     }
 }
 
-bool CoreChecks::IsCompliantSubresourceRange(const VkImageSubresourceRange &subres_range, const IMAGE_STATE &image_state) const {
+bool CoreChecks::IsCompliantSubresourceRange(const VkImageSubresourceRange &subres_range, const vvl::Image &image_state) const {
     if (!(subres_range.layerCount) || !(subres_range.levelCount)) return false;
-    if (subres_range.baseMipLevel + subres_range.levelCount > image_state.createInfo.mipLevels) return false;
-    if ((subres_range.baseArrayLayer + subres_range.layerCount) > image_state.createInfo.arrayLayers) {
+    if (subres_range.baseMipLevel + subres_range.levelCount > image_state.create_info.mipLevels) return false;
+    if ((subres_range.baseArrayLayer + subres_range.layerCount) > image_state.create_info.arrayLayers) {
         return false;
     }
-    if (!VerifyAspectsPresent(subres_range.aspectMask, image_state.createInfo.format)) return false;
-    if (((vkuFormatPlaneCount(image_state.createInfo.format) < 3) && (subres_range.aspectMask & VK_IMAGE_ASPECT_PLANE_2_BIT)) ||
-        ((vkuFormatPlaneCount(image_state.createInfo.format) < 2) && (subres_range.aspectMask & VK_IMAGE_ASPECT_PLANE_1_BIT)))
+    if (!VerifyAspectsPresent(subres_range.aspectMask, image_state.create_info.format)) return false;
+    if (((vkuFormatPlaneCount(image_state.create_info.format) < 3) && (subres_range.aspectMask & VK_IMAGE_ASPECT_PLANE_2_BIT)) ||
+        ((vkuFormatPlaneCount(image_state.create_info.format) < 2) && (subres_range.aspectMask & VK_IMAGE_ASPECT_PLANE_1_BIT))) {
         return false;
+    }
     if (subres_range.aspectMask & VK_IMAGE_ASPECT_METADATA_BIT ||
         subres_range.aspectMask & VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT ||
         subres_range.aspectMask & VK_IMAGE_ASPECT_MEMORY_PLANE_1_BIT_EXT ||
@@ -1053,19 +984,13 @@ bool CoreChecks::IsCompliantSubresourceRange(const VkImageSubresourceRange &subr
     return true;
 }
 
-bool CoreChecks::ValidateHostCopyCurrentLayout(VkDevice device, const VkImageLayout expected_layout,
-                                               const VkImageSubresourceLayers &subres_layers, uint32_t region_index,
-                                               const IMAGE_STATE &image_state, const Location &loc, const char *image_label,
-                                               const char *vuid) const {
-    return ValidateHostCopyCurrentLayout(device, expected_layout, RangeFromLayers(subres_layers), region_index, image_state, loc,
-                                         image_label, vuid);
+bool CoreChecks::ValidateHostCopyCurrentLayout(const VkImageLayout expected_layout, const VkImageSubresourceLayers &subres_layers,
+                                               const vvl::Image &image_state, const Location &loc) const {
+    return ValidateHostCopyCurrentLayout(expected_layout, RangeFromLayers(subres_layers), image_state, loc);
 }
 
-bool CoreChecks::ValidateHostCopyCurrentLayout(VkDevice device, const VkImageLayout expected_layout,
-                                               const VkImageSubresourceRange &validate_range, uint32_t region_index,
-                                               const IMAGE_STATE &image_state, const Location &loc, const char *image_label,
-                                               const char *vuid) const {
-    using Map = GlobalImageLayoutRangeMap;
+bool CoreChecks::ValidateHostCopyCurrentLayout(const VkImageLayout expected_layout, const VkImageSubresourceRange &validate_range,
+                                               const vvl::Image &image_state, const Location &loc) const {
     bool skip = false;
     if (disabled[image_layout_validation]) return false;
     if (!(image_state.layout_range_map)) return false;
@@ -1073,12 +998,12 @@ bool CoreChecks::ValidateHostCopyCurrentLayout(VkDevice device, const VkImageLay
     // RangeGenerator doesn't tolerate degenerate or invalid ranges. The error will be found and logged elsewhere
     if (!IsCompliantSubresourceRange(subres_range, image_state)) return false;
 
-    Map::RangeGenerator range_gen(image_state.subresource_encoder, subres_range);
+    GlobalImageLayoutRangeMap::RangeGenerator range_gen(image_state.subresource_encoder, subres_range);
 
     struct CheckState {
         const VkImageLayout expected_layout;
         VkImageAspectFlags aspect_mask;
-        Map::key_type found_range;
+        GlobalImageLayoutRangeMap::key_type found_range;
         VkImageLayout found_layout;
         CheckState(VkImageLayout expected_layout_, VkImageAspectFlags aspect_mask_)
             : expected_layout(expected_layout_),
@@ -1090,26 +1015,23 @@ bool CoreChecks::ValidateHostCopyCurrentLayout(VkDevice device, const VkImageLay
     CheckState check_state(expected_layout, subres_range.aspectMask);
 
     auto guard = image_state.layout_range_map->ReadLock();
-    image_state.layout_range_map->AnyInRange(range_gen, [&check_state](const Map::key_type &range, const VkImageLayout &layout) {
-        bool mismatch = false;
-        if (!ImageLayoutMatches(check_state.aspect_mask, layout, check_state.expected_layout)) {
-            check_state.found_range = range;
-            check_state.found_layout = layout;
-            mismatch = true;
-        }
-        return mismatch;
-    });
+    image_state.layout_range_map->AnyInRange(
+        range_gen, [&check_state](const GlobalImageLayoutRangeMap::key_type &range, const VkImageLayout &layout) {
+            bool mismatch = false;
+            if (!ImageLayoutMatches(check_state.aspect_mask, layout, check_state.expected_layout)) {
+                check_state.found_range = range;
+                check_state.found_layout = layout;
+                mismatch = true;
+            }
+            return mismatch;
+        });
 
     if (check_state.found_range.non_empty()) {
         const VkImageSubresource subres = image_state.subresource_encoder.IndexToVkSubresource(check_state.found_range.begin);
-        LogObjectList objlist(device, image_state.image());
-        skip |=
-            LogError(vuid, objlist, loc,
-                     "expected to be %s. Incorrect image layout for %s %s. Current layout is %s for subresource in region %" PRIu32
-                     " (aspectMask=%s, mipLevel=%" PRIu32 ", arrayLayer=%" PRIu32 ")",
-                     string_VkImageLayout(expected_layout), image_label, report_data->FormatHandle(image_state.Handle()).c_str(),
-                     string_VkImageLayout(check_state.found_layout), region_index,
-                     string_VkImageAspectFlags(subres.aspectMask).c_str(), subres.mipLevel, subres.arrayLayer);
+        skip |= LogError(vvl::GetImageImageLayoutVUID(loc), image_state.Handle(), loc,
+                         "is currently %s but expected to be %s for %s (subresource: %s)",
+                         string_VkImageLayout(check_state.found_layout), string_VkImageLayout(expected_layout),
+                         debug_report->FormatHandle(image_state.Handle()).c_str(), string_VkImageSubresource(subres).c_str());
     }
     return skip;
 }

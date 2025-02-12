@@ -1,7 +1,7 @@
-/* Copyright (c) 2021, 2023 The Khronos Group Inc.
- * Copyright (c) 2021, 2023 Valve Corporation
- * Copyright (c) 2022, 2023 LunarG, Inc.
- * Copyright (C) 2021, 2023 Google Inc.
+/* Copyright (c) 2021-2024 The Khronos Group Inc.
+ * Copyright (c) 2021-2024 Valve Corporation
+ * Copyright (c) 2021-2024 LunarG, Inc.
+ * Copyright (C) 2021-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,13 +27,13 @@ struct DeviceExtensions;
 
 namespace sync_vuid_maps {
 
-extern const std::map<VkPipelineStageFlags2KHR, std::string> kFeatureNameMap;
+const vvl::unordered_map<VkPipelineStageFlags2, std::string> &GetFeatureNameMap();
 
 const std::string &GetBadFeatureVUID(const Location &loc, VkPipelineStageFlags2 bit, const DeviceExtensions &device_extensions);
 
-const std::string &GetBadAccessFlagsVUID(const Location &loc, VkAccessFlags2KHR bit);
+const std::string &GetBadAccessFlagsVUID(const Location &loc, VkAccessFlags2 bit);
 
-const std::string &GetStageQueueCapVUID(const Location &loc, VkPipelineStageFlags2KHR bit);
+const std::string &GetStageQueueCapVUID(const Location &loc, VkPipelineStageFlags2 bit);
 
 enum class QueueError {
     kSrcNoExternalExt = 0,
@@ -46,9 +46,10 @@ enum class QueueError {
     kExclusiveSrc,
     kExclusiveDst,
     kHostStage,
+    kSubmitQueueMustMatchSrcOrDst,
 };
 
-extern const std::map<QueueError, std::string> kQueueErrorSummary;
+const vvl::unordered_map<QueueError, std::string> &GetQueueErrorSummaryMap();
 
 const std::string &GetBarrierQueueVUID(const Location &loc, QueueError error);
 
@@ -59,7 +60,6 @@ enum class BufferError {
     kOffsetTooBig,
     kSizeOutOfRange,
     kSizeZero,
-    kQueueFamilyExternal,
 };
 
 const std::string &GetBufferBarrierVUID(const Location &loc, BufferError error);
@@ -80,7 +80,12 @@ enum class ImageError {
     kSeparateDepthWithStencilLayout,
     kSeparateStencilhWithDepthLayout,
     kRenderPassMismatch,
+    kRenderPassMismatchColorUnused,
+    kRenderPassMismatchAhbZero,
     kRenderPassLayoutChange,
+    kDynamicRenderingLocalReadNew,
+    kDynamicRenderingLocalReadOld,
+    kAspectMask,
 };
 
 const std::string &GetImageBarrierVUID(const Location &loc, ImageError error);
@@ -90,8 +95,6 @@ struct GetImageBarrierVUIDFunctor {
     GetImageBarrierVUIDFunctor(ImageError error_) : error(error_) {}
     const std::string &operator()(const Location &loc) const { return GetImageBarrierVUID(loc, error); }
 };
-
-const SubresourceRangeErrorCodes &GetSubResourceVUIDs(const Location &loc);
 
 enum class SubmitError {
     kTimelineSemSmallValue,
@@ -112,7 +115,13 @@ enum class SubmitError {
 
 const std::string &GetQueueSubmitVUID(const Location &loc, SubmitError error);
 
-enum class ShaderTileImageError { kShaderTileImageFeatureError, kShaderTileImageBarrierError };
+enum class ShaderTileImageError {
+    kShaderTileImageFeatureError,
+    kShaderTileImageFramebufferSpace,
+    kShaderTileImageNoBuffersOrImages,
+    kShaderTileImageLayout,
+    kShaderTileImageDependencyFlags,
+};
 
 const std::string &GetShaderTileImageVUID(const Location &loc, ShaderTileImageError error);
 
