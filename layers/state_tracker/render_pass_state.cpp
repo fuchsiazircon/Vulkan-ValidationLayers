@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -54,14 +54,14 @@ static VkSubpassDependency2 ImplicitDependencyToExternal(uint32_t subpass) {
                                         0};
     return to_external;
 }
-// NOTE: The functions below are only called from the RENDER_PASS_STATE constructor, and use const_cast<> to set up
+// NOTE: The functions below are only called from the vvl::RenderPass constructor, and use const_cast<> to set up
 // members that never change after construction is finished.
-static void RecordRenderPassDAG(const VkRenderPassCreateInfo2 *pCreateInfo, RENDER_PASS_STATE *render_pass) {
-    auto &subpass_to_node = const_cast<RENDER_PASS_STATE::DAGNodeVec &>(render_pass->subpass_to_node);
+static void RecordRenderPassDAG(const VkRenderPassCreateInfo2 *pCreateInfo, vvl::RenderPass *render_pass) {
+    auto &subpass_to_node = const_cast<vvl::RenderPass::DAGNodeVec &>(render_pass->subpass_to_node);
     subpass_to_node.resize(pCreateInfo->subpassCount);
-    auto &self_dependencies = const_cast<RENDER_PASS_STATE::SelfDepVec &>(render_pass->self_dependencies);
+    auto &self_dependencies = const_cast<vvl::RenderPass::SelfDepVec &>(render_pass->self_dependencies);
     self_dependencies.resize(pCreateInfo->subpassCount);
-    auto &subpass_dependencies = const_cast<RENDER_PASS_STATE::SubpassGraphVec &>(render_pass->subpass_dependencies);
+    auto &subpass_dependencies = const_cast<vvl::RenderPass::SubpassGraphVec &>(render_pass->subpass_dependencies);
     subpass_dependencies.resize(pCreateInfo->subpassCount);
 
     for (uint32_t i = 0; i < pCreateInfo->subpassCount; ++i) {
@@ -96,13 +96,13 @@ static void RecordRenderPassDAG(const VkRenderPassCreateInfo2 *pCreateInfo, REND
     // If no barriers to external are provided for a given subpass, add them.
     for (auto &subpass_dep : subpass_dependencies) {
         const uint32_t pass = subpass_dep.pass;
-        if (subpass_dep.barrier_from_external.size() == 0) {
+        if (subpass_dep.barrier_from_external.empty()) {
             // Add implicit from barrier if they're aren't any
             subpass_dep.implicit_barrier_from_external =
                 std::make_unique<VkSubpassDependency2>(ImplicitDependencyFromExternal(pass));
             subpass_dep.barrier_from_external.emplace_back(subpass_dep.implicit_barrier_from_external.get());
         }
-        if (subpass_dep.barrier_to_external.size() == 0) {
+        if (subpass_dep.barrier_to_external.empty()) {
             // Add implicit to barrier  if they're aren't any
             subpass_dep.implicit_barrier_to_external = std::make_unique<VkSubpassDependency2>(ImplicitDependencyToExternal(pass));
             subpass_dep.barrier_to_external.emplace_back(subpass_dep.implicit_barrier_to_external.get());
@@ -136,37 +136,37 @@ static void RecordRenderPassDAG(const VkRenderPassCreateInfo2 *pCreateInfo, REND
 }
 
 struct AttachmentTracker {  // This is really only of local interest, but a bit big for a lambda
-    RENDER_PASS_STATE *const rp;
-    RENDER_PASS_STATE::SubpassVec &first;
-    RENDER_PASS_STATE::FirstIsTransitionVec &first_is_transition;
-    RENDER_PASS_STATE::SubpassVec &last;
-    RENDER_PASS_STATE::TransitionVec &subpass_transitions;
-    RENDER_PASS_STATE::FirstReadMap &first_read;
+    vvl::RenderPass *const rp;
+    vvl::RenderPass::SubpassVec &first;
+    vvl::RenderPass::FirstIsTransitionVec &first_is_transition;
+    vvl::RenderPass::SubpassVec &last;
+    vvl::RenderPass::TransitionVec &subpass_transitions;
+    vvl::RenderPass::FirstReadMap &first_read;
     const uint32_t attachment_count;
     std::vector<VkImageLayout> attachment_layout;
     std::vector<std::vector<VkImageLayout>> subpass_attachment_layout;
-    explicit AttachmentTracker(RENDER_PASS_STATE *render_pass)
+    explicit AttachmentTracker(vvl::RenderPass *render_pass)
         : rp(render_pass),
-          first(const_cast<RENDER_PASS_STATE::SubpassVec &>(rp->attachment_first_subpass)),
-          first_is_transition(const_cast<RENDER_PASS_STATE::FirstIsTransitionVec &>(rp->attachment_first_is_transition)),
-          last(const_cast<RENDER_PASS_STATE::SubpassVec &>(rp->attachment_last_subpass)),
-          subpass_transitions(const_cast<RENDER_PASS_STATE::TransitionVec &>(rp->subpass_transitions)),
-          first_read(const_cast<RENDER_PASS_STATE::FirstReadMap &>(rp->attachment_first_read)),
-          attachment_count(rp->createInfo.attachmentCount),
+          first(const_cast<vvl::RenderPass::SubpassVec &>(rp->attachment_first_subpass)),
+          first_is_transition(const_cast<vvl::RenderPass::FirstIsTransitionVec &>(rp->attachment_first_is_transition)),
+          last(const_cast<vvl::RenderPass::SubpassVec &>(rp->attachment_last_subpass)),
+          subpass_transitions(const_cast<vvl::RenderPass::TransitionVec &>(rp->subpass_transitions)),
+          first_read(const_cast<vvl::RenderPass::FirstReadMap &>(rp->attachment_first_read)),
+          attachment_count(rp->create_info.attachmentCount),
           attachment_layout(),
           subpass_attachment_layout() {
         first.resize(attachment_count, VK_SUBPASS_EXTERNAL);
         first_is_transition.resize(attachment_count, false);
         last.resize(attachment_count, VK_SUBPASS_EXTERNAL);
-        subpass_transitions.resize(rp->createInfo.subpassCount + 1);  // Add an extra for EndRenderPass
+        subpass_transitions.resize(rp->create_info.subpassCount + 1);  // Add an extra for EndRenderPass
         attachment_layout.reserve(attachment_count);
-        subpass_attachment_layout.resize(rp->createInfo.subpassCount);
+        subpass_attachment_layout.resize(rp->create_info.subpassCount);
         for (auto &subpass_layouts : subpass_attachment_layout) {
             subpass_layouts.resize(attachment_count, kInvalidLayout);
         }
 
         for (uint32_t j = 0; j < attachment_count; j++) {
-            attachment_layout.push_back(rp->createInfo.pAttachments[j].initialLayout);
+            attachment_layout.push_back(rp->create_info.pAttachments[j].initialLayout);
         }
     }
 
@@ -183,7 +183,7 @@ struct AttachmentTracker {  // This is really only of local interest, but a bit 
 
         for (const auto attachment : vvl::make_span(preserved, count)) {
             if (max_prev == VK_SUBPASS_EXTERNAL) {
-                subpass_attachment_layout[subpass][attachment] = rp->createInfo.pAttachments[attachment].initialLayout;
+                subpass_attachment_layout[subpass][attachment] = rp->create_info.pAttachments[attachment].initialLayout;
             } else {
                 subpass_attachment_layout[subpass][attachment] = subpass_attachment_layout[max_prev][attachment];
             }
@@ -198,7 +198,7 @@ struct AttachmentTracker {  // This is really only of local interest, but a bit 
                 const auto layout = attach_ref[j].layout;
                 // Take advantage of the fact that insert won't overwrite, so we'll only write the first time.
                 first_read.emplace(attachment, is_read);
-                const auto initial_layout = rp->createInfo.pAttachments[attachment].initialLayout;
+                const auto initial_layout = rp->create_info.pAttachments[attachment].initialLayout;
                 bool no_external_transition = true;
                 if (first[attachment] == VK_SUBPASS_EXTERNAL) {
                     first[attachment] = subpass;
@@ -218,7 +218,7 @@ struct AttachmentTracker {  // This is really only of local interest, but a bit 
                     }
                 }
 
-                if (no_external_transition && (rp->subpass_dependencies[subpass].prev.size() == 0)) {
+                if (no_external_transition && (rp->subpass_dependencies[subpass].prev.empty())) {
                     // This will insert a layout transition when dependencies are missing between first and subsequent use
                     // but is consistent with the idea of an implicit external dependency
                     if (initial_layout != layout) {
@@ -232,10 +232,10 @@ struct AttachmentTracker {  // This is really only of local interest, but a bit 
         }
     }
     void FinalTransitions() {
-        auto &final_transitions = subpass_transitions[rp->createInfo.subpassCount];
+        auto &final_transitions = subpass_transitions[rp->create_info.subpassCount];
 
         for (uint32_t attachment = 0; attachment < attachment_count; ++attachment) {
-            const auto final_layout = rp->createInfo.pAttachments[attachment].finalLayout;
+            const auto final_layout = rp->create_info.pAttachments[attachment].finalLayout;
             // Add final transitions for attachments that were used and change layout.
             if ((last[attachment] != VK_SUBPASS_EXTERNAL) && final_layout != attachment_layout[attachment]) {
                 final_transitions.emplace_back(last[attachment], attachment, attachment_layout[attachment], final_layout);
@@ -244,8 +244,8 @@ struct AttachmentTracker {  // This is really only of local interest, but a bit 
     }
 };
 
-static void InitRenderPassState(RENDER_PASS_STATE *render_pass) {
-    auto create_info = render_pass->createInfo.ptr();
+static void InitRenderPassState(vvl::RenderPass *render_pass) {
+    auto create_info = render_pass->create_info.ptr();
 
     RecordRenderPassDAG(create_info, render_pass);
 
@@ -267,47 +267,53 @@ static void InitRenderPassState(RENDER_PASS_STATE *render_pass) {
     attachment_tracker.FinalTransitions();
 }
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderPass rp, VkRenderPassCreateInfo2 const *pCreateInfo)
-    : BASE_NODE(rp, kVulkanObjectTypeRenderPass),
+static bool IsDynamicRenderingMultiviewEnabled(const VkRenderingInfo *rendering_info) {
+    return rendering_info && rendering_info->viewMask != 0u;
+}
+
+namespace vvl {
+
+RenderPass::RenderPass(VkRenderPass handle, VkRenderPassCreateInfo2 const *pCreateInfo)
+    : StateObject(handle, kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(false),
       use_dynamic_rendering_inherited(false),
       has_multiview_enabled(false),
-      createInfo(pCreateInfo) {
+      create_info(pCreateInfo) {
     InitRenderPassState(this);
 }
 
-static safe_VkRenderPassCreateInfo2 ConvertCreateInfo(const VkRenderPassCreateInfo &create_info) {
-    safe_VkRenderPassCreateInfo2 create_info_2 = ConvertVkRenderPassCreateInfoToV2KHR(create_info);
+static vku::safe_VkRenderPassCreateInfo2 ConvertCreateInfo(const VkRenderPassCreateInfo &create_info) {
+    vku::safe_VkRenderPassCreateInfo2 create_info_2 = ConvertVkRenderPassCreateInfoToV2KHR(create_info);
     return create_info_2;
 }
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderPass rp, VkRenderPassCreateInfo const *pCreateInfo)
-    : BASE_NODE(rp, kVulkanObjectTypeRenderPass),
+RenderPass::RenderPass(VkRenderPass handle, VkRenderPassCreateInfo const *pCreateInfo)
+    : StateObject(handle, kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(false),
       use_dynamic_rendering_inherited(false),
       has_multiview_enabled(false),
-      createInfo(ConvertCreateInfo(*pCreateInfo)) {
+      create_info(ConvertCreateInfo(*pCreateInfo)) {
     InitRenderPassState(this);
 }
 
 const VkPipelineRenderingCreateInfo VkPipelineRenderingCreateInfo_default = {
     VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, nullptr, 0, 0, nullptr, VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED};
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkPipelineRenderingCreateInfo const *pPipelineRenderingCreateInfo, bool rasterization_enabled)
-    : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
+RenderPass::RenderPass(VkPipelineRenderingCreateInfo const *pPipelineRenderingCreateInfo, bool rasterization_enabled)
+    : StateObject(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(true),
       use_dynamic_rendering_inherited(false),
       has_multiview_enabled(false),
       rasterization_enabled(rasterization_enabled),
-      dynamic_rendering_pipeline_create_info((pPipelineRenderingCreateInfo && rasterization_enabled)
+      dynamic_pipeline_rendering_create_info((pPipelineRenderingCreateInfo && rasterization_enabled)
                                                  ? pPipelineRenderingCreateInfo
                                                  : &VkPipelineRenderingCreateInfo_default) {}
 
-bool RENDER_PASS_STATE::UsesColorAttachment(uint32_t subpass_num) const {
+bool RenderPass::UsesColorAttachment(uint32_t subpass_num) const {
     bool result = false;
 
-    if (subpass_num < createInfo.subpassCount) {
-        const auto &subpass = createInfo.pSubpasses[subpass_num];
+    if (subpass_num < create_info.subpassCount) {
+        const auto &subpass = create_info.pSubpasses[subpass_num];
 
         for (uint32_t i = 0; i < subpass.colorAttachmentCount; ++i) {
             if (subpass.pColorAttachments[i].attachment != VK_ATTACHMENT_UNUSED) {
@@ -315,14 +321,27 @@ bool RENDER_PASS_STATE::UsesColorAttachment(uint32_t subpass_num) const {
                 break;
             }
         }
+
+#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+        // VK_ANDROID_external_format_resolve allows for the only color attachment to be VK_ATTACHMENT_UNUSED
+        // but in this case, it will use the resolve attachment as color attachment. Which means that we do
+        // actually use color attachments
+        if (subpass.pResolveAttachments != nullptr) {
+            for (uint32_t i = 0; i < subpass.colorAttachmentCount && !result; ++i) {
+                uint32_t resolveAttachmentIndex = subpass.pResolveAttachments[i].attachment;
+                const void *resolveAtatchmentPNextChain = create_info.pAttachments[resolveAttachmentIndex].pNext;
+                if (vku::FindStructInPNextChain<VkExternalFormatANDROID>(resolveAtatchmentPNextChain)) result = true;
+            }
+        }
+#endif
     }
     return result;
 }
 
-bool RENDER_PASS_STATE::UsesDepthStencilAttachment(uint32_t subpass_num) const {
+bool RenderPass::UsesDepthStencilAttachment(uint32_t subpass_num) const {
     bool result = false;
-    if (subpass_num < createInfo.subpassCount) {
-        const auto &subpass = createInfo.pSubpasses[subpass_num];
+    if (subpass_num < create_info.subpassCount) {
+        const auto &subpass = create_info.pSubpasses[subpass_num];
         if (subpass.pDepthStencilAttachment && subpass.pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED) {
             result = true;
         }
@@ -330,7 +349,13 @@ bool RENDER_PASS_STATE::UsesDepthStencilAttachment(uint32_t subpass_num) const {
     return result;
 }
 
-uint32_t RENDER_PASS_STATE::GetDynamicRenderingColorAttachmentCount() const {
+// vkspec.html#renderpass-noattachments
+bool RenderPass::UsesNoAttachment(uint32_t subpass) const {
+    // If using dynamic rendering, there is no subpass, so return 'false'
+    return !UsesColorAttachment(subpass) && !UsesDepthStencilAttachment(subpass) && !UsesDynamicRendering();
+}
+
+uint32_t RenderPass::GetDynamicRenderingColorAttachmentCount() const {
     if (use_dynamic_rendering_inherited) {
         return inheritance_rendering_info.colorAttachmentCount;
     } else if (use_dynamic_rendering) {
@@ -339,7 +364,7 @@ uint32_t RENDER_PASS_STATE::GetDynamicRenderingColorAttachmentCount() const {
     return 0;
 }
 
-uint32_t RENDER_PASS_STATE::GetDynamicRenderingViewMask() const {
+uint32_t RenderPass::GetDynamicRenderingViewMask() const {
     if (use_dynamic_rendering_inherited) {
         return inheritance_rendering_info.viewMask;
     } else if (use_dynamic_rendering) {
@@ -348,13 +373,13 @@ uint32_t RENDER_PASS_STATE::GetDynamicRenderingViewMask() const {
     return 0;
 }
 
-uint32_t RENDER_PASS_STATE::GetViewMaskBits(uint32_t subpass) const {
+uint32_t RenderPass::GetViewMaskBits(uint32_t subpass) const {
     if (use_dynamic_rendering_inherited) {
         return GetBitSetCount(inheritance_rendering_info.viewMask);
     } else if (use_dynamic_rendering) {
         return GetBitSetCount(dynamic_rendering_begin_rendering_info.viewMask);
     } else {
-        const auto *subpass_desc = &createInfo.pSubpasses[subpass];
+        const auto *subpass_desc = &create_info.pSubpasses[subpass];
         if (subpass_desc) {
             return GetBitSetCount(subpass_desc->viewMask);
         }
@@ -362,40 +387,51 @@ uint32_t RENDER_PASS_STATE::GetViewMaskBits(uint32_t subpass) const {
     return 0;
 }
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkRenderingInfo const *pRenderingInfo, bool rasterization_enabled)
-    : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
+const VkMultisampledRenderToSingleSampledInfoEXT *RenderPass::GetMSRTSSInfo(uint32_t subpass) const {
+    if (UsesDynamicRendering()) {
+        return vku::FindStructInPNextChain<VkMultisampledRenderToSingleSampledInfoEXT>(
+            dynamic_rendering_begin_rendering_info.pNext);
+    }
+    return vku::FindStructInPNextChain<VkMultisampledRenderToSingleSampledInfoEXT>(create_info.pSubpasses[subpass].pNext);
+}
+
+RenderPass::RenderPass(VkRenderingInfo const *pRenderingInfo, bool rasterization_enabled)
+    : StateObject(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(true),
       use_dynamic_rendering_inherited(false),
-      has_multiview_enabled(false),
+      has_multiview_enabled(
+          IsDynamicRenderingMultiviewEnabled((pRenderingInfo && rasterization_enabled) ? pRenderingInfo : nullptr)),
       rasterization_enabled(rasterization_enabled),
       dynamic_rendering_begin_rendering_info((pRenderingInfo && rasterization_enabled) ? pRenderingInfo : nullptr) {}
 
-RENDER_PASS_STATE::RENDER_PASS_STATE(VkCommandBufferInheritanceRenderingInfo const *pInheritanceRenderingInfo)
-    : BASE_NODE(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
+RenderPass::RenderPass(VkCommandBufferInheritanceRenderingInfo const *pInheritanceRenderingInfo)
+    : StateObject(static_cast<VkRenderPass>(VK_NULL_HANDLE), kVulkanObjectTypeRenderPass),
       use_dynamic_rendering(false),
       use_dynamic_rendering_inherited(true),
       has_multiview_enabled(false),
       inheritance_rendering_info(pInheritanceRenderingInfo) {}
 
-FRAMEBUFFER_STATE::FRAMEBUFFER_STATE(VkFramebuffer fb, const VkFramebufferCreateInfo *pCreateInfo,
-                                     std::shared_ptr<RENDER_PASS_STATE> &&rpstate,
-                                     std::vector<std::shared_ptr<IMAGE_VIEW_STATE>> &&attachments)
-    : BASE_NODE(fb, kVulkanObjectTypeFramebuffer),
-      createInfo(pCreateInfo),
+Framebuffer::Framebuffer(VkFramebuffer handle, const VkFramebufferCreateInfo *pCreateInfo, std::shared_ptr<RenderPass> &&rpstate,
+                         std::vector<std::shared_ptr<vvl::ImageView>> &&attachments)
+    : StateObject(handle, kVulkanObjectTypeFramebuffer),
+      safe_create_info(pCreateInfo),
+      create_info(*safe_create_info.ptr()),
       rp_state(rpstate),
       attachments_view_state(std::move(attachments)) {}
 
-void FRAMEBUFFER_STATE::LinkChildNodes() {
+void Framebuffer::LinkChildNodes() {
     // Connect child node(s), which cannot safely be done in the constructor.
     for (auto &a : attachments_view_state) {
         a->AddParent(this);
     }
 }
 
-void FRAMEBUFFER_STATE::Destroy() {
+void Framebuffer::Destroy() {
     for (auto &view : attachments_view_state) {
         view->RemoveParent(this);
     }
     attachments_view_state.clear();
-    BASE_NODE::Destroy();
+    StateObject::Destroy();
 }
+
+}  // namespace vvl

@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2023 The Khronos Group Inc.
- * Copyright (c) 2023 Valve Corporation
- * Copyright (c) 2023 LunarG, Inc.
+ * Copyright (c) 2024 The Khronos Group Inc.
+ * Copyright (c) 2024 Valve Corporation
+ * Copyright (c) 2024 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -11,6 +11,16 @@
  */
 
 #include "../framework/test_common.h"
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <array>
+#include <cstdarg>
+#include <vector>
+
+#include <vulkan/utility/vk_struct_helper.hpp>
+#include "containers/custom_containers.h"
 
 template <typename T, typename U>
 bool HaveSameElementsUpTo(const T& l1, const U& l2, size_t n) {
@@ -413,4 +423,15 @@ TEST(CustomContainer, SmallVectorAssign) {
     v_dst = std::move(v_src);
     ASSERT_TRUE(v_src.empty());
     ASSERT_TRUE(HaveSameElements(ref_xxl, v_dst));
+}
+
+TEST(CustomContainer, Enumerate) {
+    small_vector<int, 2, size_t> sv = {1, 2, 3, 4};
+    std::array ref_elements = {1, 2, 3, 4};
+    size_t indices_i = 0;
+    for (auto [i, x] : vvl::enumerate(sv)) {
+        ASSERT_TRUE(i == indices_i);
+        ASSERT_TRUE(*x == ref_elements[indices_i]);
+        ++indices_i;
+    }
 }

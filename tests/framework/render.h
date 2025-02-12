@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+ * Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,28 +18,26 @@
 
 #pragma once
 
-#include "generated/vk_function_pointers.h"
 #include "error_monitor.h"
 #include "test_framework.h"
+#include "feature_requirements.h"
+#include "binding.h"
 
 #if defined(VK_USE_PLATFORM_ANDROID_KHR)
 #include <android/log.h>
 #include <android_native_app_glue.h>
 #endif
 
-#include <algorithm>
-#include <array>
-#include <memory>
 #include <vector>
-#include <unordered_map>
-#include <unordered_set>
 
 using vkt::MakeVkHandles;
 
 static constexpr uint64_t kWaitTimeout{10000000000};  // 10 seconds in ns
 static constexpr VkDeviceSize kZeroDeviceSize{0};
 
-class VkImageObj;
+// Common (and simple) enough to make global
+static constexpr VkMemoryPropertyFlags kHostVisibleMemProps =
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
 struct SurfaceContext {
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
@@ -52,6 +50,19 @@ struct SurfaceContext {
 #if defined(VK_USE_PLATFORM_XCB_KHR)
     xcb_connection_t *m_surface_xcb_conn{};
 #endif
+#if defined(VK_USE_PLATFORM_METAL_EXT)
+    void *caMetalLayer{};
+#endif
+
+#if defined(VK_USE_PLATFORM_WIN32_KHR)
+    static bool CanResize() { return true; }
+    void Resize(uint32_t width, uint32_t height);
+#else
+    static bool CanResize() { return false; }
+    void Resize(uint32_t width, uint32_t height) {}
+#endif
+    void Destroy();
+    ~SurfaceContext() { Destroy(); }
 };
 
 struct SurfaceInformation {
@@ -65,14 +76,17 @@ struct SurfaceInformation {
 class VkRenderFramework : public VkTestFramework {
   public:
     VkInstance instance() const { return instance_; }
-    VkDevice device() const { return m_device->device(); }
+    VkDevice device() const { return m_device->handle(); }
     vkt::Device *DeviceObj() const { return m_device; }
-    VkPhysicalDevice gpu() const;
-    VkRenderPass renderPass() const { return m_renderPass; }
-    const VkRenderPassCreateInfo &RenderPassInfo() const { return m_renderPass_info; };
-    VkFramebuffer framebuffer() const { return m_framebuffer; }
+    VkPhysicalDevice Gpu() const;
+    VkRenderPass RenderPass() const { return m_renderPass; }
+    VkFramebuffer Framebuffer() const { return m_framebuffer->handle(); }
+
+    vkt::Queue *DefaultQueue() const { return m_default_queue; }
+    vkt::Queue *SecondQueue() const { return m_second_queue; }
+
     ErrorMonitor &Monitor();
-    const VkPhysicalDeviceProperties &physDevProps() const;
+    const VkPhysicalDeviceProperties &PhysicalDeviceProps() const;
 
     bool InstanceLayerSupported(const char *layer_name, uint32_t spec_version = 0, uint32_t impl_version = 0);
     bool InstanceExtensionSupported(const char *extension_name, uint32_t spec_version = 0);
@@ -81,39 +95,45 @@ class VkRenderFramework : public VkTestFramework {
     void InitFramework(void *instance_pnext = NULL);
     void ShutdownFramework();
 
-     // Functions to modify the VkRenderFramework surface & swapchain variables
-    bool InitSurface();
-    void DestroySurface();
+    // Functions to modify the VkRenderFramework surface & swapchain variables
+    void InitSurface();
     void InitSwapchainInfo();
-    bool InitSwapchain(VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+    void InitSwapchain(VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                        VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
     void DestroySwapchain();
     // Functions to create surfaces and swapchains that *aren't* member variables of VkRenderFramework
-    bool CreateSurface(SurfaceContext &surface_context, VkSurfaceKHR &surface, VkInstance custom_instance = VK_NULL_HANDLE);
-    void DestroySurface(VkSurfaceKHR& surface);
-    void DestroySurfaceContext(SurfaceContext& surface_context);
+    VkResult CreateSurface(SurfaceContext &surface_context, vkt::Surface &surface, VkInstance custom_instance = VK_NULL_HANDLE);
     SurfaceInformation GetSwapchainInfo(const VkSurfaceKHR surface);
-    bool CreateSwapchain(VkSurfaceKHR &surface, VkImageUsageFlags imageUsage,  VkSurfaceTransformFlagBitsKHR preTransform, VkSwapchainKHR &swapchain, VkSwapchainKHR oldSwapchain = 0);
-    std::vector<VkImage> GetSwapchainImages(const VkSwapchainKHR swapchain);
+    vkt::Swapchain CreateSwapchain(VkSurfaceKHR surface, VkImageUsageFlags imageUsage, VkSurfaceTransformFlagBitsKHR preTransform,
+                                   VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
+
+    // Swapchain capabilities declaration to be used with RETURN_IF_SKIP
+    void SupportMultiSwapchain();
+    void SupportSurfaceResize();
 
     void InitRenderTarget();
     void InitRenderTarget(uint32_t targets);
-    void InitRenderTarget(VkImageView *dsBinding);
-    void InitRenderTarget(uint32_t targets, VkImageView *dsBinding);
+    void InitRenderTarget(const VkImageView *dsBinding);
+    void InitRenderTarget(uint32_t targets, const VkImageView *dsBinding);
     void InitDynamicRenderTarget(VkFormat format = VK_FORMAT_UNDEFINED);
     VkImageView GetDynamicRenderTarget() const;
+    VkRect2D GetRenderTargetArea() const;
     void DestroyRenderTarget();
+
+    // Used for VK_EXT_shader_object
+    void SetDefaultDynamicStatesExclude(const std::vector<VkDynamicState> &exclude = {}, bool tessellation = false,
+                                        VkCommandBuffer commandBuffer = VK_NULL_HANDLE);
+    void SetDefaultDynamicStatesAll(VkCommandBuffer cmdBuffer);
 
     static bool IgnoreDisableChecks();
     bool IsPlatformMockICD();
     void GetPhysicalDeviceFeatures(VkPhysicalDeviceFeatures *features);
     void GetPhysicalDeviceProperties(VkPhysicalDeviceProperties *props);
     VkFormat GetRenderTargetFormat();
+    // default to CommandPool Reset flag to allow recording multiple command buffers simpler
     void InitState(VkPhysicalDeviceFeatures *features = nullptr, void *create_device_pnext = nullptr,
-                   const VkCommandPoolCreateFlags flags = 0);
-
-    const VkRenderPassBeginInfo &renderPassBeginInfo() const { return m_renderPassBeginInfo; }
-
+                   const VkCommandPoolCreateFlags flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
+    void InitStateWithRequirements(vkt::FeatureRequirements &feature_requirements);
     bool DeviceExtensionSupported(const char *extension_name, uint32_t spec_version = 0) const;
     bool DeviceExtensionSupported(VkPhysicalDevice, const char *, const char *name,
                                   uint32_t spec_version = 0) const {  // deprecated
@@ -133,16 +153,28 @@ class VkRenderFramework : public VkTestFramework {
     // if requested extensions are not supported, helper function to get string to print out
     std::string RequiredExtensionsNotSupported() const;
 
-    void *SetupValidationSettings(void *first_pnext);
+    // By default, requested extensions that are promoted to the effective API version (and thus are redundant)
+    // are not enabled, but this can be overridden for individual test cases that explicitly test such use cases.
+    void AllowPromotedExtensions() { allow_promoted_extensions_ = true; }
 
-    template <typename GLSLContainer>
-    std::vector<uint32_t> GLSLToSPV(VkShaderStageFlagBits stage, const GLSLContainer &code, const char *entry_point = "main",
-                                    const VkSpecializationInfo *spec_info = nullptr, const spv_target_env env = SPV_ENV_VULKAN_1_0,
-                                    bool debug = false) {
-        std::vector<uint32_t> spv;
-        GLSLtoSPV(&m_device->phy().limits_, stage, code, spv, debug, env);
-        return spv;
-    }
+    // Add a feature required for the test to be executed. The currently targeted API version is used to add the correct struct, so
+    // be sure to call SetTargetApiVersion before.
+    // Only features added with this or the AddOptionalFeature method will be enabled.
+    void AddRequiredFeature(vkt::Feature feature);
+    // Add an optional feature for the test to be executed. The currently targeted API version is used to add the correct struct, so
+    // be sure to call SetTargetApiVersion before
+    // Only features added with this or the AddRequiredFeature method will be enabled.
+    void AddOptionalFeature(vkt::Feature feature);
+
+    std::vector<uint32_t> GLSLToSPV(VkShaderStageFlagBits stage, const char *code, const spv_target_env env = SPV_ENV_VULKAN_1_0);
+
+    void SetDesiredFailureMsg(const VkFlags msg_flags, const std::string &msg) {
+        m_errorMonitor->SetDesiredFailureMsg(msg_flags, msg);
+    };
+    void SetDesiredFailureMsg(const VkFlags msg_flags, const char *const msg_string) {
+        m_errorMonitor->SetDesiredFailureMsg(msg_flags, msg_string);
+    };
+    void VerifyFound() { m_errorMonitor->VerifyFound(); }
 
   protected:
     APIVersion m_instance_api_version = 0;
@@ -152,11 +184,13 @@ class VkRenderFramework : public VkTestFramework {
     VkRenderFramework();
     virtual ~VkRenderFramework() = 0;
 
-    std::vector<VkLayerProperties> available_layers_; // allow caching of available layers
-    std::vector<VkExtensionProperties> available_extensions_; // allow caching of available instance extensions
+    std::vector<VkLayerProperties> available_layers_;          // allow caching of available layers
+    std::vector<VkExtensionProperties> available_extensions_;  // allow caching of available instance extensions
 
     ErrorMonitor monitor_ = ErrorMonitor(m_print_vu);
     ErrorMonitor *m_errorMonitor = &monitor_;  // TODO: Removing this properly is it's own PR. It's a big change.
+
+    bool allow_promoted_extensions_ = false;
 
     VkApplicationInfo app_info_;
     std::vector<const char *> instance_layers_;
@@ -164,49 +198,61 @@ class VkRenderFramework : public VkTestFramework {
     VkInstance instance_;
     VkPhysicalDevice gpu_ = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties physDevProps_;
+    // This set of required features is used for the features query.
+    // If any required feature is not available, test will fail
+    vkt::FeatureRequirements required_features_;
+    // This is the set of features that will be enabled.
+    // The same features added to required_features_ are added here.
+    // But when querying features, required_features_ will be filled with all
+    // available features. Hence, if used to create a device, the required_features_ set
+    // would *also* enable available features, when we just want to enable required features.
+    vkt::FeatureRequirements features_to_enable_;
+    bool all_queue_count_ = false;
 
     uint32_t m_gpu_index;
     vkt::Device *m_device;
-    vkt::CommandPool *m_commandPool;
-    vkt::CommandBuffer *m_commandBuffer;
+    vkt::CommandPool m_command_pool;
+    vkt::CommandBuffer m_command_buffer;
     VkRenderPass m_renderPass = VK_NULL_HANDLE;
-    VkRenderPassCreateInfo m_renderPass_info = {};
-    std::vector<VkAttachmentDescription> m_renderPass_attachments;
-    std::vector<VkSubpassDescription> m_renderPass_subpasses;
-    std::vector<VkSubpassDependency> m_renderPass_dependencies;
 
-    VkFramebuffer m_framebuffer;
-    VkFramebufferCreateInfo m_framebuffer_info;
-    std::vector<VkImageView> m_framebuffer_attachments;
+    vkt::Buffer *m_vertex_buffer;
 
     // WSI items
     SurfaceContext m_surface_context{};
-    VkSurfaceKHR m_surface{};
-    VkSwapchainKHR m_swapchain{};
+    vkt::Surface m_surface{};
+    vkt::Swapchain m_swapchain;
     VkSurfaceCapabilitiesKHR m_surface_capabilities{};
     std::vector<VkSurfaceFormatKHR> m_surface_formats;
     std::vector<VkPresentModeKHR> m_surface_present_modes;
     VkPresentModeKHR m_surface_non_shared_present_mode{};
     VkCompositeAlphaFlagBitsKHR m_surface_composite_alpha{};
 
-    std::vector<VkViewport> m_viewports;
-    std::vector<VkRect2D> m_scissors;
-    bool m_addRenderPassSelfDependency;
-    std::vector<VkSubpassDependency> m_additionalSubpassDependencies;
     std::vector<VkClearValue> m_renderPassClearValues;
     VkRenderPassBeginInfo m_renderPassBeginInfo;
-    std::vector<std::unique_ptr<VkImageObj>> m_renderTargets;
+    std::vector<std::unique_ptr<vkt::Image>> m_renderTargets;
     uint32_t m_width, m_height;
     VkFormat m_render_target_fmt;
     VkFormat m_depth_stencil_fmt;
-    VkImageLayout m_depth_stencil_layout;
     VkClearColorValue m_clear_color;
-    bool m_clear_via_load_op;
-    float m_depth_clear_color;
-    uint32_t m_stencil_clear_color;
-    VkImageObj *m_depthStencil;
+    vkt::Image *m_depthStencil;
     // first graphics queue, used must often, don't overwrite, use Device class
-    VkQueue m_default_queue;
+    vkt::Queue *m_default_queue = nullptr;
+    VkQueueFlags m_default_queue_caps = 0;
+
+    // A queue different from the default one (can be null).
+    // The queue with the most capabilities is selected (graphics > compute > transfer).
+    // Supports transfer capabilities; check m_second_queue_caps for compute/graphics support.
+    vkt::Queue *m_second_queue = nullptr;
+    VkQueueFlags m_second_queue_caps = 0;
+
+    // A queue different from the default or the second one (can be null).
+    // The queue with the most capabilities is selected (graphics > compute > transfer).
+    // Supports transfer capabilities; check m_third_queue_caps for compute/graphics support.
+    vkt::Queue *m_third_queue = nullptr;
+    VkQueueFlags m_third_queue_caps = 0;
+
+    vkt::CommandPool m_second_command_pool;  // associated with a queue family of the second command queue
+    vkt::CommandBuffer m_second_command_buffer;
 
     // Requested extensions to enable at device creation time
     std::vector<const char *> m_required_extensions;
@@ -217,31 +263,38 @@ class VkRenderFramework : public VkTestFramework {
     // Device extensions to enable
     std::vector<const char *> m_device_extension_names;
 
-    VkValidationFeaturesEXT m_validation_features;
-    VkValidationFeatureEnableEXT validation_enable_all[4] = {VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT,
-                                                             VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT,
-                                                             VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT,
-                                                             VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT};
-    VkValidationFeatureDisableEXT validation_disable_all = VK_VALIDATION_FEATURE_DISABLE_ALL_EXT;
-
   private:
+    // TODO - move to own helper logic
+    vkt::Framebuffer *m_framebuffer;
+    std::vector<vkt::ImageView> m_render_target_views;   // color attachments but not depth
+    std::vector<VkImageView> m_framebuffer_attachments;  // all attachments, can be consumed directly by the API
+
     // Add ext_name, the names of all instance extensions required by ext_name, and return true if ext_name is supported. If the
     // extension is not supported, no extension names are added for instance creation. `ext_name` can refer to a device or instance
     // extension.
     bool AddRequestedInstanceExtensions(const char *ext_name);
+    // Returns true if the instance extension is promoted to core in the target API version requested using SetTargetApiVersion().
+    bool IsPromotedInstanceExtension(const char *inst_ext_name) const;
     // Returns true if the instance extension inst_ext_name is enabled. This call is only valid _after_ previous
     // `AddRequired*Extensions` calls and InitFramework has been called. `inst_ext_name` must be an instance extension name; false
     // is returned for all device extension names.
+    // This function also returns true if the instance extension is implicitly supported in the target API version
+    // requested using SetTargetApiVersion().
     bool CanEnableInstanceExtension(const std::string &inst_ext_name) const;
     // Add dev_ext_name, then names of _device_ extensions required by dev_ext_name, and return true if dev_ext_name is supported.
     // If the extension is not supported, no extension names are added for device creation. This function has no effect if
     // dev_ext_name refers to an instance extension.
     bool AddRequestedDeviceExtensions(const char *dev_ext_name);
+    // Returns true if the device extension is promoted to core in the API version supported by the device.
+    bool IsPromotedDeviceExtension(const char *dev_ext_name) const;
     // Returns true if the device extension is enabled. This call is only valid _after_ previous `AddRequired*Extensions` calls and
     // InitFramework has been called.
     // `dev_ext_name` must be an instance extension name; false is returned for all instance extension names.
+    // This function also returns true if the device extension is implicitly supported by the API version supported
+    // by the device, as queriable using DeviceValidationVersion().
     bool CanEnableDeviceExtension(const std::string &dev_ext_name) const;
 };
+<<<<<<< HEAD   (c72bc2 [owners] Update OWNERS.)
 
 class VkDescriptorSetObj;
 
@@ -420,3 +473,5 @@ class VkShaderObj : public vkt::ShaderModule {
     const char *m_source;
     spv_target_env m_spv_env;
 };
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

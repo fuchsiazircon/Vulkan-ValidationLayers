@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (c72bc2 [owners] Update OWNERS.)
 // *** THIS FILE IS GENERATED - DO NOT EDIT ***
 // See layer_chassis_generator.py for modifications
 
@@ -4658,3 +4659,5 @@ class ValidationObject {
 extern small_unordered_map<void*, ValidationObject*, 2> layer_data_map;
 #include "valid_enum_values.h"
 // NOLINTEND
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

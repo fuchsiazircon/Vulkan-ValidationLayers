@@ -3,10 +3,10 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  ****************************************************************************/
+
 // NOLINTBEGIN
+
 #pragma once
 
 #include <vulkan/vulkan.h>
@@ -30,6 +32,7 @@
 #include "vk_layer_dispatch_table.h"
 #include "vk_extension_helper.h"
 
+<<<<<<< HEAD   (c72bc2 [owners] Update OWNERS.)
 static VKAPI_ATTR VkResult VKAPI_CALL StubBindBufferMemory2(VkDevice device, uint32_t bindInfoCount,
                                                             const VkBindBufferMemoryInfo* pBindInfos) {
     return VK_SUCCESS;
@@ -2253,10 +2256,13 @@ const vvl::unordered_map<std::string, small_vector<std::string, 2, size_t>> api_
     {"vkCmdDrawMeshTasksIndirectCountEXT", {"VK_EXT_mesh_shader"}},
 };
 
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)
 // Using the above code-generated map of APINames-to-parent extension names, this function will:
 //   o  Determine if the API has an associated extension
 //   o  If it does, determine if that extension name is present in the passed-in set of device or instance enabled_ext_names
 //   If the APIname has no parent extension, OR its parent extension name is IN one of the sets, return TRUE, else FALSE
+<<<<<<< HEAD   (c72bc2 [owners] Update OWNERS.)
 static inline bool ApiParentExtensionEnabled(const std::string api_name, const DeviceExtensions* device_extension_info) {
     auto has_ext = api_extension_map.find(api_name);
     // Is this API part of an extension or feature group?
@@ -4963,4 +4969,9 @@ static inline void layer_init_instance_dispatch_table(VkInstance instance, VkLay
             (PFN_vkGetPhysicalDeviceOpticalFlowImageFormatsNV)StubGetPhysicalDeviceOpticalFlowImageFormatsNV;
     }
 }
+=======
+bool ApiParentExtensionEnabled(const std::string api_name, const DeviceExtensions* device_extension_info);
+void layer_init_device_dispatch_table(VkDevice device, VkLayerDispatchTable* table, PFN_vkGetDeviceProcAddr gpa);
+void layer_init_instance_dispatch_table(VkInstance instance, VkLayerInstanceDispatchTable* table, PFN_vkGetInstanceProcAddr gpa);
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)
 // NOLINTEND
