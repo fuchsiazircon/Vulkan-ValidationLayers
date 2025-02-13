@@ -3,8 +3,8 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2021-2023 Valve Corporation
- * Copyright (c) 2021-2023 LunarG, Inc.
+ * Copyright (c) 2021-2024 Valve Corporation
+ * Copyright (c) 2021-2024 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +42,7 @@ struct CommandValidationInfo {
 
 using Func = vvl::Func;
 // clang-format off
+const auto &GetCommandValidationTable() {
 static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationTable {
 {Func::vkCmdBindPipeline, {
     "VUID-vkCmdBindPipeline-commandBuffer-recording",
@@ -596,6 +597,76 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetPrimitiveRestartEnable-videocoding",
 }},
+{Func::vkCmdSetLineStipple, {
+    "VUID-vkCmdSetLineStipple-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStipple-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetLineStipple-videocoding",
+}},
+{Func::vkCmdBindIndexBuffer2, {
+    "VUID-vkCmdBindIndexBuffer2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindIndexBuffer2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindIndexBuffer2-videocoding",
+}},
+{Func::vkCmdPushDescriptorSet, {
+    "VUID-vkCmdPushDescriptorSet-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSet-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSet-videocoding",
+}},
+{Func::vkCmdPushDescriptorSetWithTemplate, {
+    "VUID-vkCmdPushDescriptorSetWithTemplate-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplate-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetWithTemplate-videocoding",
+}},
+{Func::vkCmdSetRenderingAttachmentLocations, {
+    "VUID-vkCmdSetRenderingAttachmentLocations-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRenderingAttachmentLocations-commandBuffer-cmdpool",
+    CMD_SCOPE_INSIDE, "VUID-vkCmdSetRenderingAttachmentLocations-renderpass",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetRenderingAttachmentLocations-videocoding",
+}},
+{Func::vkCmdSetRenderingInputAttachmentIndices, {
+    "VUID-vkCmdSetRenderingInputAttachmentIndices-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRenderingInputAttachmentIndices-commandBuffer-cmdpool",
+    CMD_SCOPE_INSIDE, "VUID-vkCmdSetRenderingInputAttachmentIndices-renderpass",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetRenderingInputAttachmentIndices-videocoding",
+}},
+{Func::vkCmdBindDescriptorSets2, {
+    "VUID-vkCmdBindDescriptorSets2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBindDescriptorSets2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindDescriptorSets2-videocoding",
+}},
+{Func::vkCmdPushConstants2, {
+    "VUID-vkCmdPushConstants2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushConstants2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushConstants2-videocoding",
+}},
+{Func::vkCmdPushDescriptorSet2, {
+    "VUID-vkCmdPushDescriptorSet2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSet2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSet2-videocoding",
+}},
+{Func::vkCmdPushDescriptorSetWithTemplate2, {
+    "VUID-vkCmdPushDescriptorSetWithTemplate2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplate2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetWithTemplate2-videocoding",
+}},
 {Func::vkCmdBeginVideoCodingKHR, {
     "VUID-vkCmdBeginVideoCodingKHR-commandBuffer-recording",
     "VUID-vkCmdBeginVideoCodingKHR-bufferlevel",
@@ -653,18 +724,18 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchBase-videocoding",
 }},
 {Func::vkCmdPushDescriptorSetKHR, {
-    "VUID-vkCmdPushDescriptorSetKHR-commandBuffer-recording",
+    "VUID-vkCmdPushDescriptorSet-commandBuffer-recording",
     nullptr,
-    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetKHR-commandBuffer-cmdpool",
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSet-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetKHR-videocoding",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSet-videocoding",
 }},
 {Func::vkCmdPushDescriptorSetWithTemplateKHR, {
-    "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-recording",
+    "VUID-vkCmdPushDescriptorSetWithTemplate-commandBuffer-recording",
     nullptr,
-    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplateKHR-commandBuffer-cmdpool",
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplate-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetWithTemplateKHR-videocoding",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetWithTemplate-videocoding",
 }},
 {Func::vkCmdBeginRenderPass2KHR, {
     "VUID-vkCmdBeginRenderPass2-commandBuffer-recording",
@@ -708,6 +779,20 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetFragmentShadingRateKHR-videocoding",
 }},
+{Func::vkCmdSetRenderingAttachmentLocationsKHR, {
+    "VUID-vkCmdSetRenderingAttachmentLocations-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRenderingAttachmentLocations-commandBuffer-cmdpool",
+    CMD_SCOPE_INSIDE, "VUID-vkCmdSetRenderingAttachmentLocations-renderpass",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetRenderingAttachmentLocations-videocoding",
+}},
+{Func::vkCmdSetRenderingInputAttachmentIndicesKHR, {
+    "VUID-vkCmdSetRenderingInputAttachmentIndices-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetRenderingInputAttachmentIndices-commandBuffer-cmdpool",
+    CMD_SCOPE_INSIDE, "VUID-vkCmdSetRenderingInputAttachmentIndices-renderpass",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetRenderingInputAttachmentIndices-videocoding",
+}},
 {Func::vkCmdEncodeVideoKHR, {
     "VUID-vkCmdEncodeVideoKHR-commandBuffer-recording",
     "VUID-vkCmdEncodeVideoKHR-bufferlevel",
@@ -749,13 +834,6 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_VIDEO_DECODE_BIT_KHR | VK_QUEUE_VIDEO_ENCODE_BIT_KHR, "VUID-vkCmdWriteTimestamp2-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
-}},
-{Func::vkCmdWriteBufferMarker2AMD, {
-    "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-recording",
-    nullptr,
-    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-cmdpool",
-    CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdWriteBufferMarker2AMD-videocoding",
 }},
 {Func::vkCmdCopyBuffer2KHR, {
     "VUID-vkCmdCopyBuffer2-commandBuffer-recording",
@@ -807,11 +885,60 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdTraceRaysIndirect2KHR-videocoding",
 }},
 {Func::vkCmdBindIndexBuffer2KHR, {
-    "VUID-vkCmdBindIndexBuffer2KHR-commandBuffer-recording",
+    "VUID-vkCmdBindIndexBuffer2-commandBuffer-recording",
     nullptr,
-    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindIndexBuffer2KHR-commandBuffer-cmdpool",
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdBindIndexBuffer2-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindIndexBuffer2KHR-videocoding",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindIndexBuffer2-videocoding",
+}},
+{Func::vkCmdSetLineStippleKHR, {
+    "VUID-vkCmdSetLineStipple-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStipple-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetLineStipple-videocoding",
+}},
+{Func::vkCmdBindDescriptorSets2KHR, {
+    "VUID-vkCmdBindDescriptorSets2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBindDescriptorSets2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindDescriptorSets2-videocoding",
+}},
+{Func::vkCmdPushConstants2KHR, {
+    "VUID-vkCmdPushConstants2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushConstants2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushConstants2-videocoding",
+}},
+{Func::vkCmdPushDescriptorSet2KHR, {
+    "VUID-vkCmdPushDescriptorSet2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSet2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSet2-videocoding",
+}},
+{Func::vkCmdPushDescriptorSetWithTemplate2KHR, {
+    "VUID-vkCmdPushDescriptorSetWithTemplate2-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPushDescriptorSetWithTemplate2-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPushDescriptorSetWithTemplate2-videocoding",
+}},
+{Func::vkCmdSetDescriptorBufferOffsets2EXT, {
+    "VUID-vkCmdSetDescriptorBufferOffsets2EXT-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdSetDescriptorBufferOffsets2EXT-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetDescriptorBufferOffsets2EXT-videocoding",
+}},
+{Func::vkCmdBindDescriptorBufferEmbeddedSamplers2EXT, {
+    "VUID-vkCmdBindDescriptorBufferEmbeddedSamplers2EXT-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdBindDescriptorBufferEmbeddedSamplers2EXT-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindDescriptorBufferEmbeddedSamplers2EXT-videocoding",
 }},
 {Func::vkCmdDebugMarkerBeginEXT, {
     "VUID-vkCmdDebugMarkerBeginEXT-commandBuffer-recording",
@@ -964,28 +1091,28 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     "VUID-vkCmdInitializeGraphScratchMemoryAMDX-commandBuffer-recording",
     "VUID-vkCmdInitializeGraphScratchMemoryAMDX-bufferlevel",
     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdInitializeGraphScratchMemoryAMDX-commandBuffer-cmdpool",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdInitializeGraphScratchMemoryAMDX-renderpass",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdInitializeGraphScratchMemoryAMDX-videocoding",
 }},
 {Func::vkCmdDispatchGraphAMDX, {
     "VUID-vkCmdDispatchGraphAMDX-commandBuffer-recording",
     "VUID-vkCmdDispatchGraphAMDX-bufferlevel",
     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDispatchGraphAMDX-commandBuffer-cmdpool",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphAMDX-renderpass",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphAMDX-videocoding",
 }},
 {Func::vkCmdDispatchGraphIndirectAMDX, {
     "VUID-vkCmdDispatchGraphIndirectAMDX-commandBuffer-recording",
     "VUID-vkCmdDispatchGraphIndirectAMDX-bufferlevel",
     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDispatchGraphIndirectAMDX-commandBuffer-cmdpool",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphIndirectAMDX-renderpass",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphIndirectAMDX-videocoding",
 }},
 {Func::vkCmdDispatchGraphIndirectCountAMDX, {
     "VUID-vkCmdDispatchGraphIndirectCountAMDX-commandBuffer-recording",
     "VUID-vkCmdDispatchGraphIndirectCountAMDX-bufferlevel",
     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdDispatchGraphIndirectCountAMDX-commandBuffer-cmdpool",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphIndirectCountAMDX-renderpass",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdDispatchGraphIndirectCountAMDX-videocoding",
 }},
 {Func::vkCmdSetSampleLocationsEXT, {
@@ -1051,6 +1178,13 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdWriteBufferMarkerAMD-videocoding",
 }},
+{Func::vkCmdWriteBufferMarker2AMD, {
+    "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, "VUID-vkCmdWriteBufferMarker2AMD-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdWriteBufferMarker2AMD-videocoding",
+}},
 {Func::vkCmdDrawMeshTasksNV, {
     "VUID-vkCmdDrawMeshTasksNV-commandBuffer-recording",
     nullptr,
@@ -1115,11 +1249,11 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetPerformanceOverrideINTEL-videocoding",
 }},
 {Func::vkCmdSetLineStippleEXT, {
-    "VUID-vkCmdSetLineStippleEXT-commandBuffer-recording",
+    "VUID-vkCmdSetLineStipple-commandBuffer-recording",
     nullptr,
-    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStippleEXT-commandBuffer-cmdpool",
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetLineStipple-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetLineStippleEXT-videocoding",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetLineStipple-videocoding",
 }},
 {Func::vkCmdSetCullModeEXT, {
     "VUID-vkCmdSetCullMode-commandBuffer-recording",
@@ -1232,6 +1366,13 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthBias2EXT-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetDepthBias2EXT-videocoding",
+}},
+{Func::vkCmdCudaLaunchKernelNV, {
+    "VUID-vkCmdCudaLaunchKernelNV-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdCudaLaunchKernelNV-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdCudaLaunchKernelNV-videocoding",
 }},
 {Func::vkCmdBindDescriptorBuffersEXT, {
     "VUID-vkCmdBindDescriptorBuffersEXT-commandBuffer-recording",
@@ -1422,13 +1563,6 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdUpdatePipelineIndirectBufferNV-renderpass",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdUpdatePipelineIndirectBufferNV-videocoding",
 }},
-{Func::vkCmdSetTessellationDomainOriginEXT, {
-    "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-recording",
-    nullptr,
-    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-cmdpool",
-    CMD_SCOPE_BOTH, "kVUIDUndefined",
-    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetTessellationDomainOriginEXT-videocoding",
-}},
 {Func::vkCmdSetDepthClampEnableEXT, {
     "VUID-vkCmdSetDepthClampEnableEXT-commandBuffer-recording",
     nullptr,
@@ -1498,6 +1632,13 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetColorWriteMaskEXT-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetColorWriteMaskEXT-videocoding",
+}},
+{Func::vkCmdSetTessellationDomainOriginEXT, {
+    "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetTessellationDomainOriginEXT-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetTessellationDomainOriginEXT-videocoding",
 }},
 {Func::vkCmdSetRasterizationStreamEXT, {
     "VUID-vkCmdSetRasterizationStreamEXT-commandBuffer-recording",
@@ -1653,12 +1794,33 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdBindShadersEXT-videocoding",
 }},
+{Func::vkCmdSetDepthClampRangeEXT, {
+    "VUID-vkCmdSetDepthClampRangeEXT-commandBuffer-recording",
+    nullptr,
+    VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetDepthClampRangeEXT-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetDepthClampRangeEXT-videocoding",
+}},
 {Func::vkCmdSetAttachmentFeedbackLoopEnableEXT, {
     "VUID-vkCmdSetAttachmentFeedbackLoopEnableEXT-commandBuffer-recording",
     nullptr,
     VK_QUEUE_GRAPHICS_BIT, "VUID-vkCmdSetAttachmentFeedbackLoopEnableEXT-commandBuffer-cmdpool",
     CMD_SCOPE_BOTH, "kVUIDUndefined",
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdSetAttachmentFeedbackLoopEnableEXT-videocoding",
+}},
+{Func::vkCmdPreprocessGeneratedCommandsEXT, {
+    "VUID-vkCmdPreprocessGeneratedCommandsEXT-commandBuffer-recording",
+    "VUID-vkCmdPreprocessGeneratedCommandsEXT-bufferlevel",
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdPreprocessGeneratedCommandsEXT-commandBuffer-cmdpool",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPreprocessGeneratedCommandsEXT-renderpass",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdPreprocessGeneratedCommandsEXT-videocoding",
+}},
+{Func::vkCmdExecuteGeneratedCommandsEXT, {
+    "VUID-vkCmdExecuteGeneratedCommandsEXT-commandBuffer-recording",
+    "VUID-vkCmdExecuteGeneratedCommandsEXT-bufferlevel",
+    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, "VUID-vkCmdExecuteGeneratedCommandsEXT-commandBuffer-cmdpool",
+    CMD_SCOPE_BOTH, "kVUIDUndefined",
+    CMD_SCOPE_OUTSIDE, "VUID-vkCmdExecuteGeneratedCommandsEXT-videocoding",
 }},
 {Func::vkCmdBuildAccelerationStructuresKHR, {
     "VUID-vkCmdBuildAccelerationStructuresKHR-commandBuffer-recording",
@@ -1745,16 +1907,18 @@ static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationT
     CMD_SCOPE_OUTSIDE, "VUID-vkCmdDrawMeshTasksIndirectCountEXT-videocoding",
 }},
 };
+return kCommandValidationTable;
+}
 // clang-format on
 
 // Ran on all vkCmd* commands
 // Because it validate the implicit VUs that stateless can't, if this fails, it is likely
 // the input is very bad and other checks will crash dereferencing null pointers
-bool CoreChecks::ValidateCmd(const CMD_BUFFER_STATE& cb_state, const Location& loc) const {
+bool CoreChecks::ValidateCmd(const vvl::CommandBuffer& cb_state, const Location& loc) const {
     bool skip = false;
 
-    auto info_it = kCommandValidationTable.find(loc.function);
-    if (info_it == kCommandValidationTable.end()) {
+    auto info_it = GetCommandValidationTable().find(loc.function);
+    if (info_it == GetCommandValidationTable().end()) {
         assert(false);
     }
     const auto& info = info_it->second;
@@ -1763,21 +1927,25 @@ bool CoreChecks::ValidateCmd(const CMD_BUFFER_STATE& cb_state, const Location& l
     // flagging errors if CB is not in the recording state or if there's an issue with the Cmd ordering
     switch (cb_state.state) {
         case CbState::Recording:
-            skip |= ValidateCmdSubpassState(cb_state, loc);
+            skip |= ValidateCmdSubpassState(cb_state, loc, info.recording_vuid);
             break;
 
         case CbState::InvalidComplete:
         case CbState::InvalidIncomplete:
-            skip |= ReportInvalidCommandBuffer(cb_state, loc);
+            skip |= ReportInvalidCommandBuffer(cb_state, loc, info.recording_vuid);
             break;
 
         default:
             assert(loc.function != Func::Empty);
-            skip |= LogError(info.recording_vuid, cb_state.commandBuffer(), loc, "was called before vkBeginCommandBuffer().");
+            skip |= LogError(info.recording_vuid, cb_state.Handle(), loc, "was called before vkBeginCommandBuffer().");
     }
 
     // Validate the command pool from which the command buffer is from that the command is allowed for queue type
-    skip |= ValidateCmdQueueFlags(cb_state, loc, info.queue_flags, info.queue_vuid);
+    if (!HasRequiredQueueFlags(cb_state, *physical_device_state, info.queue_flags)) {
+        const LogObjectList objlist(cb_state.Handle(), cb_state.command_pool->Handle());
+        skip |= LogError(info.queue_vuid, objlist, loc, "%s",
+                         DescribeRequiredQueueFlag(cb_state, *physical_device_state, info.queue_flags).c_str());
+    }
 
     // Validate if command is inside or outside a render pass if applicable
     if (info.render_pass == CMD_SCOPE_INSIDE) {

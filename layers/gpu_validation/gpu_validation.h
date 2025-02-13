@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (92550b [fuchsia] Add a placeholder vk_dispatch_table_helper.cpp.)
 /* Copyright (c) 2018-2023 The Khronos Group Inc.
  * Copyright (c) 2018-2023 Valve Corporation
  * Copyright (c) 2018-2023 LunarG, Inc.
@@ -285,3 +286,5 @@ class GpuAssisted : public GpuAssistedBase {
 
     std::optional<gpuav_state::DescriptorHeap> desc_heap; // optional only to defer construction
 };
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

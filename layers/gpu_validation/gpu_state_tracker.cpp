@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (92550b [fuchsia] Add a placeholder vk_dispatch_table_helper.cpp.)
 /* Copyright (c) 2020-2023 The Khronos Group Inc.
  * Copyright (c) 2020-2023 Valve Corporation
  * Copyright (c) 2020-2023 LunarG, Inc.
@@ -1078,3 +1079,5 @@ void GpuAssistedBase::PostCallRecordPipelineCreations(const uint32_t count, cons
         }
     }
 }
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

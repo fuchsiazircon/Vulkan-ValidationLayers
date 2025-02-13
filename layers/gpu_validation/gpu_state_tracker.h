@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (92550b [fuchsia] Add a placeholder vk_dispatch_table_helper.cpp.)
 /* Copyright (c) 2020-2023 The Khronos Group Inc.
  * Copyright (c) 2020-2023 Valve Corporation
  * Copyright (c) 2020-2023 LunarG, Inc.
@@ -228,3 +229,5 @@ class GpuAssistedBase : public ValidationStateTracker {
     vl_concurrent_unordered_map<uint32_t, GpuAssistedShaderTracker> shader_map;
     std::vector<VkDescriptorSetLayoutBinding> bindings_;
 };
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

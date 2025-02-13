@@ -3,10 +3,10 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,7 +20,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  ****************************************************************************/
-// NOLINTBEGIN// clang-format off
+
+// NOLINTBEGIN
+
 #pragma once
 #include "utils/cast_utils.h"
 
@@ -62,130 +64,32 @@ typedef enum VulkanObjectType {
     kVulkanObjectTypeVideoSessionKHR = 33,
     kVulkanObjectTypeVideoSessionParametersKHR = 34,
     kVulkanObjectTypeDeferredOperationKHR = 35,
-    kVulkanObjectTypeDebugReportCallbackEXT = 36,
-    kVulkanObjectTypeCuModuleNVX = 37,
-    kVulkanObjectTypeCuFunctionNVX = 38,
-    kVulkanObjectTypeDebugUtilsMessengerEXT = 39,
-    kVulkanObjectTypeValidationCacheEXT = 40,
-    kVulkanObjectTypeAccelerationStructureNV = 41,
-    kVulkanObjectTypePerformanceConfigurationINTEL = 42,
-    kVulkanObjectTypeIndirectCommandsLayoutNV = 43,
-    kVulkanObjectTypeAccelerationStructureKHR = 44,
-    kVulkanObjectTypeBufferCollectionFUCHSIA = 45,
-    kVulkanObjectTypeMicromapEXT = 46,
-    kVulkanObjectTypeOpticalFlowSessionNV = 47,
-    kVulkanObjectTypeShaderEXT = 48,
-    kVulkanObjectTypeMax = 49
+    kVulkanObjectTypePipelineBinaryKHR = 36,
+    kVulkanObjectTypeDebugReportCallbackEXT = 37,
+    kVulkanObjectTypeCuModuleNVX = 38,
+    kVulkanObjectTypeCuFunctionNVX = 39,
+    kVulkanObjectTypeDebugUtilsMessengerEXT = 40,
+    kVulkanObjectTypeValidationCacheEXT = 41,
+    kVulkanObjectTypeAccelerationStructureNV = 42,
+    kVulkanObjectTypePerformanceConfigurationINTEL = 43,
+    kVulkanObjectTypeIndirectCommandsLayoutNV = 44,
+    kVulkanObjectTypeCudaModuleNV = 45,
+    kVulkanObjectTypeCudaFunctionNV = 46,
+    kVulkanObjectTypeAccelerationStructureKHR = 47,
+    kVulkanObjectTypeBufferCollectionFUCHSIA = 48,
+    kVulkanObjectTypeMicromapEXT = 49,
+    kVulkanObjectTypeOpticalFlowSessionNV = 50,
+    kVulkanObjectTypeShaderEXT = 51,
+    kVulkanObjectTypeIndirectExecutionSetEXT = 52,
+    kVulkanObjectTypeIndirectCommandsLayoutEXT = 53,
+    kVulkanObjectTypeMax = 54
 } VulkanObjectType;
 
-// Array of object name strings for OBJECT_TYPE enum conversion
-static const char* const object_string[kVulkanObjectTypeMax] = {
-    "VkNonDispatchableHandle",
-    "VkBuffer",
-    "VkImage",
-    "VkInstance",
-    "VkPhysicalDevice",
-    "VkDevice",
-    "VkQueue",
-    "VkSemaphore",
-    "VkCommandBuffer",
-    "VkFence",
-    "VkDeviceMemory",
-    "VkEvent",
-    "VkQueryPool",
-    "VkBufferView",
-    "VkImageView",
-    "VkShaderModule",
-    "VkPipelineCache",
-    "VkPipelineLayout",
-    "VkPipeline",
-    "VkRenderPass",
-    "VkDescriptorSetLayout",
-    "VkSampler",
-    "VkDescriptorSet",
-    "VkDescriptorPool",
-    "VkFramebuffer",
-    "VkCommandPool",
-    "VkSamplerYcbcrConversion",
-    "VkDescriptorUpdateTemplate",
-    "VkPrivateDataSlot",
-    "VkSurfaceKHR",
-    "VkSwapchainKHR",
-    "VkDisplayKHR",
-    "VkDisplayModeKHR",
-    "VkVideoSessionKHR",
-    "VkVideoSessionParametersKHR",
-    "VkDeferredOperationKHR",
-    "VkDebugReportCallbackEXT",
-    "VkCuModuleNVX",
-    "VkCuFunctionNVX",
-    "VkDebugUtilsMessengerEXT",
-    "VkValidationCacheEXT",
-    "VkAccelerationStructureNV",
-    "VkPerformanceConfigurationINTEL",
-    "VkIndirectCommandsLayoutNV",
-    "VkAccelerationStructureKHR",
-    "VkBufferCollectionFUCHSIA",
-    "VkMicromapEXT",
-    "VkOpticalFlowSessionNV",
-    "VkShaderEXT",
-};
-
-// Helper array to get Vulkan VK_EXT_debug_report object type enum from the internal layers version
-const VkDebugReportObjectTypeEXT get_debug_report_enum[] = {
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeUnknown
-    VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_EXT,                      // kVulkanObjectTypeBuffer
-    VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT,                       // kVulkanObjectTypeImage
-    VK_DEBUG_REPORT_OBJECT_TYPE_INSTANCE_EXT,                    // kVulkanObjectTypeInstance
-    VK_DEBUG_REPORT_OBJECT_TYPE_PHYSICAL_DEVICE_EXT,             // kVulkanObjectTypePhysicalDevice
-    VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT,                      // kVulkanObjectTypeDevice
-    VK_DEBUG_REPORT_OBJECT_TYPE_QUEUE_EXT,                       // kVulkanObjectTypeQueue
-    VK_DEBUG_REPORT_OBJECT_TYPE_SEMAPHORE_EXT,                   // kVulkanObjectTypeSemaphore
-    VK_DEBUG_REPORT_OBJECT_TYPE_COMMAND_BUFFER_EXT,              // kVulkanObjectTypeCommandBuffer
-    VK_DEBUG_REPORT_OBJECT_TYPE_FENCE_EXT,                       // kVulkanObjectTypeFence
-    VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_MEMORY_EXT,               // kVulkanObjectTypeDeviceMemory
-    VK_DEBUG_REPORT_OBJECT_TYPE_EVENT_EXT,                       // kVulkanObjectTypeEvent
-    VK_DEBUG_REPORT_OBJECT_TYPE_QUERY_POOL_EXT,                  // kVulkanObjectTypeQueryPool
-    VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_VIEW_EXT,                 // kVulkanObjectTypeBufferView
-    VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT,                  // kVulkanObjectTypeImageView
-    VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT,               // kVulkanObjectTypeShaderModule
-    VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_CACHE_EXT,              // kVulkanObjectTypePipelineCache
-    VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_LAYOUT_EXT,             // kVulkanObjectTypePipelineLayout
-    VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT,                    // kVulkanObjectTypePipeline
-    VK_DEBUG_REPORT_OBJECT_TYPE_RENDER_PASS_EXT,                 // kVulkanObjectTypeRenderPass
-    VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT_EXT,       // kVulkanObjectTypeDescriptorSetLayout
-    VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_EXT,                     // kVulkanObjectTypeSampler
-    VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_SET_EXT,              // kVulkanObjectTypeDescriptorSet
-    VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_POOL_EXT,             // kVulkanObjectTypeDescriptorPool
-    VK_DEBUG_REPORT_OBJECT_TYPE_FRAMEBUFFER_EXT,                 // kVulkanObjectTypeFramebuffer
-    VK_DEBUG_REPORT_OBJECT_TYPE_COMMAND_POOL_EXT,                // kVulkanObjectTypeCommandPool
-    VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_YCBCR_CONVERSION_EXT,    // kVulkanObjectTypeSamplerYcbcrConversion
-    VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_EXT,  // kVulkanObjectTypeDescriptorUpdateTemplate
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypePrivateDataSlot
-    VK_DEBUG_REPORT_OBJECT_TYPE_SURFACE_KHR_EXT,                 // kVulkanObjectTypeSurfaceKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_SWAPCHAIN_KHR_EXT,               // kVulkanObjectTypeSwapchainKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_KHR_EXT,                 // kVulkanObjectTypeDisplayKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_MODE_KHR_EXT,            // kVulkanObjectTypeDisplayModeKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeVideoSessionKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeVideoSessionParametersKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeDeferredOperationKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT_EXT,   // kVulkanObjectTypeDebugReportCallbackEXT
-    VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT,               // kVulkanObjectTypeCuModuleNVX
-    VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT,             // kVulkanObjectTypeCuFunctionNVX
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeDebugUtilsMessengerEXT
-    VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT,        // kVulkanObjectTypeValidationCacheEXT
-    VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT,   // kVulkanObjectTypeAccelerationStructureNV
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypePerformanceConfigurationINTEL
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeIndirectCommandsLayoutNV
-    VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT,  // kVulkanObjectTypeAccelerationStructureKHR
-    VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT,   // kVulkanObjectTypeBufferCollectionFUCHSIA
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeMicromapEXT
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeOpticalFlowSessionNV
-    VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT,                     // kVulkanObjectTypeShaderEXT
-};
+VkDebugReportObjectTypeEXT GetDebugReport(VulkanObjectType type);
+const char* string_VulkanObjectType(VulkanObjectType type);
 
 // Helper function to get Official Vulkan VkObjectType enum from the internal layers version
-static inline VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType internal_type) {
+static constexpr VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType internal_type) {
     switch (internal_type) {
         case kVulkanObjectTypeBuffer:
             return VK_OBJECT_TYPE_BUFFER;
@@ -257,6 +161,8 @@ static inline VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType inte
             return VK_OBJECT_TYPE_VIDEO_SESSION_PARAMETERS_KHR;
         case kVulkanObjectTypeDeferredOperationKHR:
             return VK_OBJECT_TYPE_DEFERRED_OPERATION_KHR;
+        case kVulkanObjectTypePipelineBinaryKHR:
+            return VK_OBJECT_TYPE_PIPELINE_BINARY_KHR;
         case kVulkanObjectTypeDebugReportCallbackEXT:
             return VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT;
         case kVulkanObjectTypeCuModuleNVX:
@@ -273,6 +179,10 @@ static inline VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType inte
             return VK_OBJECT_TYPE_PERFORMANCE_CONFIGURATION_INTEL;
         case kVulkanObjectTypeIndirectCommandsLayoutNV:
             return VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_NV;
+        case kVulkanObjectTypeCudaModuleNV:
+            return VK_OBJECT_TYPE_CUDA_MODULE_NV;
+        case kVulkanObjectTypeCudaFunctionNV:
+            return VK_OBJECT_TYPE_CUDA_FUNCTION_NV;
         case kVulkanObjectTypeAccelerationStructureKHR:
             return VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR;
         case kVulkanObjectTypeBufferCollectionFUCHSIA:
@@ -283,13 +193,17 @@ static inline VkObjectType ConvertVulkanObjectToCoreObject(VulkanObjectType inte
             return VK_OBJECT_TYPE_OPTICAL_FLOW_SESSION_NV;
         case kVulkanObjectTypeShaderEXT:
             return VK_OBJECT_TYPE_SHADER_EXT;
+        case kVulkanObjectTypeIndirectExecutionSetEXT:
+            return VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT;
+        case kVulkanObjectTypeIndirectCommandsLayoutEXT:
+            return VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT;
         default:
             return VK_OBJECT_TYPE_UNKNOWN;
     }
 }
 
 // Helper function to get internal layers object ids from the official Vulkan VkObjectType enum
-static inline VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulkan_object_type) {
+static constexpr VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulkan_object_type) {
     switch (vulkan_object_type) {
         case VK_OBJECT_TYPE_BUFFER:
             return kVulkanObjectTypeBuffer;
@@ -361,6 +275,8 @@ static inline VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulk
             return kVulkanObjectTypeVideoSessionParametersKHR;
         case VK_OBJECT_TYPE_DEFERRED_OPERATION_KHR:
             return kVulkanObjectTypeDeferredOperationKHR;
+        case VK_OBJECT_TYPE_PIPELINE_BINARY_KHR:
+            return kVulkanObjectTypePipelineBinaryKHR;
         case VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT:
             return kVulkanObjectTypeDebugReportCallbackEXT;
         case VK_OBJECT_TYPE_CU_MODULE_NVX:
@@ -377,6 +293,10 @@ static inline VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulk
             return kVulkanObjectTypePerformanceConfigurationINTEL;
         case VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_NV:
             return kVulkanObjectTypeIndirectCommandsLayoutNV;
+        case VK_OBJECT_TYPE_CUDA_MODULE_NV:
+            return kVulkanObjectTypeCudaModuleNV;
+        case VK_OBJECT_TYPE_CUDA_FUNCTION_NV:
+            return kVulkanObjectTypeCudaFunctionNV;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR:
             return kVulkanObjectTypeAccelerationStructureKHR;
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA:
@@ -387,12 +307,15 @@ static inline VulkanObjectType ConvertCoreObjectToVulkanObject(VkObjectType vulk
             return kVulkanObjectTypeOpticalFlowSessionNV;
         case VK_OBJECT_TYPE_SHADER_EXT:
             return kVulkanObjectTypeShaderEXT;
+        case VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT:
+            return kVulkanObjectTypeIndirectExecutionSetEXT;
+        case VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT:
+            return kVulkanObjectTypeIndirectCommandsLayoutEXT;
         default:
             return kVulkanObjectTypeUnknown;
     }
 }
-
-static inline VkDebugReportObjectTypeEXT convertCoreObjectToDebugReportObject(VkObjectType core_report_obj) {
+static constexpr VkDebugReportObjectTypeEXT ConvertCoreObjectToDebugReportObject(VkObjectType core_report_obj) {
     switch (core_report_obj) {
         case VK_OBJECT_TYPE_UNKNOWN:
             return VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
@@ -468,12 +391,121 @@ static inline VkDebugReportObjectTypeEXT convertCoreObjectToDebugReportObject(Vk
             return VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV:
             return VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT;
+        case VK_OBJECT_TYPE_CUDA_MODULE_NV:
+            return VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_MODULE_NV_EXT;
+        case VK_OBJECT_TYPE_CUDA_FUNCTION_NV:
+            return VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_FUNCTION_NV_EXT;
         case VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR:
             return VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT;
         case VK_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA:
             return VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT;
         default:
             return VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    }
+}
+
+static constexpr VulkanObjectType ConvertDebugReportObjectToVulkanObject(VkDebugReportObjectTypeEXT debug_obj) {
+    switch (debug_obj) {
+        case VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT:
+            return kVulkanObjectTypeUnknown;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_EXT:
+            return kVulkanObjectTypeBuffer;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT:
+            return kVulkanObjectTypeImage;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_INSTANCE_EXT:
+            return kVulkanObjectTypeInstance;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_PHYSICAL_DEVICE_EXT:
+            return kVulkanObjectTypePhysicalDevice;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT:
+            return kVulkanObjectTypeDevice;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_QUEUE_EXT:
+            return kVulkanObjectTypeQueue;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SEMAPHORE_EXT:
+            return kVulkanObjectTypeSemaphore;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_COMMAND_BUFFER_EXT:
+            return kVulkanObjectTypeCommandBuffer;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_FENCE_EXT:
+            return kVulkanObjectTypeFence;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_MEMORY_EXT:
+            return kVulkanObjectTypeDeviceMemory;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_EVENT_EXT:
+            return kVulkanObjectTypeEvent;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_QUERY_POOL_EXT:
+            return kVulkanObjectTypeQueryPool;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_VIEW_EXT:
+            return kVulkanObjectTypeBufferView;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT:
+            return kVulkanObjectTypeImageView;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SHADER_MODULE_EXT:
+            return kVulkanObjectTypeShaderModule;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_CACHE_EXT:
+            return kVulkanObjectTypePipelineCache;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_LAYOUT_EXT:
+            return kVulkanObjectTypePipelineLayout;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT:
+            return kVulkanObjectTypePipeline;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_RENDER_PASS_EXT:
+            return kVulkanObjectTypeRenderPass;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT_EXT:
+            return kVulkanObjectTypeDescriptorSetLayout;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_EXT:
+            return kVulkanObjectTypeSampler;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_SET_EXT:
+            return kVulkanObjectTypeDescriptorSet;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_POOL_EXT:
+            return kVulkanObjectTypeDescriptorPool;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_FRAMEBUFFER_EXT:
+            return kVulkanObjectTypeFramebuffer;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_COMMAND_POOL_EXT:
+            return kVulkanObjectTypeCommandPool;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SAMPLER_YCBCR_CONVERSION_EXT:
+            return kVulkanObjectTypeSamplerYcbcrConversion;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_EXT:
+            return kVulkanObjectTypeDescriptorUpdateTemplate;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SURFACE_KHR_EXT:
+            return kVulkanObjectTypeSurfaceKHR;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_SWAPCHAIN_KHR_EXT:
+            return kVulkanObjectTypeSwapchainKHR;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_KHR_EXT:
+            return kVulkanObjectTypeDisplayKHR;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DISPLAY_MODE_KHR_EXT:
+            return kVulkanObjectTypeDisplayModeKHR;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT_EXT:
+            return kVulkanObjectTypeDebugReportCallbackEXT;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CU_MODULE_NVX_EXT:
+            return kVulkanObjectTypeCuModuleNVX;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CU_FUNCTION_NVX_EXT:
+            return kVulkanObjectTypeCuFunctionNVX;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_VALIDATION_CACHE_EXT_EXT:
+            return kVulkanObjectTypeValidationCacheEXT;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_NV_EXT:
+            return kVulkanObjectTypeAccelerationStructureNV;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_MODULE_NV_EXT:
+            return kVulkanObjectTypeCudaModuleNV;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_FUNCTION_NV_EXT:
+            return kVulkanObjectTypeCudaFunctionNV;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT:
+            return kVulkanObjectTypeAccelerationStructureKHR;
+        case VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_COLLECTION_FUCHSIA_EXT:
+            return kVulkanObjectTypeBufferCollectionFUCHSIA;
+        default:
+            return kVulkanObjectTypeUnknown;
+    }
+}
+
+// Helper function to get Instance object types
+static constexpr bool IsInstanceVkObjectType(VkObjectType type) {
+    switch (type) {
+        case VK_OBJECT_TYPE_INSTANCE:
+        case VK_OBJECT_TYPE_PHYSICAL_DEVICE:
+        case VK_OBJECT_TYPE_SURFACE_KHR:
+        case VK_OBJECT_TYPE_DISPLAY_KHR:
+        case VK_OBJECT_TYPE_DISPLAY_MODE_KHR:
+        case VK_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT:
+        case VK_OBJECT_TYPE_DEBUG_UTILS_MESSENGER_EXT:
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -926,6 +958,18 @@ struct VulkanObjectTypeInfo<kVulkanObjectTypeDeferredOperationKHR> {
 };
 
 template <>
+struct VkHandleInfo<VkPipelineBinaryKHR> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypePipelineBinaryKHR;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_PIPELINE_BINARY_KHR;
+    static const char* Typename() { return "VkPipelineBinaryKHR"; }
+};
+template <>
+struct VulkanObjectTypeInfo<kVulkanObjectTypePipelineBinaryKHR> {
+    typedef VkPipelineBinaryKHR Type;
+};
+
+template <>
 struct VkHandleInfo<VkDebugReportCallbackEXT> {
     static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeDebugReportCallbackEXT;
     static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_DEBUG_REPORT_CALLBACK_EXT_EXT;
@@ -1022,6 +1066,30 @@ struct VulkanObjectTypeInfo<kVulkanObjectTypeIndirectCommandsLayoutNV> {
 };
 
 template <>
+struct VkHandleInfo<VkCudaModuleNV> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeCudaModuleNV;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_MODULE_NV_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_CUDA_MODULE_NV;
+    static const char* Typename() { return "VkCudaModuleNV"; }
+};
+template <>
+struct VulkanObjectTypeInfo<kVulkanObjectTypeCudaModuleNV> {
+    typedef VkCudaModuleNV Type;
+};
+
+template <>
+struct VkHandleInfo<VkCudaFunctionNV> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeCudaFunctionNV;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_CUDA_FUNCTION_NV_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_CUDA_FUNCTION_NV;
+    static const char* Typename() { return "VkCudaFunctionNV"; }
+};
+template <>
+struct VulkanObjectTypeInfo<kVulkanObjectTypeCudaFunctionNV> {
+    typedef VkCudaFunctionNV Type;
+};
+
+template <>
 struct VkHandleInfo<VkAccelerationStructureKHR> {
     static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeAccelerationStructureKHR;
     static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR_EXT;
@@ -1082,6 +1150,30 @@ template <>
 struct VulkanObjectTypeInfo<kVulkanObjectTypeShaderEXT> {
     typedef VkShaderEXT Type;
 };
+
+template <>
+struct VkHandleInfo<VkIndirectExecutionSetEXT> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeIndirectExecutionSetEXT;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_INDIRECT_EXECUTION_SET_EXT;
+    static const char* Typename() { return "VkIndirectExecutionSetEXT"; }
+};
+template <>
+struct VulkanObjectTypeInfo<kVulkanObjectTypeIndirectExecutionSetEXT> {
+    typedef VkIndirectExecutionSetEXT Type;
+};
+
+template <>
+struct VkHandleInfo<VkIndirectCommandsLayoutEXT> {
+    static const VulkanObjectType kVulkanObjectType = kVulkanObjectTypeIndirectCommandsLayoutEXT;
+    static const VkDebugReportObjectTypeEXT kDebugReportObjectType = VK_DEBUG_REPORT_OBJECT_TYPE_UNKNOWN_EXT;
+    static const VkObjectType kVkObjectType = VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT;
+    static const char* Typename() { return "VkIndirectCommandsLayoutEXT"; }
+};
+template <>
+struct VulkanObjectTypeInfo<kVulkanObjectTypeIndirectCommandsLayoutEXT> {
+    typedef VkIndirectCommandsLayoutEXT Type;
+};
 #endif  // TYPESAFE_NONDISPATCHABLE_HANDLES
 
 struct VulkanTypedHandle {
@@ -1106,4 +1198,5 @@ struct VulkanTypedHandle {
     VulkanTypedHandle() : handle(CastToUint64(VK_NULL_HANDLE)), type(kVulkanObjectTypeUnknown) {}
     operator bool() const { return handle != 0; }
 };
-// clang-format on// NOLINTEND
+
+// NOLINTEND
