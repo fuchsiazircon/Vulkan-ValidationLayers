@@ -1,0 +1,50 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "f4d089bf_34e312ec",
+        "filename": "BUILD.gn",
+        "patchSetId": 1
+      },
+      "lineNbr": 455,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2025-02-13T06:48:47Z",
+      "side": 1,
+      "message": "These files are not yet supported on Fuchsia (and they are only used for VVL tests, so we didn\u0027t build them previously). For now we can skip building them.",
+      "range": {
+        "startLine": 447,
+        "startChar": 1,
+        "endLine": 455,
+        "endChar": 0
+      },
+      "revId": "4dac51f4052570eaaa9581d11fc77d8c3af97b95",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "dede4e7f_e3b8b680",
+        "filename": "layers/core_checks/cc_external_object.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 323,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2025-02-13T06:48:47Z",
+      "side": 1,
+      "message": "This fix needs to be upstreamed.",
+      "range": {
+        "startLine": 321,
+        "startChar": 48,
+        "endLine": 323,
+        "endChar": 88
+      },
+      "revId": "4dac51f4052570eaaa9581d11fc77d8c3af97b95",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
