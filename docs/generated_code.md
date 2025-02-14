@@ -7,6 +7,12 @@ values when the Vulkan Headers or SPIR-V Grammer is updated.
 - [Adding and Editing code generation](#adding-and-editing-code-generation)
 - [How it works](#how-it-works)
 
+# Dependency
+
+`pyparsing` is required, so if it is not installed, you will need to call `pip install pyparsing`
+
+`clang-format` is required, we format the code after it is generated
+
 # How to generate the code
 
 - Linux:
@@ -45,8 +51,8 @@ NOTE: `VVL_CODEGEN` is `OFF` by default to allow users to build `VVL` via `add_s
 If only dealing with a single file,  run `scripts/generate_source.py` with `--target`
 
 ```bash
-# Example - only generates chassis.h
-scripts/generate_source.py external/Vulkan-Headers/registry/ external/SPIRV-Headers/include/spirv/unified1/ --target chassis.h
+# Example - only generates chassis.cpp
+scripts/generate_source.py external/Vulkan-Headers/registry/ external/SPIRV-Headers/include/spirv/unified1/ --target chassis.cpp
 ```
 
 # Adding and Editing code generation

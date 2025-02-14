@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (6306ab [fuchsia] Add a placeholder vk_dispatch_table_helper.cpp.)
 /* Copyright (c) 2018-2023 The Khronos Group Inc.
  * Copyright (c) 2018-2023 Valve Corporation
  * Copyright (c) 2018-2023 LunarG, Inc.
@@ -2577,3 +2578,5 @@ void gpuav_state::CommandBuffer::ResetCBState() {
     }
     as_validation_buffers.clear();
 }
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

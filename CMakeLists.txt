@@ -1,6 +1,6 @@
 # ~~~
-# Copyright (c) 2014-2023 Valve Corporation
-# Copyright (c) 2014-2023 LunarG, Inc.
+# Copyright (c) 2014-2024 Valve Corporation
+# Copyright (c) 2014-2024 LunarG, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,8 +24,7 @@ set(API_TYPE "vulkan")
 
 add_subdirectory(scripts)
 
-set(VVL_CPP_STANDARD 17 CACHE STRING "Set the C++ standard to build against.")
-set(CMAKE_CXX_STANDARD ${VVL_CPP_STANDARD})
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -45,13 +44,21 @@ if(WIN32)
 elseif(ANDROID)
     add_compile_definitions(VK_USE_PLATFORM_ANDROID_KHR)
 elseif(APPLE)
-    add_compile_definitions(VK_USE_PLATFORM_MACOS_MVK VK_USE_PLATFORM_METAL_EXT)
+    add_compile_definitions(VK_USE_PLATFORM_METAL_EXT)
+    if (IOS)
+        add_compile_definitions(VK_USE_PLATFORM_IOS_MVK)
+    endif()
+    if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        add_compile_definitions(VK_USE_PLATFORM_MACOS_MVK)
+    endif()
 else()
     option(BUILD_WSI_XCB_SUPPORT "Build XCB WSI support" ON)
     option(BUILD_WSI_XLIB_SUPPORT "Build Xlib WSI support" ON)
     option(BUILD_WSI_WAYLAND_SUPPORT "Build Wayland WSI support" ON)
 
-    find_package(PkgConfig REQUIRED QUIET)
+    if (BUILD_WSI_XCB_SUPPORT OR BUILD_WSI_XLIB_SUPPORT OR BUILD_WSI_WAYLAND_SUPPORT)
+        find_package(PkgConfig REQUIRED QUIET)
+    endif()
 
     if(BUILD_WSI_XCB_SUPPORT)
         pkg_check_modules(XCB REQUIRED QUIET IMPORTED_TARGET xcb)
@@ -69,6 +76,32 @@ else()
     endif()
 endif()
 
+# Tracy
+option(VVL_ENABLE_TRACY "Enable profiling with Tracy" OFF)
+option(VVL_ENABLE_TRACY_CPU_MEMORY "Enable profiling memory with Tracy" OFF)
+option(VVL_TRACY_CALLSTACK "Size of the collected collected call stacks" 48)
+if (VVL_ENABLE_TRACY)
+    if(VVL_ENABLE_TRACY_CPU_MEMORY AND USE_MIMALLOC)
+        message(FATAL_ERROR "Tracy cannot be used with mimalloc")
+    endif()
+
+    if (VVL_TRACY_CALLSTACK STREQUAL "OFF") 
+        set(VVL_TRACY_CALLSTACK 48)
+    endif()
+
+    add_compile_definitions(
+        TRACY_ENABLE
+        TRACY_CALLSTACK=${VVL_TRACY_CALLSTACK}
+        TRACY_DELAYED_INIT
+        TRACY_MANUAL_LIFETIME
+    )
+
+    if(VVL_ENABLE_TRACY_CPU_MEMORY)
+        add_compile_definitions(VVL_TRACY_CPU_MEMORY)
+    endif()
+endif()
+
+
 find_package(VulkanHeaders CONFIG QUIET)
 
 find_package(VulkanUtilityLibraries CONFIG QUIET)
@@ -76,8 +109,6 @@ find_package(VulkanUtilityLibraries CONFIG QUIET)
 find_package(SPIRV-Headers CONFIG QUIET)
 
 find_package(SPIRV-Tools-opt CONFIG QUIET)
-
-find_package(SPIRV-Tools-link CONFIG QUIET)
 
 # NOTE: Our custom code generation target isn't desirable for system package managers or add_subdirectory users.
 # So this target needs to be off by default to avoid obtuse build errors or patches.
@@ -105,21 +136,10 @@ endif()
 
 option(VVL_ENABLE_ASAN "Use address sanitization")
 if (VVL_ENABLE_ASAN)
-    if (MSVC)
-        add_compile_options(/fsanitize=address)
-    else()
-        add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_compile_options(-fsanitize=address)
+    if (NOT MSVC)
         add_link_options(-fsanitize=address)
     endif()
-endif()
-
-option(VVL_CLANG_TIDY "Use clang-tidy")
-if (VVL_CLANG_TIDY)
-    find_program(CLANG_TIDY NAMES clang-tidy)
-    if(NOT CLANG_TIDY)
-        message(FATAL_ERROR "clang-tidy not found!")
-    endif()
-    set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY}")
 endif()
 
 if(${CMAKE_CXX_COMPILER_ID} MATCHES "(GNU|Clang)")
@@ -134,6 +154,11 @@ if(${CMAKE_CXX_COMPILER_ID} MATCHES "(GNU|Clang)")
             -Wimplicit-fallthrough
             -Wstring-conversion
         )
+
+        if (CMAKE_BUILD_TYPE MATCHES "Debug")
+            # When using tools such as lldb, strings will produce "error: summary string parsing error"
+            add_compile_options(-fstandalone-debug)
+        endif()
     endif()
 elseif(MSVC)
     add_compile_options(
@@ -143,6 +168,7 @@ elseif(MSVC)
 
     # Enforce stricter ISO C++
     add_compile_options(/permissive-)
+    add_compile_options(/utf-8)
 
     # PDBs aren't generated on Release builds by default.
     add_compile_options("$<$<CONFIG:Release>:/Zi>")
@@ -158,14 +184,12 @@ elseif(MSVC)
     add_compile_options($<$<BOOL:${MSVC_IDE}>:/MP>) # Speed up Visual Studio builds
 endif()
 
-if (BUILD_LAYER_SUPPORT_FILES)
-    message(WARNING "BUILD_LAYER_SUPPORT_FILES is deprecated! See https://github.com/KhronosGroup/Vulkan-Utility-Libraries/issues/18")
-endif()
-
 add_subdirectory(layers)
 
 option(BUILD_TESTS "Build the tests")
 if(BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+    # Set tests as Visual Studio startup project
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT vk_layer_validation_tests)
 endif()

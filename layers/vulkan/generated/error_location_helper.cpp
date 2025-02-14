@@ -3,8 +3,8 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2023 The Khronos Group Inc.
- * Copyright (c) 2023 Valve Corporation
+ * Copyright (c) 2023-2024 The Khronos Group Inc.
+ * Copyright (c) 2023-2024 Valve Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,8 +22,9 @@
 // NOLINTBEGIN
 
 #include "error_location_helper.h"
-#include "containers/custom_containers.h"
+#include "generated/vk_api_version.h"
 #include <assert.h>
+#include <string_view>
 
 // clang-format off
 namespace vvl {
@@ -42,6 +43,7 @@ const char* String(Func func) {
     {"vkAllocateCommandBuffers", 25},
     {"vkAllocateDescriptorSets", 25},
     {"vkAllocateMemory", 17},
+    {"vkAntiLagUpdateAMD", 19},
     {"vkBeginCommandBuffer", 21},
     {"vkBindAccelerationStructureMemoryNV", 36},
     {"vkBindBufferMemory", 19},
@@ -65,10 +67,14 @@ const char* String(Func func) {
     {"vkCmdBeginRenderingKHR", 23},
     {"vkCmdBeginTransformFeedbackEXT", 31},
     {"vkCmdBeginVideoCodingKHR", 25},
+    {"vkCmdBindDescriptorBufferEmbeddedSamplers2EXT", 46},
     {"vkCmdBindDescriptorBufferEmbeddedSamplersEXT", 45},
     {"vkCmdBindDescriptorBuffersEXT", 30},
     {"vkCmdBindDescriptorSets", 24},
+    {"vkCmdBindDescriptorSets2", 25},
+    {"vkCmdBindDescriptorSets2KHR", 28},
     {"vkCmdBindIndexBuffer", 21},
+    {"vkCmdBindIndexBuffer2", 22},
     {"vkCmdBindIndexBuffer2KHR", 25},
     {"vkCmdBindInvocationMaskHUAWEI", 30},
     {"vkCmdBindPipeline", 18},
@@ -113,6 +119,7 @@ const char* String(Func func) {
     {"vkCmdCopyMicromapToMemoryEXT", 29},
     {"vkCmdCopyQueryPoolResults", 26},
     {"vkCmdCuLaunchKernelNVX", 23},
+    {"vkCmdCudaLaunchKernelNV", 24},
     {"vkCmdDebugMarkerBeginEXT", 25},
     {"vkCmdDebugMarkerEndEXT", 23},
     {"vkCmdDebugMarkerInsertEXT", 26},
@@ -160,6 +167,7 @@ const char* String(Func func) {
     {"vkCmdEndTransformFeedbackEXT", 29},
     {"vkCmdEndVideoCodingKHR", 23},
     {"vkCmdExecuteCommands", 21},
+    {"vkCmdExecuteGeneratedCommandsEXT", 33},
     {"vkCmdExecuteGeneratedCommandsNV", 32},
     {"vkCmdFillBuffer", 16},
     {"vkCmdInitializeGraphScratchMemoryAMDX", 38},
@@ -171,9 +179,18 @@ const char* String(Func func) {
     {"vkCmdPipelineBarrier", 21},
     {"vkCmdPipelineBarrier2", 22},
     {"vkCmdPipelineBarrier2KHR", 25},
+    {"vkCmdPreprocessGeneratedCommandsEXT", 36},
     {"vkCmdPreprocessGeneratedCommandsNV", 35},
     {"vkCmdPushConstants", 19},
+    {"vkCmdPushConstants2", 20},
+    {"vkCmdPushConstants2KHR", 23},
+    {"vkCmdPushDescriptorSet", 23},
+    {"vkCmdPushDescriptorSet2", 24},
+    {"vkCmdPushDescriptorSet2KHR", 27},
     {"vkCmdPushDescriptorSetKHR", 26},
+    {"vkCmdPushDescriptorSetWithTemplate", 35},
+    {"vkCmdPushDescriptorSetWithTemplate2", 36},
+    {"vkCmdPushDescriptorSetWithTemplate2KHR", 39},
     {"vkCmdPushDescriptorSetWithTemplateKHR", 38},
     {"vkCmdResetEvent", 16},
     {"vkCmdResetEvent2", 17},
@@ -210,6 +227,7 @@ const char* String(Func func) {
     {"vkCmdSetDepthBoundsTestEnable", 30},
     {"vkCmdSetDepthBoundsTestEnableEXT", 33},
     {"vkCmdSetDepthClampEnableEXT", 28},
+    {"vkCmdSetDepthClampRangeEXT", 27},
     {"vkCmdSetDepthClipEnableEXT", 27},
     {"vkCmdSetDepthClipNegativeOneToOneEXT", 37},
     {"vkCmdSetDepthCompareOp", 23},
@@ -218,6 +236,7 @@ const char* String(Func func) {
     {"vkCmdSetDepthTestEnableEXT", 27},
     {"vkCmdSetDepthWriteEnable", 25},
     {"vkCmdSetDepthWriteEnableEXT", 28},
+    {"vkCmdSetDescriptorBufferOffsets2EXT", 36},
     {"vkCmdSetDescriptorBufferOffsetsEXT", 35},
     {"vkCmdSetDeviceMask", 19},
     {"vkCmdSetDeviceMaskKHR", 22},
@@ -235,8 +254,10 @@ const char* String(Func func) {
     {"vkCmdSetFrontFace", 18},
     {"vkCmdSetFrontFaceEXT", 21},
     {"vkCmdSetLineRasterizationModeEXT", 33},
+    {"vkCmdSetLineStipple", 20},
     {"vkCmdSetLineStippleEXT", 23},
     {"vkCmdSetLineStippleEnableEXT", 29},
+    {"vkCmdSetLineStippleKHR", 23},
     {"vkCmdSetLineWidth", 18},
     {"vkCmdSetLogicOpEXT", 19},
     {"vkCmdSetLogicOpEnableEXT", 25},
@@ -255,6 +276,10 @@ const char* String(Func func) {
     {"vkCmdSetRasterizerDiscardEnable", 32},
     {"vkCmdSetRasterizerDiscardEnableEXT", 35},
     {"vkCmdSetRayTracingPipelineStackSizeKHR", 39},
+    {"vkCmdSetRenderingAttachmentLocations", 37},
+    {"vkCmdSetRenderingAttachmentLocationsKHR", 40},
+    {"vkCmdSetRenderingInputAttachmentIndices", 40},
+    {"vkCmdSetRenderingInputAttachmentIndicesKHR", 43},
     {"vkCmdSetRepresentativeFragmentTestEnableNV", 43},
     {"vkCmdSetSampleLocationsEXT", 27},
     {"vkCmdSetSampleLocationsEnableEXT", 33},
@@ -300,9 +325,12 @@ const char* String(Func func) {
     {"vkCompileDeferredNV", 20},
     {"vkCopyAccelerationStructureKHR", 31},
     {"vkCopyAccelerationStructureToMemoryKHR", 39},
+    {"vkCopyImageToImage", 19},
     {"vkCopyImageToImageEXT", 22},
+    {"vkCopyImageToMemory", 20},
     {"vkCopyImageToMemoryEXT", 23},
     {"vkCopyMemoryToAccelerationStructureKHR", 39},
+    {"vkCopyMemoryToImage", 20},
     {"vkCopyMemoryToImageEXT", 23},
     {"vkCopyMemoryToMicromapEXT", 26},
     {"vkCopyMicromapEXT", 18},
@@ -317,6 +345,8 @@ const char* String(Func func) {
     {"vkCreateComputePipelines", 25},
     {"vkCreateCuFunctionNVX", 22},
     {"vkCreateCuModuleNVX", 20},
+    {"vkCreateCudaFunctionNV", 23},
+    {"vkCreateCudaModuleNV", 21},
     {"vkCreateDebugReportCallbackEXT", 31},
     {"vkCreateDebugUtilsMessengerEXT", 31},
     {"vkCreateDeferredOperationKHR", 29},
@@ -338,12 +368,15 @@ const char* String(Func func) {
     {"vkCreateImage", 14},
     {"vkCreateImagePipeSurfaceFUCHSIA", 32},
     {"vkCreateImageView", 18},
+    {"vkCreateIndirectCommandsLayoutEXT", 34},
     {"vkCreateIndirectCommandsLayoutNV", 33},
+    {"vkCreateIndirectExecutionSetEXT", 32},
     {"vkCreateInstance", 17},
     {"vkCreateMacOSSurfaceMVK", 24},
     {"vkCreateMetalSurfaceEXT", 24},
     {"vkCreateMicromapEXT", 20},
     {"vkCreateOpticalFlowSessionNV", 29},
+    {"vkCreatePipelineBinariesKHR", 28},
     {"vkCreatePipelineCache", 22},
     {"vkCreatePipelineLayout", 23},
     {"vkCreatePrivateDataSlot", 24},
@@ -384,6 +417,8 @@ const char* String(Func func) {
     {"vkDestroyCommandPool", 21},
     {"vkDestroyCuFunctionNVX", 23},
     {"vkDestroyCuModuleNVX", 21},
+    {"vkDestroyCudaFunctionNV", 24},
+    {"vkDestroyCudaModuleNV", 22},
     {"vkDestroyDebugReportCallbackEXT", 32},
     {"vkDestroyDebugUtilsMessengerEXT", 32},
     {"vkDestroyDeferredOperationKHR", 30},
@@ -397,11 +432,14 @@ const char* String(Func func) {
     {"vkDestroyFramebuffer", 21},
     {"vkDestroyImage", 15},
     {"vkDestroyImageView", 19},
+    {"vkDestroyIndirectCommandsLayoutEXT", 35},
     {"vkDestroyIndirectCommandsLayoutNV", 34},
+    {"vkDestroyIndirectExecutionSetEXT", 33},
     {"vkDestroyInstance", 18},
     {"vkDestroyMicromapEXT", 21},
     {"vkDestroyOpticalFlowSessionNV", 30},
     {"vkDestroyPipeline", 18},
+    {"vkDestroyPipelineBinaryKHR", 27},
     {"vkDestroyPipelineCache", 23},
     {"vkDestroyPipelineLayout", 24},
     {"vkDestroyPrivateDataSlot", 25},
@@ -453,6 +491,8 @@ const char* String(Func func) {
     {"vkGetBufferOpaqueCaptureAddressKHR", 35},
     {"vkGetBufferOpaqueCaptureDescriptorDataEXT", 42},
     {"vkGetCalibratedTimestampsEXT", 29},
+    {"vkGetCalibratedTimestampsKHR", 29},
+    {"vkGetCudaModuleCacheNV", 23},
     {"vkGetDeferredOperationMaxConcurrencyKHR", 40},
     {"vkGetDeferredOperationResultKHR", 32},
     {"vkGetDescriptorEXT", 19},
@@ -475,6 +515,7 @@ const char* String(Func func) {
     {"vkGetDeviceImageMemoryRequirementsKHR", 38},
     {"vkGetDeviceImageSparseMemoryRequirements", 41},
     {"vkGetDeviceImageSparseMemoryRequirementsKHR", 44},
+    {"vkGetDeviceImageSubresourceLayout", 34},
     {"vkGetDeviceImageSubresourceLayoutKHR", 37},
     {"vkGetDeviceMemoryCommitment", 28},
     {"vkGetDeviceMemoryOpaqueCaptureAddress", 38},
@@ -499,6 +540,7 @@ const char* String(Func func) {
     {"vkGetFenceStatus", 17},
     {"vkGetFenceWin32HandleKHR", 25},
     {"vkGetFramebufferTilePropertiesQCOM", 35},
+    {"vkGetGeneratedCommandsMemoryRequirementsEXT", 44},
     {"vkGetGeneratedCommandsMemoryRequirementsNV", 43},
     {"vkGetImageDrmFormatModifierPropertiesEXT", 41},
     {"vkGetImageMemoryRequirements", 29},
@@ -509,9 +551,11 @@ const char* String(Func func) {
     {"vkGetImageSparseMemoryRequirements2", 36},
     {"vkGetImageSparseMemoryRequirements2KHR", 39},
     {"vkGetImageSubresourceLayout", 28},
+    {"vkGetImageSubresourceLayout2", 29},
     {"vkGetImageSubresourceLayout2EXT", 32},
     {"vkGetImageSubresourceLayout2KHR", 32},
     {"vkGetImageViewAddressNVX", 25},
+    {"vkGetImageViewHandle64NVX", 26},
     {"vkGetImageViewHandleNVX", 24},
     {"vkGetImageViewOpaqueCaptureDescriptorDataEXT", 45},
     {"vkGetInstanceProcAddr", 22},
@@ -530,6 +574,8 @@ const char* String(Func func) {
     {"vkGetPastPresentationTimingGOOGLE", 34},
     {"vkGetPerformanceParameterINTEL", 31},
     {"vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", 47},
+    {"vkGetPhysicalDeviceCalibrateableTimeDomainsKHR", 47},
+    {"vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV", 67},
     {"vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR", 50},
     {"vkGetPhysicalDeviceCooperativeMatrixPropertiesNV", 49},
     {"vkGetPhysicalDeviceDirectFBPresentationSupportEXT", 50},
@@ -589,12 +635,14 @@ const char* String(Func func) {
     {"vkGetPhysicalDeviceWin32PresentationSupportKHR", 47},
     {"vkGetPhysicalDeviceXcbPresentationSupportKHR", 45},
     {"vkGetPhysicalDeviceXlibPresentationSupportKHR", 46},
+    {"vkGetPipelineBinaryDataKHR", 27},
     {"vkGetPipelineCacheData", 23},
     {"vkGetPipelineExecutableInternalRepresentationsKHR", 50},
     {"vkGetPipelineExecutablePropertiesKHR", 37},
     {"vkGetPipelineExecutableStatisticsKHR", 37},
     {"vkGetPipelineIndirectDeviceAddressNV", 37},
     {"vkGetPipelineIndirectMemoryRequirementsNV", 42},
+    {"vkGetPipelineKeyKHR", 20},
     {"vkGetPipelinePropertiesEXT", 27},
     {"vkGetPrivateData", 17},
     {"vkGetPrivateDataEXT", 20},
@@ -608,6 +656,7 @@ const char* String(Func func) {
     {"vkGetRayTracingShaderGroupStackSizeKHR", 39},
     {"vkGetRefreshCycleDurationGOOGLE", 32},
     {"vkGetRenderAreaGranularity", 27},
+    {"vkGetRenderingAreaGranularity", 30},
     {"vkGetRenderingAreaGranularityKHR", 33},
     {"vkGetSamplerOpaqueCaptureDescriptorDataEXT", 43},
     {"vkGetScreenBufferPropertiesQNX", 31},
@@ -635,6 +684,7 @@ const char* String(Func func) {
     {"vkInvalidateMappedMemoryRanges", 31},
     {"vkLatencySleepNV", 17},
     {"vkMapMemory", 12},
+    {"vkMapMemory2", 13},
     {"vkMapMemory2KHR", 16},
     {"vkMergePipelineCaches", 22},
     {"vkMergeValidationCachesEXT", 27},
@@ -651,6 +701,7 @@ const char* String(Func func) {
     {"vkQueueWaitIdle", 16},
     {"vkRegisterDeviceEventEXT", 25},
     {"vkRegisterDisplayEventEXT", 26},
+    {"vkReleaseCapturedPipelineDataKHR", 33},
     {"vkReleaseDisplayEXT", 20},
     {"vkReleaseFullScreenExclusiveModeEXT", 36},
     {"vkReleasePerformanceConfigurationINTEL", 39},
@@ -678,15 +729,19 @@ const char* String(Func func) {
     {"vkSignalSemaphore", 18},
     {"vkSignalSemaphoreKHR", 21},
     {"vkSubmitDebugUtilsMessageEXT", 29},
+    {"vkTransitionImageLayout", 24},
     {"vkTransitionImageLayoutEXT", 27},
     {"vkTrimCommandPool", 18},
     {"vkTrimCommandPoolKHR", 21},
     {"vkUninitializePerformanceApiINTEL", 34},
     {"vkUnmapMemory", 14},
+    {"vkUnmapMemory2", 15},
     {"vkUnmapMemory2KHR", 18},
     {"vkUpdateDescriptorSetWithTemplate", 34},
     {"vkUpdateDescriptorSetWithTemplateKHR", 37},
     {"vkUpdateDescriptorSets", 23},
+    {"vkUpdateIndirectExecutionSetPipelineEXT", 40},
+    {"vkUpdateIndirectExecutionSetShaderEXT", 38},
     {"vkUpdateVideoSessionParametersKHR", 34},
     {"vkWaitForFences", 16},
     {"vkWaitForPresentKHR", 20},
@@ -736,6 +791,8 @@ const char* String(Struct structure) {
     {"VkAndroidHardwareBufferPropertiesANDROID", 41},
     {"VkAndroidHardwareBufferUsageANDROID", 36},
     {"VkAndroidSurfaceCreateInfoKHR", 30},
+    {"VkAntiLagDataAMD", 17},
+    {"VkAntiLagPresentationInfoAMD", 29},
     {"VkApplicationInfo", 18},
     {"VkAttachmentDescription", 24},
     {"VkAttachmentDescription2", 25},
@@ -750,14 +807,19 @@ const char* String(Struct structure) {
     {"VkBindAccelerationStructureMemoryInfoNV", 40},
     {"VkBindBufferMemoryDeviceGroupInfo", 34},
     {"VkBindBufferMemoryInfo", 23},
+    {"VkBindDescriptorBufferEmbeddedSamplersInfoEXT", 46},
+    {"VkBindDescriptorSetsInfo", 25},
     {"VkBindImageMemoryDeviceGroupInfo", 33},
     {"VkBindImageMemoryInfo", 22},
     {"VkBindImageMemorySwapchainInfoKHR", 34},
     {"VkBindImagePlaneMemoryInfo", 27},
+    {"VkBindIndexBufferIndirectCommandEXT", 36},
     {"VkBindIndexBufferIndirectCommandNV", 35},
+    {"VkBindMemoryStatus", 19},
     {"VkBindPipelineIndirectCommandNV", 32},
     {"VkBindShaderGroupIndirectCommandNV", 35},
     {"VkBindSparseInfo", 17},
+    {"VkBindVertexBufferIndirectCommandEXT", 37},
     {"VkBindVertexBufferIndirectCommandNV", 36},
     {"VkBindVideoSessionMemoryInfoKHR", 32},
     {"VkBlitImageCubicWeightsInfoQCOM", 32},
@@ -780,9 +842,9 @@ const char* String(Struct structure) {
     {"VkBufferMemoryBarrier2", 23},
     {"VkBufferMemoryRequirementsInfo2", 32},
     {"VkBufferOpaqueCaptureAddressCreateInfo", 39},
-    {"VkBufferUsageFlags2CreateInfoKHR", 33},
+    {"VkBufferUsageFlags2CreateInfo", 30},
     {"VkBufferViewCreateInfo", 23},
-    {"VkCalibratedTimestampInfoEXT", 29},
+    {"VkCalibratedTimestampInfoKHR", 29},
     {"VkCheckpointData2NV", 20},
     {"VkCheckpointDataNV", 19},
     {"VkClearAttachment", 18},
@@ -808,6 +870,7 @@ const char* String(Struct structure) {
     {"VkComputePipelineIndirectBufferInfoNV", 38},
     {"VkConditionalRenderingBeginInfoEXT", 35},
     {"VkConformanceVersion", 21},
+    {"VkCooperativeMatrixFlexibleDimensionsPropertiesNV", 50},
     {"VkCooperativeMatrixPropertiesKHR", 33},
     {"VkCooperativeMatrixPropertiesNV", 32},
     {"VkCopyAccelerationStructureInfoKHR", 35},
@@ -818,18 +881,22 @@ const char* String(Struct structure) {
     {"VkCopyDescriptorSet", 20},
     {"VkCopyImageInfo2", 17},
     {"VkCopyImageToBufferInfo2", 25},
-    {"VkCopyImageToImageInfoEXT", 26},
-    {"VkCopyImageToMemoryInfoEXT", 27},
+    {"VkCopyImageToImageInfo", 23},
+    {"VkCopyImageToMemoryInfo", 24},
     {"VkCopyMemoryIndirectCommandNV", 30},
     {"VkCopyMemoryToAccelerationStructureInfoKHR", 43},
     {"VkCopyMemoryToImageIndirectCommandNV", 37},
-    {"VkCopyMemoryToImageInfoEXT", 27},
+    {"VkCopyMemoryToImageInfo", 24},
     {"VkCopyMemoryToMicromapInfoEXT", 30},
     {"VkCopyMicromapInfoEXT", 22},
     {"VkCopyMicromapToMemoryInfoEXT", 30},
     {"VkCuFunctionCreateInfoNVX", 26},
     {"VkCuLaunchInfoNVX", 18},
     {"VkCuModuleCreateInfoNVX", 24},
+    {"VkCuModuleTexturingModeCreateInfoNVX", 37},
+    {"VkCudaFunctionCreateInfoNV", 27},
+    {"VkCudaLaunchInfoNV", 19},
+    {"VkCudaModuleCreateInfoNV", 25},
     {"VkD3D12FenceSubmitInfoKHR", 26},
     {"VkDebugMarkerMarkerInfoEXT", 27},
     {"VkDebugMarkerObjectNameInfoEXT", 31},
@@ -847,6 +914,7 @@ const char* String(Struct structure) {
     {"VkDependencyInfo", 17},
     {"VkDepthBiasInfoEXT", 19},
     {"VkDepthBiasRepresentationInfoEXT", 33},
+    {"VkDepthClampRangeEXT", 21},
     {"VkDescriptorAddressInfoEXT", 27},
     {"VkDescriptorBufferBindingInfoEXT", 33},
     {"VkDescriptorBufferBindingPushDescriptorBufferHandleEXT", 55},
@@ -888,17 +956,19 @@ const char* String(Struct structure) {
     {"VkDeviceGroupSubmitInfo", 24},
     {"VkDeviceGroupSwapchainCreateInfoKHR", 36},
     {"VkDeviceImageMemoryRequirements", 32},
-    {"VkDeviceImageSubresourceInfoKHR", 32},
+    {"VkDeviceImageSubresourceInfo", 29},
     {"VkDeviceMemoryOpaqueCaptureAddressInfo", 39},
     {"VkDeviceMemoryOverallocationCreateInfoAMD", 42},
     {"VkDeviceMemoryReportCallbackDataEXT", 36},
     {"VkDeviceOrHostAddressConstAMDX", 31},
     {"VkDeviceOrHostAddressConstKHR", 30},
     {"VkDeviceOrHostAddressKHR", 25},
+    {"VkDevicePipelineBinaryInternalCacheControlKHR", 46},
     {"VkDevicePrivateDataCreateInfo", 30},
     {"VkDeviceQueueCreateInfo", 24},
-    {"VkDeviceQueueGlobalPriorityCreateInfoKHR", 41},
+    {"VkDeviceQueueGlobalPriorityCreateInfo", 38},
     {"VkDeviceQueueInfo2", 19},
+    {"VkDeviceQueueShaderCoreControlCreateInfoARM", 44},
     {"VkDirectDriverLoadingInfoLUNARG", 32},
     {"VkDirectDriverLoadingListLUNARG", 32},
     {"VkDirectFBSurfaceCreateInfoEXT", 31},
@@ -910,6 +980,7 @@ const char* String(Struct structure) {
     {"VkDisplayModeParametersKHR", 27},
     {"VkDisplayModeProperties2KHR", 28},
     {"VkDisplayModePropertiesKHR", 27},
+    {"VkDisplayModeStereoPropertiesNV", 32},
     {"VkDisplayNativeHdrSurfaceCapabilitiesAMD", 41},
     {"VkDisplayPlaneCapabilities2KHR", 31},
     {"VkDisplayPlaneCapabilitiesKHR", 30},
@@ -921,8 +992,10 @@ const char* String(Struct structure) {
     {"VkDisplayProperties2KHR", 24},
     {"VkDisplayPropertiesKHR", 23},
     {"VkDisplaySurfaceCreateInfoKHR", 30},
+    {"VkDisplaySurfaceStereoCreateInfoNV", 35},
     {"VkDrawIndexedIndirectCommand", 29},
     {"VkDrawIndirectCommand", 22},
+    {"VkDrawIndirectCountIndirectCommandEXT", 38},
     {"VkDrawMeshTasksIndirectCommandEXT", 34},
     {"VkDrawMeshTasksIndirectCommandNV", 33},
     {"VkDrmFormatModifierProperties2EXT", 34},
@@ -976,8 +1049,12 @@ const char* String(Struct structure) {
     {"VkFramebufferAttachmentsCreateInfo", 35},
     {"VkFramebufferCreateInfo", 24},
     {"VkFramebufferMixedSamplesCombinationNV", 39},
+    {"VkGeneratedCommandsInfoEXT", 27},
     {"VkGeneratedCommandsInfoNV", 26},
+    {"VkGeneratedCommandsMemoryRequirementsInfoEXT", 45},
     {"VkGeneratedCommandsMemoryRequirementsInfoNV", 44},
+    {"VkGeneratedCommandsPipelineInfoEXT", 35},
+    {"VkGeneratedCommandsShaderInfoEXT", 33},
     {"VkGeometryAABBNV", 17},
     {"VkGeometryDataNV", 17},
     {"VkGeometryNV", 13},
@@ -988,10 +1065,12 @@ const char* String(Struct structure) {
     {"VkGraphicsPipelineShaderGroupsCreateInfoNV", 43},
     {"VkGraphicsShaderGroupCreateInfoNV", 34},
     {"VkHdrMetadataEXT", 17},
+    {"VkHdrVividDynamicMetadataHUAWEI", 32},
     {"VkHeadlessSurfaceCreateInfoEXT", 31},
-    {"VkHostImageCopyDevicePerformanceQueryEXT", 41},
-    {"VkHostImageLayoutTransitionInfoEXT", 35},
+    {"VkHostImageCopyDevicePerformanceQuery", 38},
+    {"VkHostImageLayoutTransitionInfo", 32},
     {"VkIOSSurfaceCreateInfoMVK", 26},
+    {"VkImageAlignmentControlCreateInfoMESA", 38},
     {"VkImageBlit", 12},
     {"VkImageBlit2", 13},
     {"VkImageCaptureDescriptorDataInfoEXT", 36},
@@ -1018,11 +1097,11 @@ const char* String(Struct structure) {
     {"VkImageSparseMemoryRequirementsInfo2", 37},
     {"VkImageStencilUsageCreateInfo", 30},
     {"VkImageSubresource", 19},
-    {"VkImageSubresource2KHR", 23},
+    {"VkImageSubresource2", 20},
     {"VkImageSubresourceLayers", 25},
     {"VkImageSubresourceRange", 24},
     {"VkImageSwapchainCreateInfoKHR", 30},
-    {"VkImageToMemoryCopyEXT", 23},
+    {"VkImageToMemoryCopy", 20},
     {"VkImageViewASTCDecodeModeEXT", 29},
     {"VkImageViewAddressPropertiesNVX", 32},
     {"VkImageViewCaptureDescriptorDataInfoEXT", 40},
@@ -1049,9 +1128,21 @@ const char* String(Struct structure) {
     {"VkImportSemaphoreFdInfoKHR", 27},
     {"VkImportSemaphoreWin32HandleInfoKHR", 36},
     {"VkImportSemaphoreZirconHandleInfoFUCHSIA", 41},
+    {"VkIndirectCommandsExecutionSetTokenEXT", 39},
+    {"VkIndirectCommandsIndexBufferTokenEXT", 38},
+    {"VkIndirectCommandsLayoutCreateInfoEXT", 38},
     {"VkIndirectCommandsLayoutCreateInfoNV", 37},
+    {"VkIndirectCommandsLayoutTokenEXT", 33},
     {"VkIndirectCommandsLayoutTokenNV", 32},
+    {"VkIndirectCommandsPushConstantTokenEXT", 39},
     {"VkIndirectCommandsStreamNV", 27},
+    {"VkIndirectCommandsTokenDataEXT", 31},
+    {"VkIndirectCommandsVertexBufferTokenEXT", 39},
+    {"VkIndirectExecutionSetCreateInfoEXT", 36},
+    {"VkIndirectExecutionSetInfoEXT", 30},
+    {"VkIndirectExecutionSetPipelineInfoEXT", 38},
+    {"VkIndirectExecutionSetShaderInfoEXT", 36},
+    {"VkIndirectExecutionSetShaderLayoutInfoEXT", 42},
     {"VkInitializePerformanceApiInfoINTEL", 36},
     {"VkInputAttachmentAspectReference", 33},
     {"VkInstanceCreateInfo", 21},
@@ -1061,6 +1152,8 @@ const char* String(Struct structure) {
     {"VkLatencySurfaceCapabilitiesNV", 31},
     {"VkLatencyTimingsFrameReportNV", 30},
     {"VkLayerProperties", 18},
+    {"VkLayerSettingEXT", 18},
+    {"VkLayerSettingsCreateInfoEXT", 29},
     {"VkMacOSSurfaceCreateInfoMVK", 28},
     {"VkMappedMemoryRange", 20},
     {"VkMemoryAllocateFlagsInfo", 26},
@@ -1077,14 +1170,15 @@ const char* String(Struct structure) {
     {"VkMemoryGetZirconHandleInfoFUCHSIA", 35},
     {"VkMemoryHeap", 13},
     {"VkMemoryHostPointerPropertiesEXT", 33},
-    {"VkMemoryMapInfoKHR", 19},
+    {"VkMemoryMapInfo", 16},
+    {"VkMemoryMapPlacedInfoEXT", 25},
     {"VkMemoryOpaqueCaptureAddressAllocateInfo", 41},
     {"VkMemoryPriorityAllocateInfoEXT", 32},
     {"VkMemoryRequirements", 21},
     {"VkMemoryRequirements2", 22},
-    {"VkMemoryToImageCopyEXT", 23},
+    {"VkMemoryToImageCopy", 20},
     {"VkMemoryType", 13},
-    {"VkMemoryUnmapInfoKHR", 21},
+    {"VkMemoryUnmapInfo", 18},
     {"VkMemoryWin32HandlePropertiesKHR", 33},
     {"VkMemoryZirconHandlePropertiesFUCHSIA", 38},
     {"VkMetalSurfaceCreateInfoEXT", 28},
@@ -1130,6 +1224,7 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceAccelerationStructurePropertiesKHR", 51},
     {"VkPhysicalDeviceAddressBindingReportFeaturesEXT", 48},
     {"VkPhysicalDeviceAmigoProfilingFeaturesSEC", 42},
+    {"VkPhysicalDeviceAntiLagFeaturesAMD", 35},
     {"VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT", 62},
     {"VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT", 56},
     {"VkPhysicalDeviceBlendOperationAdvancedFeaturesEXT", 50},
@@ -1139,11 +1234,16 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceBufferDeviceAddressFeaturesEXT", 47},
     {"VkPhysicalDeviceClusterCullingShaderFeaturesHUAWEI", 51},
     {"VkPhysicalDeviceClusterCullingShaderPropertiesHUAWEI", 53},
+    {"VkPhysicalDeviceClusterCullingShaderVrsFeaturesHUAWEI", 54},
     {"VkPhysicalDeviceCoherentMemoryFeaturesAMD", 42},
     {"VkPhysicalDeviceColorWriteEnableFeaturesEXT", 44},
-    {"VkPhysicalDeviceComputeShaderDerivativesFeaturesNV", 51},
+    {"VkPhysicalDeviceCommandBufferInheritanceFeaturesNV", 51},
+    {"VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR", 52},
+    {"VkPhysicalDeviceComputeShaderDerivativesPropertiesKHR", 54},
     {"VkPhysicalDeviceConditionalRenderingFeaturesEXT", 48},
     {"VkPhysicalDeviceConservativeRasterizationPropertiesEXT", 55},
+    {"VkPhysicalDeviceCooperativeMatrix2FeaturesNV", 45},
+    {"VkPhysicalDeviceCooperativeMatrix2PropertiesNV", 47},
     {"VkPhysicalDeviceCooperativeMatrixFeaturesKHR", 45},
     {"VkPhysicalDeviceCooperativeMatrixFeaturesNV", 44},
     {"VkPhysicalDeviceCooperativeMatrixPropertiesKHR", 47},
@@ -1154,10 +1254,13 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceCoverageReductionModeFeaturesNV", 48},
     {"VkPhysicalDeviceCubicClampFeaturesQCOM", 39},
     {"VkPhysicalDeviceCubicWeightsFeaturesQCOM", 41},
+    {"VkPhysicalDeviceCudaKernelLaunchFeaturesNV", 43},
+    {"VkPhysicalDeviceCudaKernelLaunchPropertiesNV", 45},
     {"VkPhysicalDeviceCustomBorderColorFeaturesEXT", 45},
     {"VkPhysicalDeviceCustomBorderColorPropertiesEXT", 47},
     {"VkPhysicalDeviceDedicatedAllocationImageAliasingFeaturesNV", 59},
     {"VkPhysicalDeviceDepthBiasControlFeaturesEXT", 44},
+    {"VkPhysicalDeviceDepthClampControlFeaturesEXT", 45},
     {"VkPhysicalDeviceDepthClampZeroOneFeaturesEXT", 45},
     {"VkPhysicalDeviceDepthClipControlFeaturesEXT", 44},
     {"VkPhysicalDeviceDepthClipEnableFeaturesEXT", 43},
@@ -1170,7 +1273,9 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceDescriptorPoolOverallocationFeaturesNV", 55},
     {"VkPhysicalDeviceDescriptorSetHostMappingFeaturesVALVE", 54},
     {"VkPhysicalDeviceDeviceGeneratedCommandsComputeFeaturesNV", 57},
+    {"VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT", 51},
     {"VkPhysicalDeviceDeviceGeneratedCommandsFeaturesNV", 50},
+    {"VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT", 53},
     {"VkPhysicalDeviceDeviceGeneratedCommandsPropertiesNV", 52},
     {"VkPhysicalDeviceDeviceMemoryReportFeaturesEXT", 46},
     {"VkPhysicalDeviceDiagnosticsConfigFeaturesNV", 44},
@@ -1180,6 +1285,7 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceDriverProperties", 33},
     {"VkPhysicalDeviceDrmPropertiesEXT", 33},
     {"VkPhysicalDeviceDynamicRenderingFeatures", 41},
+    {"VkPhysicalDeviceDynamicRenderingLocalReadFeatures", 50},
     {"VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT", 61},
     {"VkPhysicalDeviceExclusiveScissorFeaturesNV", 43},
     {"VkPhysicalDeviceExtendedDynamicState2FeaturesEXT", 49},
@@ -1216,15 +1322,18 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceFragmentShadingRateKHR", 39},
     {"VkPhysicalDeviceFragmentShadingRatePropertiesKHR", 49},
     {"VkPhysicalDeviceFrameBoundaryFeaturesEXT", 41},
-    {"VkPhysicalDeviceGlobalPriorityQueryFeaturesKHR", 47},
+    {"VkPhysicalDeviceGlobalPriorityQueryFeatures", 44},
     {"VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT", 51},
     {"VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT", 53},
     {"VkPhysicalDeviceGroupProperties", 32},
-    {"VkPhysicalDeviceHostImageCopyFeaturesEXT", 41},
-    {"VkPhysicalDeviceHostImageCopyPropertiesEXT", 43},
+    {"VkPhysicalDeviceHdrVividFeaturesHUAWEI", 39},
+    {"VkPhysicalDeviceHostImageCopyFeatures", 38},
+    {"VkPhysicalDeviceHostImageCopyProperties", 40},
     {"VkPhysicalDeviceHostQueryResetFeatures", 39},
     {"VkPhysicalDeviceIDProperties", 29},
     {"VkPhysicalDeviceImage2DViewOf3DFeaturesEXT", 43},
+    {"VkPhysicalDeviceImageAlignmentControlFeaturesMESA", 50},
+    {"VkPhysicalDeviceImageAlignmentControlPropertiesMESA", 52},
     {"VkPhysicalDeviceImageCompressionControlFeaturesEXT", 51},
     {"VkPhysicalDeviceImageCompressionControlSwapchainFeaturesEXT", 60},
     {"VkPhysicalDeviceImageDrmFormatModifierInfoEXT", 46},
@@ -1238,22 +1347,33 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceImageViewImageFormatInfoEXT", 44},
     {"VkPhysicalDeviceImageViewMinLodFeaturesEXT", 43},
     {"VkPhysicalDeviceImagelessFramebufferFeatures", 45},
-    {"VkPhysicalDeviceIndexTypeUint8FeaturesEXT", 42},
+    {"VkPhysicalDeviceIndexTypeUint8Features", 39},
     {"VkPhysicalDeviceInheritedViewportScissorFeaturesNV", 51},
     {"VkPhysicalDeviceInlineUniformBlockFeatures", 43},
     {"VkPhysicalDeviceInlineUniformBlockProperties", 45},
     {"VkPhysicalDeviceInvocationMaskFeaturesHUAWEI", 45},
+    {"VkPhysicalDeviceLayeredApiPropertiesKHR", 40},
+    {"VkPhysicalDeviceLayeredApiPropertiesListKHR", 44},
+    {"VkPhysicalDeviceLayeredApiVulkanPropertiesKHR", 46},
     {"VkPhysicalDeviceLayeredDriverPropertiesMSFT", 44},
     {"VkPhysicalDeviceLegacyDitheringFeaturesEXT", 43},
+    {"VkPhysicalDeviceLegacyVertexAttributesFeaturesEXT", 50},
+    {"VkPhysicalDeviceLegacyVertexAttributesPropertiesEXT", 52},
     {"VkPhysicalDeviceLimits", 23},
-    {"VkPhysicalDeviceLineRasterizationFeaturesEXT", 45},
-    {"VkPhysicalDeviceLineRasterizationPropertiesEXT", 47},
+    {"VkPhysicalDeviceLineRasterizationFeatures", 42},
+    {"VkPhysicalDeviceLineRasterizationProperties", 44},
     {"VkPhysicalDeviceLinearColorAttachmentFeaturesNV", 48},
     {"VkPhysicalDeviceMaintenance3Properties", 39},
     {"VkPhysicalDeviceMaintenance4Features", 37},
     {"VkPhysicalDeviceMaintenance4Properties", 39},
-    {"VkPhysicalDeviceMaintenance5FeaturesKHR", 40},
-    {"VkPhysicalDeviceMaintenance5PropertiesKHR", 42},
+    {"VkPhysicalDeviceMaintenance5Features", 37},
+    {"VkPhysicalDeviceMaintenance5Properties", 39},
+    {"VkPhysicalDeviceMaintenance6Features", 37},
+    {"VkPhysicalDeviceMaintenance6Properties", 39},
+    {"VkPhysicalDeviceMaintenance7FeaturesKHR", 40},
+    {"VkPhysicalDeviceMaintenance7PropertiesKHR", 42},
+    {"VkPhysicalDeviceMapMemoryPlacedFeaturesEXT", 43},
+    {"VkPhysicalDeviceMapMemoryPlacedPropertiesEXT", 45},
     {"VkPhysicalDeviceMemoryBudgetPropertiesEXT", 42},
     {"VkPhysicalDeviceMemoryDecompressionFeaturesNV", 46},
     {"VkPhysicalDeviceMemoryDecompressionPropertiesNV", 48},
@@ -1282,20 +1402,24 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceOpticalFlowPropertiesNV", 40},
     {"VkPhysicalDevicePCIBusInfoPropertiesEXT", 40},
     {"VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT", 53},
+    {"VkPhysicalDevicePerStageDescriptorSetFeaturesNV", 48},
     {"VkPhysicalDevicePerformanceQueryFeaturesKHR", 44},
     {"VkPhysicalDevicePerformanceQueryPropertiesKHR", 46},
+    {"VkPhysicalDevicePipelineBinaryFeaturesKHR", 42},
+    {"VkPhysicalDevicePipelineBinaryPropertiesKHR", 44},
     {"VkPhysicalDevicePipelineCreationCacheControlFeatures", 53},
     {"VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR", 56},
     {"VkPhysicalDevicePipelineLibraryGroupHandlesFeaturesEXT", 55},
     {"VkPhysicalDevicePipelinePropertiesFeaturesEXT", 46},
-    {"VkPhysicalDevicePipelineProtectedAccessFeaturesEXT", 51},
-    {"VkPhysicalDevicePipelineRobustnessFeaturesEXT", 46},
-    {"VkPhysicalDevicePipelineRobustnessPropertiesEXT", 48},
+    {"VkPhysicalDevicePipelineProtectedAccessFeatures", 48},
+    {"VkPhysicalDevicePipelineRobustnessFeatures", 43},
+    {"VkPhysicalDevicePipelineRobustnessProperties", 45},
     {"VkPhysicalDevicePointClippingProperties", 40},
     {"VkPhysicalDevicePortabilitySubsetFeaturesKHR", 45},
     {"VkPhysicalDevicePortabilitySubsetPropertiesKHR", 47},
     {"VkPhysicalDevicePresentBarrierFeaturesNV", 41},
     {"VkPhysicalDevicePresentIdFeaturesKHR", 37},
+    {"VkPhysicalDevicePresentModeFifoLatestReadyFeaturesEXT", 54},
     {"VkPhysicalDevicePresentWaitFeaturesKHR", 39},
     {"VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT", 56},
     {"VkPhysicalDevicePrimitivesGeneratedQueryFeaturesEXT", 52},
@@ -1306,9 +1430,10 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceProtectedMemoryProperties", 42},
     {"VkPhysicalDeviceProvokingVertexFeaturesEXT", 43},
     {"VkPhysicalDeviceProvokingVertexPropertiesEXT", 45},
-    {"VkPhysicalDevicePushDescriptorPropertiesKHR", 44},
+    {"VkPhysicalDevicePushDescriptorProperties", 41},
     {"VkPhysicalDeviceRGBA10X6FormatsFeaturesEXT", 43},
     {"VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT", 62},
+    {"VkPhysicalDeviceRawAccessChainsFeaturesNV", 42},
     {"VkPhysicalDeviceRayQueryFeaturesKHR", 36},
     {"VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV", 54},
     {"VkPhysicalDeviceRayTracingInvocationReorderPropertiesNV", 56},
@@ -1318,6 +1443,10 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceRayTracingPipelinePropertiesKHR", 48},
     {"VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR", 51},
     {"VkPhysicalDeviceRayTracingPropertiesNV", 39},
+    {"VkPhysicalDeviceRayTracingValidationFeaturesNV", 47},
+    {"VkPhysicalDeviceRelaxedLineRasterizationFeaturesIMG", 52},
+    {"VkPhysicalDeviceRenderPassStripedFeaturesARM", 45},
+    {"VkPhysicalDeviceRenderPassStripedPropertiesARM", 47},
     {"VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV", 53},
     {"VkPhysicalDeviceRobustness2FeaturesEXT", 39},
     {"VkPhysicalDeviceRobustness2PropertiesEXT", 41},
@@ -1325,7 +1454,10 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceSamplerFilterMinmaxProperties", 46},
     {"VkPhysicalDeviceSamplerYcbcrConversionFeatures", 47},
     {"VkPhysicalDeviceScalarBlockLayoutFeatures", 42},
+    {"VkPhysicalDeviceSchedulingControlsFeaturesARM", 46},
+    {"VkPhysicalDeviceSchedulingControlsPropertiesARM", 48},
     {"VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures", 52},
+    {"VkPhysicalDeviceShaderAtomicFloat16VectorFeaturesNV", 52},
     {"VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT", 46},
     {"VkPhysicalDeviceShaderAtomicFloatFeaturesEXT", 45},
     {"VkPhysicalDeviceShaderAtomicInt64Features", 42},
@@ -1340,19 +1472,26 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD", 59},
     {"VkPhysicalDeviceShaderEnqueueFeaturesAMDX", 42},
     {"VkPhysicalDeviceShaderEnqueuePropertiesAMDX", 44},
+    {"VkPhysicalDeviceShaderExpectAssumeFeatures", 43},
     {"VkPhysicalDeviceShaderFloat16Int8Features", 42},
+    {"VkPhysicalDeviceShaderFloatControls2Features", 45},
     {"VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT", 50},
     {"VkPhysicalDeviceShaderImageFootprintFeaturesNV", 47},
     {"VkPhysicalDeviceShaderIntegerDotProductFeatures", 48},
     {"VkPhysicalDeviceShaderIntegerDotProductProperties", 50},
     {"VkPhysicalDeviceShaderIntegerFunctions2FeaturesINTEL", 53},
+    {"VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR", 54},
     {"VkPhysicalDeviceShaderModuleIdentifierFeaturesEXT", 50},
     {"VkPhysicalDeviceShaderModuleIdentifierPropertiesEXT", 52},
     {"VkPhysicalDeviceShaderObjectFeaturesEXT", 40},
     {"VkPhysicalDeviceShaderObjectPropertiesEXT", 42},
+    {"VkPhysicalDeviceShaderQuadControlFeaturesKHR", 45},
+    {"VkPhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR", 60},
+    {"VkPhysicalDeviceShaderReplicatedCompositesFeaturesEXT", 54},
     {"VkPhysicalDeviceShaderSMBuiltinsFeaturesNV", 43},
     {"VkPhysicalDeviceShaderSMBuiltinsPropertiesNV", 45},
     {"VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures", 52},
+    {"VkPhysicalDeviceShaderSubgroupRotateFeatures", 45},
     {"VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR", 60},
     {"VkPhysicalDeviceShaderTerminateInvocationFeatures", 50},
     {"VkPhysicalDeviceShaderTileImageFeaturesEXT", 43},
@@ -1381,23 +1520,37 @@ const char* String(Struct structure) {
     {"VkPhysicalDeviceTransformFeedbackPropertiesEXT", 47},
     {"VkPhysicalDeviceUniformBufferStandardLayoutFeatures", 52},
     {"VkPhysicalDeviceVariablePointersFeatures", 41},
-    {"VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT", 50},
+    {"VkPhysicalDeviceVertexAttributeDivisorFeatures", 47},
+    {"VkPhysicalDeviceVertexAttributeDivisorProperties", 49},
     {"VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT", 52},
+    {"VkPhysicalDeviceVertexAttributeRobustnessFeaturesEXT", 53},
     {"VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT", 51},
+    {"VkPhysicalDeviceVideoEncodeAV1FeaturesKHR", 42},
     {"VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR", 47},
+    {"VkPhysicalDeviceVideoEncodeQuantizationMapFeaturesKHR", 54},
     {"VkPhysicalDeviceVideoFormatInfoKHR", 35},
+    {"VkPhysicalDeviceVideoMaintenance1FeaturesKHR", 45},
     {"VkPhysicalDeviceVulkan11Features", 33},
     {"VkPhysicalDeviceVulkan11Properties", 35},
     {"VkPhysicalDeviceVulkan12Features", 33},
     {"VkPhysicalDeviceVulkan12Properties", 35},
     {"VkPhysicalDeviceVulkan13Features", 33},
     {"VkPhysicalDeviceVulkan13Properties", 35},
+    {"VkPhysicalDeviceVulkan14Features", 33},
+    {"VkPhysicalDeviceVulkan14Properties", 35},
     {"VkPhysicalDeviceVulkanMemoryModelFeatures", 42},
     {"VkPhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR", 57},
     {"VkPhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT", 49},
     {"VkPhysicalDeviceYcbcrDegammaFeaturesQCOM", 41},
     {"VkPhysicalDeviceYcbcrImageArraysFeaturesEXT", 44},
     {"VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures", 54},
+    {"VkPipelineBinaryCreateInfoKHR", 30},
+    {"VkPipelineBinaryDataInfoKHR", 28},
+    {"VkPipelineBinaryDataKHR", 24},
+    {"VkPipelineBinaryHandlesInfoKHR", 31},
+    {"VkPipelineBinaryInfoKHR", 24},
+    {"VkPipelineBinaryKeyKHR", 23},
+    {"VkPipelineBinaryKeysAndDataKHR", 31},
     {"VkPipelineCacheCreateInfo", 26},
     {"VkPipelineCacheHeaderVersionOne", 32},
     {"VkPipelineColorBlendAdvancedStateCreateInfoEXT", 47},
@@ -1408,7 +1561,8 @@ const char* String(Struct structure) {
     {"VkPipelineCoverageModulationStateCreateInfoNV", 46},
     {"VkPipelineCoverageReductionStateCreateInfoNV", 45},
     {"VkPipelineCoverageToColorStateCreateInfoNV", 43},
-    {"VkPipelineCreateFlags2CreateInfoKHR", 36},
+    {"VkPipelineCreateFlags2CreateInfo", 33},
+    {"VkPipelineCreateInfoKHR", 24},
     {"VkPipelineCreationFeedback", 27},
     {"VkPipelineCreationFeedbackCreateInfo", 37},
     {"VkPipelineDepthStencilStateCreateInfo", 38},
@@ -1430,14 +1584,14 @@ const char* String(Struct structure) {
     {"VkPipelinePropertiesIdentifierEXT", 34},
     {"VkPipelineRasterizationConservativeStateCreateInfoEXT", 54},
     {"VkPipelineRasterizationDepthClipStateCreateInfoEXT", 51},
-    {"VkPipelineRasterizationLineStateCreateInfoEXT", 46},
+    {"VkPipelineRasterizationLineStateCreateInfo", 43},
     {"VkPipelineRasterizationProvokingVertexStateCreateInfoEXT", 57},
     {"VkPipelineRasterizationStateCreateInfo", 39},
     {"VkPipelineRasterizationStateRasterizationOrderAMD", 50},
     {"VkPipelineRasterizationStateStreamCreateInfoEXT", 48},
     {"VkPipelineRenderingCreateInfo", 30},
     {"VkPipelineRepresentativeFragmentTestStateCreateInfoNV", 54},
-    {"VkPipelineRobustnessCreateInfoEXT", 34},
+    {"VkPipelineRobustnessCreateInfo", 31},
     {"VkPipelineSampleLocationsStateCreateInfoEXT", 44},
     {"VkPipelineShaderStageCreateInfo", 32},
     {"VkPipelineShaderStageModuleIdentifierCreateInfoEXT", 51},
@@ -1445,9 +1599,10 @@ const char* String(Struct structure) {
     {"VkPipelineShaderStageRequiredSubgroupSizeCreateInfo", 52},
     {"VkPipelineTessellationDomainOriginStateCreateInfo", 50},
     {"VkPipelineTessellationStateCreateInfo", 38},
-    {"VkPipelineVertexInputDivisorStateCreateInfoEXT", 47},
+    {"VkPipelineVertexInputDivisorStateCreateInfo", 44},
     {"VkPipelineVertexInputStateCreateInfo", 37},
     {"VkPipelineViewportCoarseSampleOrderStateCreateInfoNV", 53},
+    {"VkPipelineViewportDepthClampControlCreateInfoEXT", 49},
     {"VkPipelineViewportDepthClipControlCreateInfoEXT", 48},
     {"VkPipelineViewportExclusiveScissorStateCreateInfoNV", 52},
     {"VkPipelineViewportShadingRateImageStateCreateInfoNV", 52},
@@ -1464,6 +1619,9 @@ const char* String(Struct structure) {
     {"VkPrivateDataSlotCreateInfo", 28},
     {"VkProtectedSubmitInfo", 22},
     {"VkPushConstantRange", 20},
+    {"VkPushConstantsInfo", 20},
+    {"VkPushDescriptorSetInfo", 24},
+    {"VkPushDescriptorSetWithTemplateInfo", 36},
     {"VkQueryLowLatencySupportNV", 27},
     {"VkQueryPoolCreateInfo", 22},
     {"VkQueryPoolPerformanceCreateInfoKHR", 36},
@@ -1471,7 +1629,7 @@ const char* String(Struct structure) {
     {"VkQueryPoolVideoEncodeFeedbackCreateInfoKHR", 44},
     {"VkQueueFamilyCheckpointProperties2NV", 37},
     {"VkQueueFamilyCheckpointPropertiesNV", 36},
-    {"VkQueueFamilyGlobalPriorityPropertiesKHR", 41},
+    {"VkQueueFamilyGlobalPriorityProperties", 38},
     {"VkQueueFamilyProperties", 24},
     {"VkQueueFamilyProperties2", 25},
     {"VkQueueFamilyQueryResultStatusPropertiesKHR", 44},
@@ -1484,6 +1642,7 @@ const char* String(Struct structure) {
     {"VkRect2D", 9},
     {"VkRectLayerKHR", 15},
     {"VkRefreshCycleDurationGOOGLE", 29},
+    {"VkReleaseCapturedPipelineDataInfoKHR", 37},
     {"VkReleaseSwapchainImagesInfoEXT", 32},
     {"VkRenderPassAttachmentBeginInfo", 32},
     {"VkRenderPassBeginInfo", 22},
@@ -1496,14 +1655,19 @@ const char* String(Struct structure) {
     {"VkRenderPassInputAttachmentAspectCreateInfo", 44},
     {"VkRenderPassMultiviewCreateInfo", 32},
     {"VkRenderPassSampleLocationsBeginInfoEXT", 40},
+    {"VkRenderPassStripeBeginInfoARM", 31},
+    {"VkRenderPassStripeInfoARM", 26},
+    {"VkRenderPassStripeSubmitInfoARM", 32},
     {"VkRenderPassSubpassFeedbackCreateInfoEXT", 41},
     {"VkRenderPassSubpassFeedbackInfoEXT", 35},
     {"VkRenderPassTransformBeginInfoQCOM", 35},
-    {"VkRenderingAreaInfoKHR", 23},
+    {"VkRenderingAreaInfo", 20},
     {"VkRenderingAttachmentInfo", 26},
+    {"VkRenderingAttachmentLocationInfo", 34},
     {"VkRenderingFragmentDensityMapAttachmentInfoEXT", 47},
     {"VkRenderingFragmentShadingRateAttachmentInfoKHR", 48},
     {"VkRenderingInfo", 16},
+    {"VkRenderingInputAttachmentIndexInfo", 36},
     {"VkResolveImageInfo2", 20},
     {"VkSRTDataNV", 12},
     {"VkSampleLocationEXT", 20},
@@ -1530,6 +1694,7 @@ const char* String(Struct structure) {
     {"VkSemaphoreSubmitInfo", 22},
     {"VkSemaphoreTypeCreateInfo", 26},
     {"VkSemaphoreWaitInfo", 20},
+    {"VkSetDescriptorBufferOffsetsInfoEXT", 36},
     {"VkSetLatencyMarkerInfoNV", 25},
     {"VkSetStateFlagsIndirectCommandNV", 33},
     {"VkShaderCreateInfoEXT", 22},
@@ -1567,9 +1732,9 @@ const char* String(Struct structure) {
     {"VkSubpassResolvePerformanceQueryEXT", 36},
     {"VkSubpassSampleLocationsEXT", 28},
     {"VkSubpassShadingPipelineCreateInfoHUAWEI", 41},
-    {"VkSubresourceHostMemcpySizeEXT", 31},
+    {"VkSubresourceHostMemcpySize", 28},
     {"VkSubresourceLayout", 20},
-    {"VkSubresourceLayout2KHR", 24},
+    {"VkSubresourceLayout2", 21},
     {"VkSurfaceCapabilities2EXT", 26},
     {"VkSurfaceCapabilities2KHR", 26},
     {"VkSurfaceCapabilitiesFullScreenExclusiveEXT", 44},
@@ -1606,11 +1771,16 @@ const char* String(Struct structure) {
     {"VkVertexInputAttributeDescription2EXT", 38},
     {"VkVertexInputBindingDescription", 32},
     {"VkVertexInputBindingDescription2EXT", 36},
-    {"VkVertexInputBindingDivisorDescriptionEXT", 42},
+    {"VkVertexInputBindingDivisorDescription", 39},
     {"VkViSurfaceCreateInfoNN", 24},
     {"VkVideoBeginCodingInfoKHR", 26},
     {"VkVideoCapabilitiesKHR", 23},
     {"VkVideoCodingControlInfoKHR", 28},
+    {"VkVideoDecodeAV1CapabilitiesKHR", 32},
+    {"VkVideoDecodeAV1DpbSlotInfoKHR", 31},
+    {"VkVideoDecodeAV1PictureInfoKHR", 31},
+    {"VkVideoDecodeAV1ProfileInfoKHR", 31},
+    {"VkVideoDecodeAV1SessionParametersCreateInfoKHR", 47},
     {"VkVideoDecodeCapabilitiesKHR", 29},
     {"VkVideoDecodeH264CapabilitiesKHR", 33},
     {"VkVideoDecodeH264DpbSlotInfoKHR", 32},
@@ -1626,49 +1796,71 @@ const char* String(Struct structure) {
     {"VkVideoDecodeH265SessionParametersCreateInfoKHR", 48},
     {"VkVideoDecodeInfoKHR", 21},
     {"VkVideoDecodeUsageInfoKHR", 26},
+    {"VkVideoEncodeAV1CapabilitiesKHR", 32},
+    {"VkVideoEncodeAV1DpbSlotInfoKHR", 31},
+    {"VkVideoEncodeAV1FrameSizeKHR", 29},
+    {"VkVideoEncodeAV1GopRemainingFrameInfoKHR", 41},
+    {"VkVideoEncodeAV1PictureInfoKHR", 31},
+    {"VkVideoEncodeAV1ProfileInfoKHR", 31},
+    {"VkVideoEncodeAV1QIndexKHR", 26},
+    {"VkVideoEncodeAV1QualityLevelPropertiesKHR", 42},
+    {"VkVideoEncodeAV1QuantizationMapCapabilitiesKHR", 47},
+    {"VkVideoEncodeAV1RateControlInfoKHR", 35},
+    {"VkVideoEncodeAV1RateControlLayerInfoKHR", 40},
+    {"VkVideoEncodeAV1SessionCreateInfoKHR", 37},
+    {"VkVideoEncodeAV1SessionParametersCreateInfoKHR", 47},
     {"VkVideoEncodeCapabilitiesKHR", 29},
-    {"VkVideoEncodeH264CapabilitiesEXT", 33},
-    {"VkVideoEncodeH264DpbSlotInfoEXT", 32},
-    {"VkVideoEncodeH264FrameSizeEXT", 30},
-    {"VkVideoEncodeH264GopRemainingFrameInfoEXT", 42},
-    {"VkVideoEncodeH264NaluSliceInfoEXT", 34},
-    {"VkVideoEncodeH264PictureInfoEXT", 32},
-    {"VkVideoEncodeH264ProfileInfoEXT", 32},
-    {"VkVideoEncodeH264QpEXT", 23},
-    {"VkVideoEncodeH264QualityLevelPropertiesEXT", 43},
-    {"VkVideoEncodeH264RateControlInfoEXT", 36},
-    {"VkVideoEncodeH264RateControlLayerInfoEXT", 41},
-    {"VkVideoEncodeH264SessionCreateInfoEXT", 38},
-    {"VkVideoEncodeH264SessionParametersAddInfoEXT", 45},
-    {"VkVideoEncodeH264SessionParametersCreateInfoEXT", 48},
-    {"VkVideoEncodeH264SessionParametersFeedbackInfoEXT", 50},
-    {"VkVideoEncodeH264SessionParametersGetInfoEXT", 45},
-    {"VkVideoEncodeH265CapabilitiesEXT", 33},
-    {"VkVideoEncodeH265DpbSlotInfoEXT", 32},
-    {"VkVideoEncodeH265FrameSizeEXT", 30},
-    {"VkVideoEncodeH265GopRemainingFrameInfoEXT", 42},
-    {"VkVideoEncodeH265NaluSliceSegmentInfoEXT", 41},
-    {"VkVideoEncodeH265PictureInfoEXT", 32},
-    {"VkVideoEncodeH265ProfileInfoEXT", 32},
-    {"VkVideoEncodeH265QpEXT", 23},
-    {"VkVideoEncodeH265QualityLevelPropertiesEXT", 43},
-    {"VkVideoEncodeH265RateControlInfoEXT", 36},
-    {"VkVideoEncodeH265RateControlLayerInfoEXT", 41},
-    {"VkVideoEncodeH265SessionCreateInfoEXT", 38},
-    {"VkVideoEncodeH265SessionParametersAddInfoEXT", 45},
-    {"VkVideoEncodeH265SessionParametersCreateInfoEXT", 48},
-    {"VkVideoEncodeH265SessionParametersFeedbackInfoEXT", 50},
-    {"VkVideoEncodeH265SessionParametersGetInfoEXT", 45},
+    {"VkVideoEncodeH264CapabilitiesKHR", 33},
+    {"VkVideoEncodeH264DpbSlotInfoKHR", 32},
+    {"VkVideoEncodeH264FrameSizeKHR", 30},
+    {"VkVideoEncodeH264GopRemainingFrameInfoKHR", 42},
+    {"VkVideoEncodeH264NaluSliceInfoKHR", 34},
+    {"VkVideoEncodeH264PictureInfoKHR", 32},
+    {"VkVideoEncodeH264ProfileInfoKHR", 32},
+    {"VkVideoEncodeH264QpKHR", 23},
+    {"VkVideoEncodeH264QualityLevelPropertiesKHR", 43},
+    {"VkVideoEncodeH264QuantizationMapCapabilitiesKHR", 48},
+    {"VkVideoEncodeH264RateControlInfoKHR", 36},
+    {"VkVideoEncodeH264RateControlLayerInfoKHR", 41},
+    {"VkVideoEncodeH264SessionCreateInfoKHR", 38},
+    {"VkVideoEncodeH264SessionParametersAddInfoKHR", 45},
+    {"VkVideoEncodeH264SessionParametersCreateInfoKHR", 48},
+    {"VkVideoEncodeH264SessionParametersFeedbackInfoKHR", 50},
+    {"VkVideoEncodeH264SessionParametersGetInfoKHR", 45},
+    {"VkVideoEncodeH265CapabilitiesKHR", 33},
+    {"VkVideoEncodeH265DpbSlotInfoKHR", 32},
+    {"VkVideoEncodeH265FrameSizeKHR", 30},
+    {"VkVideoEncodeH265GopRemainingFrameInfoKHR", 42},
+    {"VkVideoEncodeH265NaluSliceSegmentInfoKHR", 41},
+    {"VkVideoEncodeH265PictureInfoKHR", 32},
+    {"VkVideoEncodeH265ProfileInfoKHR", 32},
+    {"VkVideoEncodeH265QpKHR", 23},
+    {"VkVideoEncodeH265QualityLevelPropertiesKHR", 43},
+    {"VkVideoEncodeH265QuantizationMapCapabilitiesKHR", 48},
+    {"VkVideoEncodeH265RateControlInfoKHR", 36},
+    {"VkVideoEncodeH265RateControlLayerInfoKHR", 41},
+    {"VkVideoEncodeH265SessionCreateInfoKHR", 38},
+    {"VkVideoEncodeH265SessionParametersAddInfoKHR", 45},
+    {"VkVideoEncodeH265SessionParametersCreateInfoKHR", 48},
+    {"VkVideoEncodeH265SessionParametersFeedbackInfoKHR", 50},
+    {"VkVideoEncodeH265SessionParametersGetInfoKHR", 45},
     {"VkVideoEncodeInfoKHR", 21},
     {"VkVideoEncodeQualityLevelInfoKHR", 33},
     {"VkVideoEncodeQualityLevelPropertiesKHR", 39},
+    {"VkVideoEncodeQuantizationMapCapabilitiesKHR", 44},
+    {"VkVideoEncodeQuantizationMapInfoKHR", 36},
+    {"VkVideoEncodeQuantizationMapSessionParametersCreateInfoKHR", 59},
     {"VkVideoEncodeRateControlInfoKHR", 32},
     {"VkVideoEncodeRateControlLayerInfoKHR", 37},
     {"VkVideoEncodeSessionParametersFeedbackInfoKHR", 46},
     {"VkVideoEncodeSessionParametersGetInfoKHR", 41},
     {"VkVideoEncodeUsageInfoKHR", 26},
     {"VkVideoEndCodingInfoKHR", 24},
+    {"VkVideoFormatAV1QuantizationMapPropertiesKHR", 45},
+    {"VkVideoFormatH265QuantizationMapPropertiesKHR", 46},
     {"VkVideoFormatPropertiesKHR", 27},
+    {"VkVideoFormatQuantizationMapPropertiesKHR", 42},
+    {"VkVideoInlineQueryInfoKHR", 26},
     {"VkVideoPictureResourceInfoKHR", 30},
     {"VkVideoProfileInfoKHR", 22},
     {"VkVideoProfileListInfoKHR", 26},
@@ -1688,6 +1880,8 @@ const char* String(Struct structure) {
     {"VkWriteDescriptorSetAccelerationStructureKHR", 45},
     {"VkWriteDescriptorSetAccelerationStructureNV", 44},
     {"VkWriteDescriptorSetInlineUniformBlock", 39},
+    {"VkWriteIndirectExecutionSetPipelineEXT", 39},
+    {"VkWriteIndirectExecutionSetShaderEXT", 37},
     {"VkXYColorEXT", 13},
     {"VkXcbSurfaceCreateInfoKHR", 26},
     {"VkXlibSurfaceCreateInfoKHR", 27},
@@ -1702,8 +1896,11 @@ const char* String(Field field) {
     {"BType", 6},
     {"CType", 6},
     {"DType", 6},
+    {"KGranularity", 13},
     {"KSize", 6},
+    {"MGranularity", 13},
     {"MSize", 6},
+    {"NGranularity", 13},
     {"NSize", 6},
     {"ResultType", 11},
     {"a", 2},
@@ -1750,6 +1947,7 @@ const char* String(Field field) {
     {"amigoProfiling", 15},
     {"androidHardwareBufferUsage", 27},
     {"anisotropyEnable", 17},
+    {"antiLag", 8},
     {"anyHitShader", 13},
     {"apiVersion", 11},
     {"applicationNameOffset", 22},
@@ -1782,7 +1980,9 @@ const char* String(Field field) {
     {"basePipelineHandle", 19},
     {"basePipelineIndex", 18},
     {"baseTriangle", 13},
+    {"bidirectionalCompoundReferenceNameMask", 39},
     {"bidirectionalFlowSupported", 27},
+    {"binaryCount", 12},
     {"bindCount", 10},
     {"bindInfoCount", 14},
     {"bindSessionMemoryInfoCount", 27},
@@ -1790,12 +1990,15 @@ const char* String(Field field) {
     {"bindingCount", 13},
     {"bindingPoint", 13},
     {"bindingType", 12},
+    {"bipredictiveFrameSize", 22},
+    {"bipredictiveQIndex", 19},
     {"blendConstants", 15},
     {"blendEnable", 12},
     {"blendOverlap", 13},
     {"blockDimX", 10},
     {"blockDimY", 10},
     {"blockDimZ", 10},
+    {"blockTexelViewCompatibleMultipleLayers", 39},
     {"borderColor", 12},
     {"borderColorSwizzle", 19},
     {"borderColorSwizzleFromImage", 28},
@@ -1838,12 +2041,14 @@ const char* String(Field field) {
     {"clearValueCount", 16},
     {"clipped", 8},
     {"closestHitShader", 17},
+    {"clusterShadingRate", 19},
     {"clustercullingShader", 21},
     {"cmdBufLabelCount", 17},
     {"codeSize", 9},
     {"codeType", 9},
     {"codedExtent", 12},
     {"codedOffset", 12},
+    {"codedPictureAlignment", 22},
     {"collection", 11},
     {"collectionToken", 16},
     {"color", 6},
@@ -1864,18 +2069,24 @@ const char* String(Field field) {
     {"commandBuffer", 14},
     {"commandBufferCount", 19},
     {"commandBufferInfoCount", 23},
+    {"commandBufferInheritance", 25},
+    {"commandCount", 13},
     {"commandPool", 12},
     {"compactedSize", 14},
     {"compareEnable", 14},
     {"compareMask", 12},
     {"compareOp", 10},
+    {"compatibleCtbSizes", 19},
     {"compatibleHandleTypes", 22},
+    {"compatibleSuperblockSizes", 26},
     {"compilerControlFlags", 21},
     {"componentMapping", 17},
     {"components", 11},
     {"compositeAlpha", 15},
     {"compressedSize", 15},
     {"compressionControlPlaneCount", 29},
+    {"computeCapabilityMajor", 23},
+    {"computeCapabilityMinor", 23},
     {"computeDerivativeGroupLinear", 29},
     {"computeDerivativeGroupQuads", 28},
     {"computeFullSubgroups", 21},
@@ -1888,18 +2099,30 @@ const char* String(Field field) {
     {"connection", 11},
     {"connectorId", 12},
     {"consecutiveBFrameCount", 23},
+    {"consecutiveBipredictiveFrameCount", 34},
     {"conservativePointAndLineRasterization", 38},
     {"conservativeRasterizationMode", 30},
     {"conservativeRasterizationPostDepthCoverage", 43},
     {"constantAlphaColorBlendFactors", 31},
     {"constantID", 11},
+    {"constantQIndex", 15},
     {"constantQp", 11},
     {"contents", 9},
     {"context", 8},
     {"conversion", 11},
     {"cooperativeMatrix", 18},
+    {"cooperativeMatrixBlockLoads", 28},
+    {"cooperativeMatrixConversions", 29},
+    {"cooperativeMatrixFlexibleDimensions", 36},
+    {"cooperativeMatrixFlexibleDimensionsMaxDimension", 48},
+    {"cooperativeMatrixPerElementOperations", 38},
+    {"cooperativeMatrixReductions", 28},
     {"cooperativeMatrixRobustBufferAccess", 36},
     {"cooperativeMatrixSupportedStages", 33},
+    {"cooperativeMatrixTensorAddressing", 34},
+    {"cooperativeMatrixWorkgroupScope", 32},
+    {"cooperativeMatrixWorkgroupScopeMaxWorkgroupSize", 48},
+    {"cooperativeMatrixWorkgroupScopeReservedSharedMemory", 52},
     {"copyBufferAddress", 18},
     {"copyCount", 10},
     {"copyDstLayoutCount", 19},
@@ -1933,6 +2156,7 @@ const char* String(Field field) {
     {"ctbSizes", 9},
     {"cubicRangeClamp", 16},
     {"cubicWeights", 13},
+    {"cudaKernelLaunchFeatures", 25},
     {"cullMode", 9},
     {"currentDisplay", 15},
     {"currentExtent", 14},
@@ -1975,7 +2199,9 @@ const char* String(Field field) {
     {"depthBounds", 12},
     {"depthBoundsTestEnable", 22},
     {"depthClamp", 11},
+    {"depthClampControl", 18},
     {"depthClampEnable", 17},
+    {"depthClampMode", 15},
     {"depthClampZeroOne", 18},
     {"depthClipControl", 17},
     {"depthClipEnable", 16},
@@ -2031,6 +2257,8 @@ const char* String(Field field) {
     {"deviceFault", 12},
     {"deviceFaultVendorBinary", 24},
     {"deviceGeneratedCommands", 24},
+    {"deviceGeneratedCommandsMultiDrawIndirectCount", 46},
+    {"deviceGeneratedCommandsTransformFeedback", 41},
     {"deviceGeneratedCompute", 23},
     {"deviceGeneratedComputeCaptureReplay", 36},
     {"deviceGeneratedComputePipelines", 32},
@@ -2049,6 +2277,7 @@ const char* String(Field field) {
     {"deviceUUID", 11},
     {"dfb", 4},
     {"diagnosticsConfig", 18},
+    {"disableInternalCache", 21},
     {"disabledValidationCheckCount", 29},
     {"disabledValidationFeatureCount", 31},
     {"disallowMerging", 16},
@@ -2123,9 +2352,15 @@ const char* String(Field field) {
     {"dualSrcBlend", 13},
     {"duration", 9},
     {"dwAccess", 9},
+    {"dynamicGeneratedPipelineLayout", 31},
+    {"dynamicMetadataSize", 20},
     {"dynamicOffsetCount", 19},
+    {"dynamicPipelineLayout", 22},
     {"dynamicPrimitiveTopologyUnrestricted", 37},
     {"dynamicRendering", 17},
+    {"dynamicRenderingLocalRead", 26},
+    {"dynamicRenderingLocalReadDepthStencilAttachments", 49},
+    {"dynamicRenderingLocalReadMultisampledAttachments", 49},
     {"dynamicRenderingUnusedAttachments", 34},
     {"dynamicStateCount", 18},
     {"earliestPresentTime", 20},
@@ -2149,6 +2384,7 @@ const char* String(Field field) {
     {"executableIndex", 16},
     {"executionGraph", 15},
     {"executionGraphDispatchAddressAlignment", 39},
+    {"executionSetWriteCount", 23},
     {"expectDyadicTemporalLayerPattern", 33},
     {"expectDyadicTemporalSubLayerPattern", 36},
     {"exportFromImportedHandleTypes", 30},
@@ -2216,6 +2452,7 @@ const char* String(Field field) {
     {"fenceCount", 11},
     {"fieldOffsetGranularity", 23},
     {"fillModeNonSolid", 17},
+    {"filmGrainSupport", 17},
     {"filter", 7},
     {"filterCenter", 13},
     {"filterCubic", 12},
@@ -2266,6 +2503,7 @@ const char* String(Field field) {
     {"fragmentShaderPixelInterlock", 29},
     {"fragmentShaderSampleInterlock", 30},
     {"fragmentShaderShadingRateInterlock", 35},
+    {"fragmentShadingRateClampCombinerInputs", 39},
     {"fragmentShadingRateEnums", 25},
     {"fragmentShadingRateNonTrivialCombinerOps", 41},
     {"fragmentShadingRateStrictMultiplyCombiner", 42},
@@ -2279,8 +2517,10 @@ const char* String(Field field) {
     {"fragmentStoresAndAtomics", 25},
     {"frameBSize", 11},
     {"frameBoundary", 14},
+    {"frameHeaderOffset", 18},
     {"frameID", 8},
     {"frameISize", 11},
+    {"frameIndex", 11},
     {"framePSize", 11},
     {"frameRateDenominator", 21},
     {"frameRateNumerator", 19},
@@ -2300,6 +2540,7 @@ const char* String(Field field) {
     {"function", 9},
     {"g", 2},
     {"generalShader", 14},
+    {"generateObuExtensionHeader", 27},
     {"generatePrefixNalu", 19},
     {"geometry", 9},
     {"geometryCount", 14},
@@ -2312,8 +2553,11 @@ const char* String(Field field) {
     {"globalPriorityQuery", 20},
     {"gopFrameCount", 14},
     {"gopRemainingB", 14},
+    {"gopRemainingBipredictive", 25},
     {"gopRemainingI", 14},
+    {"gopRemainingIntra", 18},
     {"gopRemainingP", 14},
+    {"gopRemainingPredictive", 23},
     {"gpuRenderEndTimeUs", 19},
     {"gpuRenderStartTimeUs", 21},
     {"graphicsPipelineLibrary", 24},
@@ -2338,6 +2582,8 @@ const char* String(Field field) {
     {"hasStdPPSOverrides", 19},
     {"hasStdSPSOverrides", 19},
     {"hasStdVPSOverrides", 19},
+    {"hdmi3DSupported", 16},
+    {"hdrVivid", 9},
     {"headerSize", 11},
     {"headerVersion", 14},
     {"heapBudget", 11},
@@ -2367,6 +2613,7 @@ const char* String(Field field) {
     {"idrPeriod", 10},
     {"image", 6},
     {"image2DViewOf3D", 16},
+    {"imageAlignmentControl", 22},
     {"imageArrayLayers", 17},
     {"imageBindCount", 15},
     {"imageCaptureReplayDescriptorDataSize", 37},
@@ -2424,13 +2671,17 @@ const char* String(Field field) {
     {"indexType", 10},
     {"indexTypeCount", 15},
     {"indexTypeUint8", 15},
+    {"indirectAddress", 16},
+    {"indirectAddressSize", 20},
     {"indirectBufferOffsetAlignment", 30},
     {"indirectCommandsAddress", 24},
     {"indirectCommandsCountAddress", 29},
     {"indirectCommandsLayout", 23},
     {"indirectCopy", 13},
     {"indirectDeviceAddress", 22},
+    {"indirectExecutionSet", 21},
     {"indirectStateFlags", 19},
+    {"indirectStride", 15},
     {"info", 5},
     {"infoCount", 10},
     {"infoType", 9},
@@ -2440,6 +2691,7 @@ const char* String(Field field) {
     {"inheritedViewportScissor2D", 27},
     {"initialDataSize", 16},
     {"initialLayout", 14},
+    {"initialPipeline", 16},
     {"initialValue", 13},
     {"initialVirtualBufferSizeInMs", 29},
     {"inlineUniformBlock", 19},
@@ -2488,15 +2740,22 @@ const char* String(Field field) {
     {"integerDotProductAccumulatingSaturating8BitSignedAccelerated", 61},
     {"integerDotProductAccumulatingSaturating8BitUnsignedAccelerated", 63},
     {"intersectionShader", 19},
+    {"intraFrameSize", 15},
+    {"intraQIndex", 12},
     {"invocationMask", 15},
     {"ioSurface", 10},
     {"isPreprocessed", 15},
     {"isText", 7},
+    {"key", 4},
+    {"keyFramePeriod", 15},
+    {"keySize", 8},
     {"largePoints", 12},
     {"latencyModeEnable", 18},
     {"layer", 6},
     {"layerCount", 11},
     {"layerName", 10},
+    {"layeredAPI", 11},
+    {"layeredApiCount", 16},
     {"layeredShadingRateAttachments", 30},
     {"layers", 7},
     {"layout", 7},
@@ -2504,6 +2763,7 @@ const char* String(Field field) {
     {"ldsUsageSizeInBytes", 20},
     {"leastRepresentableValueForceUnormRepresentation", 48},
     {"legacyDithering", 16},
+    {"legacyVertexAttributes", 23},
     {"level", 6},
     {"levelCount", 11},
     {"libraryCount", 13},
@@ -2530,6 +2790,8 @@ const char* String(Field field) {
     {"magFilter", 10},
     {"maintenance4", 13},
     {"maintenance5", 13},
+    {"maintenance6", 13},
+    {"maintenance7", 13},
     {"major", 6},
     {"mapEntryCount", 14},
     {"marker", 7},
@@ -2540,6 +2802,9 @@ const char* String(Field field) {
     {"maxAnisotropy", 14},
     {"maxArrayLayers", 15},
     {"maxBPictureL0ReferenceCount", 28},
+    {"maxBidirectionalCompoundGroup1ReferenceCount", 45},
+    {"maxBidirectionalCompoundGroup2ReferenceCount", 45},
+    {"maxBidirectionalCompoundReferenceCount", 39},
     {"maxBitrate", 11},
     {"maxBlockMatchRegion", 20},
     {"maxBlockMatchWindow", 20},
@@ -2551,6 +2816,7 @@ const char* String(Field field) {
     {"maxCodedExtent", 15},
     {"maxColorAttachments", 20},
     {"maxCombinedClipAndCullDistances", 32},
+    {"maxCombinedImageSamplerDescriptorCount", 39},
     {"maxCommandBufferNestingLevel", 29},
     {"maxComputeSharedMemorySize", 27},
     {"maxComputeWorkGroupCount", 25},
@@ -2563,6 +2829,7 @@ const char* String(Field field) {
     {"maxDecompressionIndirectCount", 30},
     {"maxDepth", 9},
     {"maxDepthBounds", 15},
+    {"maxDepthClamp", 14},
     {"maxDescriptorBufferBindings", 28},
     {"maxDescriptorSetAccelerationStructures", 39},
     {"maxDescriptorSetInlineUniformBlocks", 36},
@@ -2573,6 +2840,9 @@ const char* String(Field field) {
     {"maxDescriptorSetStorageBuffersDynamic", 38},
     {"maxDescriptorSetStorageImages", 30},
     {"maxDescriptorSetSubsampledSamplers", 35},
+    {"maxDescriptorSetTotalBuffersDynamic", 36},
+    {"maxDescriptorSetTotalStorageBuffersDynamic", 43},
+    {"maxDescriptorSetTotalUniformBuffersDynamic", 43},
     {"maxDescriptorSetUniformBuffers", 31},
     {"maxDescriptorSetUniformBuffersDynamic", 38},
     {"maxDescriptorSetUpdateAfterBindAccelerationStructures", 54},
@@ -2583,6 +2853,9 @@ const char* String(Field field) {
     {"maxDescriptorSetUpdateAfterBindStorageBuffers", 46},
     {"maxDescriptorSetUpdateAfterBindStorageBuffersDynamic", 53},
     {"maxDescriptorSetUpdateAfterBindStorageImages", 45},
+    {"maxDescriptorSetUpdateAfterBindTotalBuffersDynamic", 51},
+    {"maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic", 58},
+    {"maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic", 58},
     {"maxDescriptorSetUpdateAfterBindUniformBuffers", 46},
     {"maxDescriptorSetUpdateAfterBindUniformBuffersDynamic", 53},
     {"maxDiscardRectangles", 21},
@@ -2600,8 +2873,11 @@ const char* String(Field field) {
     {"maxExecutionGraphShaderOutputNodes", 35},
     {"maxExecutionGraphShaderPayloadCount", 36},
     {"maxExecutionGraphShaderPayloadSize", 35},
+    {"maxExecutionGraphWorkgroupCount", 32},
+    {"maxExecutionGraphWorkgroups", 28},
     {"maxExtent", 10},
     {"maxExtraPrimitiveOverestimationSize", 36},
+    {"maxFPS", 7},
     {"maxFragmentCombinedOutputResources", 35},
     {"maxFragmentDensityTexelSize", 28},
     {"maxFragmentDualSrcAttachments", 30},
@@ -2634,11 +2910,14 @@ const char* String(Field field) {
     {"maxImageDimension3D", 20},
     {"maxImageDimensionCube", 22},
     {"maxImageExtent", 15},
+    {"maxIndirectCommandsIndirectStride", 34},
     {"maxIndirectCommandsStreamCount", 31},
     {"maxIndirectCommandsStreamStride", 32},
     {"maxIndirectCommandsTokenCount", 30},
     {"maxIndirectCommandsTokenOffset", 31},
+    {"maxIndirectPipelineCount", 25},
     {"maxIndirectSequenceCount", 25},
+    {"maxIndirectShaderObjectCount", 29},
     {"maxInlineUniformBlockBindings", 30},
     {"maxInlineUniformBlockSize", 26},
     {"maxInlineUniformTotalSize", 26},
@@ -2646,6 +2925,7 @@ const char* String(Field field) {
     {"maxInstances", 13},
     {"maxInterpolationOffset", 23},
     {"maxL1ReferenceCount", 20},
+    {"maxLevel", 9},
     {"maxLevelIdc", 12},
     {"maxLod", 7},
     {"maxLuminance", 13},
@@ -2672,6 +2952,7 @@ const char* String(Field field) {
     {"maxNumRegionsOfInterest", 24},
     {"maxOpacity2StateSubdivisionLevel", 33},
     {"maxOpacity4StateSubdivisionLevel", 33},
+    {"maxOperatingPoints", 19},
     {"maxOutputClusterCount", 22},
     {"maxPPictureL0ReferenceCount", 28},
     {"maxPerSetDescriptors", 21},
@@ -2693,6 +2974,7 @@ const char* String(Field field) {
     {"maxPerStageDescriptorUpdateAfterBindUniformBuffers", 51},
     {"maxPerStageResources", 21},
     {"maxPerStageUpdateAfterBindResources", 36},
+    {"maxPipelineCount", 17},
     {"maxPipelineRayHitAttributeSize", 31},
     {"maxPipelineRayPayloadSize", 26},
     {"maxPipelineRayRecursionDepth", 29},
@@ -2701,13 +2983,18 @@ const char* String(Field field) {
     {"maxPrimitiveCount", 18},
     {"maxPushConstantsSize", 21},
     {"maxPushDescriptors", 19},
+    {"maxQIndex", 10},
+    {"maxQIndexDelta", 15},
     {"maxQp", 6},
+    {"maxQpDelta", 11},
     {"maxQualityLevels", 17},
+    {"maxQuantizationMapExtent", 25},
     {"maxRateControlLayers", 21},
     {"maxRayDispatchInvocationCount", 30},
     {"maxRayHitAttributeSize", 23},
     {"maxRayRecursionDepth", 21},
     {"maxRecursionDepth", 18},
+    {"maxRenderPassStripes", 21},
     {"maxResourceDescriptorBufferBindings", 36},
     {"maxResourceDescriptorBufferRange", 33},
     {"maxResourceSize", 16},
@@ -2719,12 +3006,17 @@ const char* String(Field field) {
     {"maxSamplerDescriptorBufferRange", 32},
     {"maxSamplerLodBias", 18},
     {"maxScaledImageExtent", 21},
+    {"maxSequenceCount", 17},
     {"maxSequencesCount", 18},
     {"maxSets", 8},
     {"maxSgprAllocation", 18},
+    {"maxShaderCount", 15},
     {"maxShaderGroupStride", 21},
+    {"maxSingleReferenceCount", 24},
+    {"maxSize", 8},
     {"maxSliceCount", 14},
     {"maxSliceSegmentCount", 21},
+    {"maxSpatialLayerCount", 21},
     {"maxSrcExtent", 13},
     {"maxSrcPosition", 15},
     {"maxStdPPSCount", 15},
@@ -2756,6 +3048,7 @@ const char* String(Field field) {
     {"maxTexelBufferElements", 23},
     {"maxTexelGatherOffset", 21},
     {"maxTexelOffset", 15},
+    {"maxTileSize", 12},
     {"maxTiles", 9},
     {"maxTimelineSemaphoreValueDifference", 36},
     {"maxTransformFeedbackBufferDataSize", 35},
@@ -2765,6 +3058,8 @@ const char* String(Field field) {
     {"maxTransformFeedbackStreamDataSize", 35},
     {"maxTransformFeedbackStreams", 28},
     {"maxTriangleCount", 17},
+    {"maxUnidirectionalCompoundGroup1ReferenceCount", 46},
+    {"maxUnidirectionalCompoundReferenceCount", 40},
     {"maxUniformBufferRange", 22},
     {"maxUpdateAfterBindDescriptorsInAllPools", 40},
     {"maxVariableDescriptorCount", 27},
@@ -2786,6 +3081,7 @@ const char* String(Field field) {
     {"maxX", 5},
     {"maxY", 5},
     {"maxZ", 5},
+    {"maximumRequestedAlignment", 26},
     {"memory", 7},
     {"memoryBarrierCount", 19},
     {"memoryBindIndex", 16},
@@ -2794,6 +3090,8 @@ const char* String(Field field) {
     {"memoryHeapCount", 16},
     {"memoryHeaps", 12},
     {"memoryImageHeight", 18},
+    {"memoryMapPlaced", 16},
+    {"memoryMapRangePlaced", 21},
     {"memoryObjectId", 15},
     {"memoryOffset", 13},
     {"memoryPriority", 15},
@@ -2806,6 +3104,8 @@ const char* String(Field field) {
     {"memoryTypeCount", 16},
     {"memoryTypeIndex", 16},
     {"memoryTypes", 12},
+    {"memoryUnmapReserve", 19},
+    {"meshAndTaskShaderDerivatives", 29},
     {"meshOutputPerPrimitiveGranularity", 34},
     {"meshOutputPerVertexGranularity", 31},
     {"meshShader", 11},
@@ -2831,6 +3131,7 @@ const char* String(Field field) {
     {"minCodedExtent", 15},
     {"minDepth", 9},
     {"minDepthBounds", 15},
+    {"minDepthClamp", 14},
     {"minDstExtent", 13},
     {"minDstPosition", 15},
     {"minFilter", 10},
@@ -2846,12 +3147,17 @@ const char* String(Field field) {
     {"minLod", 7},
     {"minLuminance", 13},
     {"minMemoryMapAlignment", 22},
+    {"minPlacedMemoryMapAlignment", 28},
+    {"minQIndex", 10},
+    {"minQIndexDelta", 15},
     {"minQp", 6},
+    {"minQpDelta", 11},
     {"minSampleShading", 17},
     {"minScaledImageExtent", 21},
     {"minSequencesCountBufferOffsetAlignment", 39},
     {"minSequencesIndexBufferOffsetAlignment", 39},
     {"minSgprAllocation", 18},
+    {"minSize", 8},
     {"minSrcExtent", 13},
     {"minSrcPosition", 15},
     {"minStorageBufferOffsetAlignment", 32},
@@ -2859,6 +3165,7 @@ const char* String(Field field) {
     {"minTexelBufferOffsetAlignment", 30},
     {"minTexelGatherOffset", 21},
     {"minTexelOffset", 15},
+    {"minTileSize", 12},
     {"minUniformBufferOffsetAlignment", 32},
     {"minVertexInputBindingStrideAlignment", 37},
     {"minVgprAllocation", 18},
@@ -2906,6 +3213,7 @@ const char* String(Field field) {
     {"naluSliceEntryCount", 20},
     {"naluSliceSegmentEntryCount", 27},
     {"name", 5},
+    {"nativeUnalignedPerformance", 27},
     {"negativeOneToOne", 17},
     {"nestedCommandBuffer", 20},
     {"nestedCommandBufferRendering", 29},
@@ -2972,6 +3280,9 @@ const char* String(Field field) {
     {"pAttachments", 13},
     {"pAttributes", 12},
     {"pBeginInfo", 11},
+    {"pBinaries", 10},
+    {"pBindDescriptorBufferEmbeddedSamplersInfo", 42},
+    {"pBindDescriptorSetsInfo", 24},
     {"pBindInfo", 10},
     {"pBindInfos", 11},
     {"pBindSessionMemoryInfos", 24},
@@ -2989,6 +3300,8 @@ const char* String(Field field) {
     {"pBufferMemoryBarriers", 22},
     {"pBuffers", 9},
     {"pBuildInfo", 11},
+    {"pCacheData", 11},
+    {"pCacheSize", 11},
     {"pCallableShaderBindingTable", 28},
     {"pCallback", 10},
     {"pCallbackData", 14},
@@ -3003,6 +3316,8 @@ const char* String(Field field) {
     {"pCollection", 12},
     {"pColor", 7},
     {"pColorAttachmentFormats", 24},
+    {"pColorAttachmentInputIndices", 29},
+    {"pColorAttachmentLocations", 26},
     {"pColorAttachmentSamples", 24},
     {"pColorAttachments", 18},
     {"pColorBlendAdvanced", 20},
@@ -3056,6 +3371,8 @@ const char* String(Field field) {
     {"pDependencyInfos", 17},
     {"pDepthAttachment", 17},
     {"pDepthBiasInfo", 15},
+    {"pDepthClampRange", 17},
+    {"pDepthInputAttachmentIndex", 27},
     {"pDepthStencil", 14},
     {"pDepthStencilAttachment", 24},
     {"pDepthStencilResolveAttachment", 31},
@@ -3089,6 +3406,7 @@ const char* String(Field field) {
     {"pDrivers", 9},
     {"pDrmFormatModifierProperties", 29},
     {"pDrmFormatModifiers", 20},
+    {"pDynamicMetadata", 17},
     {"pDynamicOffsets", 16},
     {"pDynamicState", 14},
     {"pDynamicStates", 15},
@@ -3104,6 +3422,8 @@ const char* String(Field field) {
     {"pExecutableCount", 17},
     {"pExecutableInfo", 16},
     {"pExecuteInfo", 13},
+    {"pExecutionSet", 14},
+    {"pExecutionSetWrites", 20},
     {"pExternalBufferInfo", 20},
     {"pExternalBufferProperties", 26},
     {"pExternalFenceInfo", 19},
@@ -3161,24 +3481,29 @@ const char* String(Field field) {
     {"pImportSemaphoreFdInfo", 23},
     {"pImportSemaphoreWin32HandleInfo", 32},
     {"pImportSemaphoreZirconHandleInfo", 33},
+    {"pIndexBuffer", 13},
     {"pIndexInfo", 11},
     {"pIndexTypeValues", 17},
     {"pIndexTypes", 12},
     {"pIndirectCommandsLayout", 24},
     {"pIndirectDeviceAddresses", 25},
+    {"pIndirectExecutionSet", 22},
     {"pIndirectStrides", 17},
     {"pInfo", 6},
     {"pInfoSize", 10},
     {"pInfos", 7},
     {"pInheritanceInfo", 17},
     {"pInitialData", 13},
+    {"pInitialShaders", 16},
     {"pInitializeInfo", 16},
     {"pInputAssemblyState", 20},
     {"pInputAttachmentImage", 22},
+    {"pInputAttachmentIndexInfo", 26},
     {"pInputAttachments", 18},
     {"pInstance", 10},
     {"pInternalRepresentationCount", 29},
     {"pInternalRepresentations", 25},
+    {"pKeysAndDataInfo", 17},
     {"pLabelInfo", 11},
     {"pLabelName", 11},
     {"pLatencyMarkerInfo", 19},
@@ -3186,12 +3511,14 @@ const char* String(Field field) {
     {"pLayer", 7},
     {"pLayerName", 11},
     {"pLayerPrefix", 13},
+    {"pLayeredApis", 13},
     {"pLayers", 8},
     {"pLayout", 8},
     {"pLayoutSizeInBytes", 19},
     {"pLibraries", 11},
     {"pLibraryInfo", 13},
     {"pLibraryInterface", 18},
+    {"pLocationInfo", 14},
     {"pMapEntries", 12},
     {"pMarkerInfo", 12},
     {"pMarkerName", 12},
@@ -3249,13 +3576,21 @@ const char* String(Field field) {
     {"pPhysicalDeviceGroupProperties", 31},
     {"pPhysicalDevices", 17},
     {"pPictureResource", 17},
+    {"pPipelineBinaries", 18},
+    {"pPipelineBinaryData", 20},
+    {"pPipelineBinaryDataSize", 24},
+    {"pPipelineBinaryKey", 19},
+    {"pPipelineBinaryKeys", 20},
     {"pPipelineCache", 15},
+    {"pPipelineCreateInfo", 20},
     {"pPipelineCreationFeedback", 26},
     {"pPipelineInfo", 14},
+    {"pPipelineKey", 13},
     {"pPipelineLayout", 16},
     {"pPipelineProperties", 20},
     {"pPipelineStageCreationFeedbacks", 32},
     {"pPipelines", 11},
+    {"pPlacedAddress", 15},
     {"pPlaneLayouts", 14},
     {"pPoolSizes", 11},
     {"pPostSubpassSampleLocations", 28},
@@ -3263,6 +3598,7 @@ const char* String(Field field) {
     {"pPresentInfo", 13},
     {"pPresentModeCount", 18},
     {"pPresentModes", 14},
+    {"pPresentationInfo", 18},
     {"pPresentationTimingCount", 25},
     {"pPresentationTimings", 21},
     {"pPreserveAttachments", 21},
@@ -3272,7 +3608,11 @@ const char* String(Field field) {
     {"pProperties", 12},
     {"pPropertiesCount", 17},
     {"pPropertyCount", 15},
+    {"pPushConstant", 14},
     {"pPushConstantRanges", 20},
+    {"pPushConstantsInfo", 19},
+    {"pPushDescriptorSetInfo", 23},
+    {"pPushDescriptorSetWithTemplateInfo", 35},
     {"pQualityLevelInfo", 18},
     {"pQualityLevelProperties", 24},
     {"pQueriedLowLatencyData", 23},
@@ -3304,6 +3644,7 @@ const char* String(Field field) {
     {"pRenderingInfo", 15},
     {"pResolveAttachments", 20},
     {"pResolveImageInfo", 18},
+    {"pResult", 8},
     {"pResults", 9},
     {"pSampleLocations", 17},
     {"pSampleLocationsInfo", 21},
@@ -3314,10 +3655,15 @@ const char* String(Field field) {
     {"pSemaphore", 11},
     {"pSemaphores", 12},
     {"pSession", 9},
+    {"pSetDescriptorBufferOffsetsInfo", 32},
     {"pSetLayout", 11},
+    {"pSetLayoutInfos", 16},
     {"pSetLayouts", 12},
+    {"pSettingName", 13},
+    {"pSettings", 10},
     {"pSetupReferenceSlot", 20},
     {"pShaderGroupCaptureReplayHandle", 32},
+    {"pShaderInfo", 12},
     {"pShaderModule", 14},
     {"pShaders", 9},
     {"pShadingRatePaletteEntries", 27},
@@ -3341,21 +3687,27 @@ const char* String(Field field) {
     {"pStages", 8},
     {"pStatisticCount", 16},
     {"pStatistics", 12},
+    {"pStdDecoderModelInfo", 21},
     {"pStdHeaderVersion", 18},
+    {"pStdOperatingPoints", 20},
     {"pStdPPSs", 9},
     {"pStdPictureInfo", 16},
     {"pStdReferenceInfo", 18},
     {"pStdSPSs", 9},
+    {"pStdSequenceHeader", 19},
     {"pStdSliceHeader", 16},
     {"pStdSliceSegmentHeader", 23},
     {"pStdVPSs", 9},
     {"pStencilAttachment", 19},
+    {"pStencilInputAttachmentIndex", 29},
     {"pStorageBuffer", 15},
     {"pStorageImage", 14},
     {"pStorageTexelBuffer", 20},
     {"pStreamStrides", 15},
     {"pStreams", 9},
     {"pStrides", 9},
+    {"pStripeInfos", 13},
+    {"pStripeSemaphoreInfos", 22},
     {"pSubmits", 9},
     {"pSubpassBeginInfo", 18},
     {"pSubpassEndInfo", 16},
@@ -3377,12 +3729,13 @@ const char* String(Field field) {
     {"pTagInfo", 9},
     {"pTessellationState", 19},
     {"pTexelBufferView", 17},
+    {"pTileOffsets", 13},
+    {"pTileSizes", 11},
     {"pTimeDomainCount", 17},
     {"pTimeDomains", 13},
     {"pTimes", 7},
     {"pTimestampInfos", 16},
     {"pTimestamps", 12},
-    {"pTimingCount", 13},
     {"pTimings", 9},
     {"pTokens", 8},
     {"pToolCount", 11},
@@ -3403,6 +3756,7 @@ const char* String(Field field) {
     {"pVertexAttributeDescriptions", 29},
     {"pVertexBindingDescriptions", 27},
     {"pVertexBindingDivisors", 23},
+    {"pVertexBuffer", 14},
     {"pVertexInfo", 12},
     {"pVertexInputState", 18},
     {"pVertexOffset", 14},
@@ -3444,6 +3798,7 @@ const char* String(Field field) {
     {"pciDevice", 10},
     {"pciDomain", 10},
     {"pciFunction", 12},
+    {"perStageDescriptorSet", 22},
     {"perViewAttributes", 18},
     {"perViewAttributesPositionXOnly", 31},
     {"perViewPositionAllComponents", 29},
@@ -3472,6 +3827,14 @@ const char* String(Field field) {
     {"pictureLayout", 14},
     {"pipeline", 9},
     {"pipelineAddress", 16},
+    {"pipelineBinaries", 17},
+    {"pipelineBinary", 15},
+    {"pipelineBinaryCompressedData", 29},
+    {"pipelineBinaryCount", 20},
+    {"pipelineBinaryInternalCache", 28},
+    {"pipelineBinaryInternalCacheControl", 35},
+    {"pipelineBinaryPrecompiledInternalCache", 39},
+    {"pipelineBinaryPrefersInternalCache", 35},
     {"pipelineBindPoint", 18},
     {"pipelineCache", 14},
     {"pipelineCacheUUID", 18},
@@ -3519,24 +3882,40 @@ const char* String(Field field) {
     {"ppUsageCounts", 14},
     {"preTransform", 13},
     {"precedingExternallyEncodedBytes", 32},
+    {"predictionMode", 15},
+    {"predictiveFrameSize", 20},
+    {"predictiveQIndex", 17},
+    {"preferredBidirectionalCompoundReferenceNameMask", 48},
     {"preferredConsecutiveBFrameCount", 32},
+    {"preferredConsecutiveBipredictiveFrameCount", 43},
+    {"preferredConstantQIndex", 24},
     {"preferredConstantQp", 20},
     {"preferredGopFrameCount", 23},
     {"preferredIdrPeriod", 19},
+    {"preferredKeyFramePeriod", 24},
+    {"preferredMaxBidirectionalCompoundGroup1ReferenceCount", 54},
+    {"preferredMaxBidirectionalCompoundGroup2ReferenceCount", 54},
+    {"preferredMaxBidirectionalCompoundReferenceCount", 48},
     {"preferredMaxL0ReferenceCount", 29},
     {"preferredMaxL1ReferenceCount", 29},
+    {"preferredMaxSingleReferenceCount", 33},
+    {"preferredMaxUnidirectionalCompoundGroup1ReferenceCount", 55},
+    {"preferredMaxUnidirectionalCompoundReferenceCount", 49},
     {"preferredRateControlFlags", 26},
     {"preferredRateControlLayerCount", 31},
     {"preferredRateControlMode", 25},
+    {"preferredSingleReferenceNameMask", 33},
     {"preferredStdEntropyCodingModeFlag", 34},
     {"preferredSubLayerCount", 23},
     {"preferredTemporalLayerCount", 28},
+    {"preferredUnidirectionalCompoundReferenceNameMask", 49},
     {"prefersCompactPrimitiveOutput", 30},
     {"prefersCompactVertexOutput", 27},
     {"prefersDedicatedAllocation", 27},
     {"prefersGopRemainingFrames", 26},
     {"prefersLocalInvocationPrimitiveOutput", 38},
     {"prefersLocalInvocationVertexOutput", 35},
+    {"preprocessAddress", 18},
     {"preprocessBuffer", 17},
     {"preprocessOffset", 17},
     {"preprocessSize", 15},
@@ -3552,11 +3931,13 @@ const char* String(Field field) {
     {"presentMask", 12},
     {"presentMode", 12},
     {"presentModeCount", 17},
+    {"presentModeFifoLatestReady", 27},
     {"presentStartTimeUs", 19},
     {"presentWait", 12},
     {"preserveAttachmentCount", 24},
     {"primaryMajor", 13},
     {"primaryMinor", 13},
+    {"primaryReferenceCdfOnly", 24},
     {"primitiveCount", 15},
     {"primitiveFragmentShadingRate", 29},
     {"primitiveFragmentShadingRateMeshShader", 39},
@@ -3588,6 +3969,7 @@ const char* String(Field field) {
     {"provokingVertexModePerPipeline", 31},
     {"purposes", 9},
     {"pushConstantRangeCount", 23},
+    {"pushDescriptor", 15},
     {"pushconstantOffset", 19},
     {"pushconstantPipelineLayout", 27},
     {"pushconstantShaderStageFlags", 29},
@@ -3601,6 +3983,9 @@ const char* String(Field field) {
     {"quadDivergentImplicitLod", 25},
     {"quadOperationsInAllStages", 26},
     {"qualityLevel", 13},
+    {"quantizationMap", 16},
+    {"quantizationMapExtent", 22},
+    {"quantizationMapTexelSize", 25},
     {"query", 6},
     {"queryCount", 11},
     {"queryFlags", 11},
@@ -3631,6 +4016,7 @@ const char* String(Field field) {
     {"rasterizationSamples", 21},
     {"rasterizationStream", 20},
     {"rasterizerDiscardEnable", 24},
+    {"rateControlGroup", 17},
     {"rateControlMode", 16},
     {"rateControlModes", 17},
     {"rayQuery", 9},
@@ -3645,6 +4031,7 @@ const char* String(Field field) {
     {"rayTracingPipelineTraceRaysIndirect", 36},
     {"rayTracingPipelineTraceRaysIndirect2", 37},
     {"rayTracingPositionFetch", 24},
+    {"rayTracingValidation", 21},
     {"rayTraversalPrimitiveCulling", 29},
     {"raygenShaderBindingOffset", 26},
     {"raygenShaderBindingTableBuffer", 31},
@@ -3656,17 +4043,21 @@ const char* String(Field field) {
     {"rectangularLines", 17},
     {"reductionMode", 14},
     {"reference", 10},
+    {"referenceNameSlotIndices", 25},
     {"referencePictureFormat", 23},
     {"referenceSlotCount", 19},
     {"refreshDuration", 16},
     {"refreshRate", 12},
     {"regionCount", 12},
+    {"relaxedLineRasterization", 25},
     {"releaseCount", 13},
     {"remoteDeviceIndex", 18},
     {"renderArea", 11},
     {"renderMajor", 12},
     {"renderMinor", 12},
     {"renderPass", 11},
+    {"renderPassStripeGranularity", 28},
+    {"renderPassStriped", 18},
     {"renderSubmitEndTimeUs", 22},
     {"renderSubmitStartTimeUs", 24},
     {"renderpass", 11},
@@ -3694,6 +4085,7 @@ const char* String(Field field) {
     {"robustBufferAccess", 19},
     {"robustBufferAccess2", 20},
     {"robustBufferAccessUpdateAfterBind", 34},
+    {"robustFragmentShadingRateAttachmentAccess", 42},
     {"robustImageAccess", 18},
     {"robustImageAccess2", 19},
     {"robustStorageBufferAccessSizeAlignment", 39},
@@ -3742,20 +4134,25 @@ const char* String(Field field) {
     {"saturatingAccumulation", 23},
     {"scalarBlockLayout", 18},
     {"scalingBehavior", 16},
+    {"schedulingControls", 19},
+    {"schedulingControlsFlags", 24},
     {"scissorCount", 13},
     {"scope", 6},
     {"scratch", 8},
     {"scratchData", 12},
     {"scratchMemUsageInBytes", 23},
     {"scratchOffset", 14},
+    {"scratchSize", 12},
     {"screenBufferImport", 19},
     {"screenUsage", 12},
     {"selectableCubicWeights", 23},
     {"semaphore", 10},
     {"semaphoreCount", 15},
     {"semaphoreType", 14},
+    {"separateDepthStencilAttachmentAccess", 37},
     {"separateDepthStencilLayouts", 28},
     {"separateStencilMaskRef", 23},
+    {"sequenceCountAddress", 21},
     {"sequencesCount", 15},
     {"sequencesCountBuffer", 21},
     {"sequencesCountOffset", 21},
@@ -3765,6 +4162,7 @@ const char* String(Field field) {
     {"set", 4},
     {"setCount", 9},
     {"setLayoutCount", 15},
+    {"settingCount", 13},
     {"sgprAllocationGranularity", 26},
     {"sgprsPerSimd", 13},
     {"shader", 7},
@@ -3786,6 +4184,7 @@ const char* String(Field field) {
     {"shaderCoreCount", 16},
     {"shaderCoreFeatures", 19},
     {"shaderCoreMask", 15},
+    {"shaderCount", 12},
     {"shaderCullDistance", 19},
     {"shaderDemoteToHelperInvocation", 31},
     {"shaderDenormFlushToZeroFloat16", 31},
@@ -3799,8 +4198,11 @@ const char* String(Field field) {
     {"shaderEarlyAndLateFragmentTests", 32},
     {"shaderEngineCount", 18},
     {"shaderEnqueue", 14},
+    {"shaderExpectAssume", 19},
     {"shaderFloat16", 14},
+    {"shaderFloat16VectorAtomics", 27},
     {"shaderFloat64", 14},
+    {"shaderFloatControls2", 21},
     {"shaderGroupBaseAlignment", 25},
     {"shaderGroupHandleAlignment", 27},
     {"shaderGroupHandleCaptureReplaySize", 35},
@@ -3818,12 +4220,18 @@ const char* String(Field field) {
     {"shaderInt8", 11},
     {"shaderIntegerDotProduct", 24},
     {"shaderIntegerFunctions2", 24},
+    {"shaderMaximalReconvergence", 27},
+    {"shaderMeshEnqueue", 18},
     {"shaderModule", 13},
     {"shaderModuleIdentifier", 23},
     {"shaderModuleIdentifierAlgorithmUUID", 36},
     {"shaderObject", 13},
     {"shaderOutputLayer", 18},
     {"shaderOutputViewportIndex", 26},
+    {"shaderQuadControl", 18},
+    {"shaderRawAccessChains", 22},
+    {"shaderRelaxedExtendedInstruction", 33},
+    {"shaderReplicatedComposites", 27},
     {"shaderResourceMinLod", 21},
     {"shaderResourceResidency", 24},
     {"shaderRoundingModeRTEFloat16", 29},
@@ -3853,6 +4261,7 @@ const char* String(Field field) {
     {"shaderSignedZeroInfNanPreserveFloat64", 38},
     {"shaderStage", 12},
     {"shaderStageMask", 16},
+    {"shaderStages", 13},
     {"shaderStorageBufferArrayDynamicIndexing", 40},
     {"shaderStorageBufferArrayNonUniformIndexing", 43},
     {"shaderStorageBufferArrayNonUniformIndexingNative", 49},
@@ -3867,6 +4276,8 @@ const char* String(Field field) {
     {"shaderStorageTexelBufferArrayNonUniformIndexing", 48},
     {"shaderSubgroupClock", 20},
     {"shaderSubgroupExtendedTypes", 28},
+    {"shaderSubgroupRotate", 21},
+    {"shaderSubgroupRotateClustered", 30},
     {"shaderSubgroupUniformControlFlow", 33},
     {"shaderTerminateInvocation", 26},
     {"shaderTessellationAndGeometryPointSize", 39},
@@ -3905,7 +4316,9 @@ const char* String(Field field) {
     {"simEndTimeUs", 13},
     {"simStartTimeUs", 15},
     {"simdPerComputeUnit", 19},
+    {"singleReferenceNameMask", 24},
     {"size", 5},
+    {"sizeGranularity", 16},
     {"sliceCount", 11},
     {"sliceOffset", 12},
     {"sliceSegmentCount", 18},
@@ -3960,10 +4373,13 @@ const char* String(Field field) {
     {"stageMask", 10},
     {"stages", 7},
     {"standardSampleLocations", 24},
+    {"stateCommandBuffer", 19},
     {"staticInstance", 15},
     {"stdHeaderVersion", 17},
+    {"stdOperatingPointCount", 23},
     {"stdPPSCount", 12},
     {"stdPPSId", 9},
+    {"stdProfile", 11},
     {"stdProfileIdc", 14},
     {"stdSPSCount", 12},
     {"stdSPSId", 9},
@@ -3980,6 +4396,7 @@ const char* String(Field field) {
     {"stencilStoreOp", 15},
     {"stencilTestEnable", 18},
     {"stencilUsage", 13},
+    {"stereoType", 11},
     {"stippledBresenhamLines", 23},
     {"stippledLineEnable", 19},
     {"stippledRectangularLines", 25},
@@ -4003,6 +4420,9 @@ const char* String(Field field) {
     {"streamDescriptor", 17},
     {"strictLines", 12},
     {"stride", 7},
+    {"stripeArea", 11},
+    {"stripeInfoCount", 16},
+    {"stripeSemaphoreInfoCount", 25},
     {"subLayerCount", 14},
     {"subPixelInterpolationOffsetBits", 32},
     {"subPixelPrecisionBits", 22},
@@ -4032,6 +4452,7 @@ const char* String(Field field) {
     {"suggestedYChromaOffset", 23},
     {"suggestedYcbcrModel", 20},
     {"suggestedYcbcrRange", 20},
+    {"superblockSizes", 16},
     {"supersampleFragmentShadingRates", 32},
     {"supported", 10},
     {"supportedAlpha", 15},
@@ -4039,6 +4460,11 @@ const char* String(Field field) {
     {"supportedDepthResolveModes", 27},
     {"supportedEncodeFeedbackFlags", 29},
     {"supportedHintGridSizes", 23},
+    {"supportedImageAlignmentMask", 28},
+    {"supportedIndirectCommandsInputModes", 36},
+    {"supportedIndirectCommandsShaderStages", 38},
+    {"supportedIndirectCommandsShaderStagesPipelineBinding", 53},
+    {"supportedIndirectCommandsShaderStagesShaderBinding", 51},
     {"supportedOperations", 20},
     {"supportedOutputGridSizes", 25},
     {"supportedPresentGravityX", 25},
@@ -4050,6 +4476,7 @@ const char* String(Field field) {
     {"supportedSurfaceCounters", 25},
     {"supportedTransforms", 20},
     {"supportedUsageFlags", 20},
+    {"supportsNonZeroFirstInstance", 29},
     {"supportsProtected", 18},
     {"supportsTextureGatherLODBiasAMD", 32},
     {"surface", 8},
@@ -4086,6 +4513,7 @@ const char* String(Field field) {
     {"textureCompressionBC", 21},
     {"textureCompressionETC2", 23},
     {"textureSampleWeighted", 22},
+    {"tileCount", 10},
     {"tileProperties", 15},
     {"tileSize", 9},
     {"tiling", 7},
@@ -4096,6 +4524,7 @@ const char* String(Field field) {
     {"timestampCount", 15},
     {"timestampPeriod", 16},
     {"timestampValidBits", 19},
+    {"timingCount", 12},
     {"tokenCount", 11},
     {"tokenType", 10},
     {"topology", 9},
@@ -4127,6 +4556,7 @@ const char* String(Field field) {
     {"uint32", 7},
     {"uint64", 7},
     {"underlyingAPI", 14},
+    {"unidirectionalCompoundReferenceNameMask", 40},
     {"uniformAndStorageBuffer16BitAccess", 35},
     {"uniformAndStorageBuffer8BitAccess", 34},
     {"uniformBufferDescriptorSize", 28},
@@ -4138,14 +4568,19 @@ const char* String(Field field) {
     {"unit", 5},
     {"unnormalizedCoordinates", 24},
     {"update", 7},
+    {"updateRange", 12},
     {"updateScratchSize", 18},
     {"updateSequenceCount", 20},
     {"usage", 6},
     {"usageCountsCount", 17},
+    {"use64bitTexturing", 18},
     {"useGopRemainingFrames", 22},
     {"useMaxFrameSize", 16},
+    {"useMaxLevel", 12},
     {"useMaxLevelIdc", 15},
+    {"useMaxQIndex", 13},
     {"useMaxQp", 9},
+    {"useMinQIndex", 13},
     {"useMinQp", 9},
     {"uuid", 5},
     {"validationCache", 16},
@@ -4153,6 +4588,7 @@ const char* String(Field field) {
     {"value32", 8},
     {"value64", 8},
     {"valueBool", 10},
+    {"valueCount", 11},
     {"valueFloat", 11},
     {"valueString", 12},
     {"variableMultisampleRate", 24},
@@ -4169,6 +4605,7 @@ const char* String(Field field) {
     {"vertexAttributeDescriptionCount", 32},
     {"vertexAttributeInstanceRateDivisor", 35},
     {"vertexAttributeInstanceRateZeroDivisor", 39},
+    {"vertexAttributeRobustness", 26},
     {"vertexBindingDescriptionCount", 30},
     {"vertexBindingDivisorCount", 26},
     {"vertexBindingUnit", 18},
@@ -4186,6 +4623,9 @@ const char* String(Field field) {
     {"videoCodecOperation", 20},
     {"videoCodecOperations", 21},
     {"videoContentHints", 18},
+    {"videoEncodeAV1", 15},
+    {"videoEncodeQuantizationMap", 27},
+    {"videoMaintenance1", 18},
     {"videoSession", 13},
     {"videoSessionParameters", 23},
     {"videoSessionParametersTemplate", 31},
@@ -4222,6 +4662,7 @@ const char* String(Field field) {
     {"window", 7},
     {"windowCompareMode", 18},
     {"windowExtent", 13},
+    {"workgroupInvocations", 21},
     {"workgroupMemoryExplicitLayout", 30},
     {"workgroupMemoryExplicitLayout16BitAccess", 41},
     {"workgroupMemoryExplicitLayout8BitAccess", 40},
@@ -4246,6 +4687,690 @@ const char* String(Field field) {
     {"zirconHandle", 13},
     };
     return table[(int)field].data();
+}
+
+const char* String(Enum value) {
+    static const std::string_view table[] = {
+    {"INVALID_EMPTY", 15}, // Enum::Empty
+    {"VkAccelerationStructureBuildTypeKHR", 36},
+    {"VkAccelerationStructureCompatibilityKHR", 40},
+    {"VkAccelerationStructureMemoryRequirementsTypeNV", 48},
+    {"VkAccelerationStructureMotionInstanceTypeNV", 44},
+    {"VkAccelerationStructureTypeKHR", 31},
+    {"VkAntiLagModeAMD", 17},
+    {"VkAntiLagStageAMD", 18},
+    {"VkAttachmentLoadOp", 19},
+    {"VkAttachmentStoreOp", 20},
+    {"VkBlendFactor", 14},
+    {"VkBlendOp", 10},
+    {"VkBlendOverlapEXT", 18},
+    {"VkBlockMatchWindowCompareModeQCOM", 34},
+    {"VkBorderColor", 14},
+    {"VkBuildAccelerationStructureModeKHR", 36},
+    {"VkBuildMicromapModeEXT", 23},
+    {"VkChromaLocation", 17},
+    {"VkCoarseSampleOrderTypeNV", 26},
+    {"VkColorSpaceKHR", 16},
+    {"VkCommandBufferLevel", 21},
+    {"VkCompareOp", 12},
+    {"VkComponentSwizzle", 19},
+    {"VkComponentTypeKHR", 19},
+    {"VkConservativeRasterizationModeEXT", 35},
+    {"VkCopyAccelerationStructureModeKHR", 35},
+    {"VkCopyMicromapModeEXT", 22},
+    {"VkCoverageModulationModeNV", 27},
+    {"VkCoverageReductionModeNV", 26},
+    {"VkCubicFilterWeightsQCOM", 25},
+    {"VkDebugReportObjectTypeEXT", 27},
+    {"VkDepthBiasRepresentationEXT", 29},
+    {"VkDepthClampModeEXT", 20},
+    {"VkDescriptorType", 17},
+    {"VkDescriptorUpdateTemplateType", 31},
+    {"VkDeviceAddressBindingTypeEXT", 30},
+    {"VkDeviceEventTypeEXT", 21},
+    {"VkDeviceFaultAddressTypeEXT", 28},
+    {"VkDeviceFaultVendorBinaryHeaderVersionEXT", 42},
+    {"VkDeviceMemoryReportEventTypeEXT", 33},
+    {"VkDirectDriverLoadingModeLUNARG", 32},
+    {"VkDiscardRectangleModeEXT", 26},
+    {"VkDisplacementMicromapFormatNV", 31},
+    {"VkDisplayEventTypeEXT", 22},
+    {"VkDisplayPowerStateEXT", 23},
+    {"VkDisplaySurfaceStereoTypeNV", 29},
+    {"VkDriverId", 11},
+    {"VkDynamicState", 15},
+    {"VkFilter", 9},
+    {"VkFormat", 9},
+    {"VkFragmentShadingRateCombinerOpKHR", 35},
+    {"VkFragmentShadingRateNV", 24},
+    {"VkFragmentShadingRateTypeNV", 28},
+    {"VkFrontFace", 12},
+    {"VkFullScreenExclusiveEXT", 25},
+    {"VkGeometryTypeKHR", 18},
+    {"VkImageLayout", 14},
+    {"VkImageTiling", 14},
+    {"VkImageType", 12},
+    {"VkImageViewType", 16},
+    {"VkIndexType", 12},
+    {"VkIndirectCommandsTokenTypeEXT", 31},
+    {"VkIndirectCommandsTokenTypeNV", 30},
+    {"VkIndirectExecutionSetInfoTypeEXT", 34},
+    {"VkInternalAllocationType", 25},
+    {"VkLatencyMarkerNV", 18},
+    {"VkLayerSettingTypeEXT", 22},
+    {"VkLayeredDriverUnderlyingApiMSFT", 33},
+    {"VkLineRasterizationMode", 24},
+    {"VkLogicOp", 10},
+    {"VkMemoryOverallocationBehaviorAMD", 34},
+    {"VkMicromapTypeEXT", 18},
+    {"VkObjectType", 13},
+    {"VkOpacityMicromapFormatEXT", 27},
+    {"VkOpacityMicromapSpecialIndexEXT", 33},
+    {"VkOpticalFlowPerformanceLevelNV", 32},
+    {"VkOpticalFlowSessionBindingPointNV", 35},
+    {"VkOutOfBandQueueTypeNV", 23},
+    {"VkPerformanceConfigurationTypeINTEL", 36},
+    {"VkPerformanceCounterScopeKHR", 29},
+    {"VkPerformanceCounterStorageKHR", 31},
+    {"VkPerformanceCounterUnitKHR", 28},
+    {"VkPerformanceOverrideTypeINTEL", 31},
+    {"VkPerformanceParameterTypeINTEL", 32},
+    {"VkPerformanceValueTypeINTEL", 28},
+    {"VkPhysicalDeviceLayeredApiKHR", 30},
+    {"VkPhysicalDeviceType", 21},
+    {"VkPipelineBindPoint", 20},
+    {"VkPipelineCacheHeaderVersion", 29},
+    {"VkPipelineExecutableStatisticFormatKHR", 39},
+    {"VkPipelineRobustnessBufferBehavior", 35},
+    {"VkPipelineRobustnessImageBehavior", 34},
+    {"VkPointClippingBehavior", 24},
+    {"VkPolygonMode", 14},
+    {"VkPresentModeKHR", 17},
+    {"VkPrimitiveTopology", 20},
+    {"VkProvokingVertexModeEXT", 25},
+    {"VkQueryPoolSamplingModeINTEL", 29},
+    {"VkQueryResultStatusKHR", 23},
+    {"VkQueryType", 12},
+    {"VkQueueGlobalPriority", 22},
+    {"VkRasterizationOrderAMD", 24},
+    {"VkRayTracingInvocationReorderModeNV", 36},
+    {"VkRayTracingShaderGroupTypeKHR", 31},
+    {"VkResult", 9},
+    {"VkSamplerAddressMode", 21},
+    {"VkSamplerMipmapMode", 20},
+    {"VkSamplerReductionMode", 23},
+    {"VkSamplerYcbcrModelConversion", 30},
+    {"VkSamplerYcbcrRange", 20},
+    {"VkScopeKHR", 11},
+    {"VkSemaphoreType", 16},
+    {"VkShaderCodeTypeEXT", 20},
+    {"VkShaderFloatControlsIndependence", 34},
+    {"VkShaderGroupShaderKHR", 23},
+    {"VkShaderInfoTypeAMD", 20},
+    {"VkShadingRatePaletteEntryNV", 28},
+    {"VkSharingMode", 14},
+    {"VkStencilOp", 12},
+    {"VkStructureType", 16},
+    {"VkSubpassContents", 18},
+    {"VkSubpassMergeStatusEXT", 24},
+    {"VkSystemAllocationScope", 24},
+    {"VkTessellationDomainOrigin", 27},
+    {"VkTimeDomainKHR", 16},
+    {"VkValidationCacheHeaderVersionEXT", 34},
+    {"VkValidationCheckEXT", 21},
+    {"VkValidationFeatureDisableEXT", 30},
+    {"VkValidationFeatureEnableEXT", 29},
+    {"VkVendorId", 11},
+    {"VkVertexInputRate", 18},
+    {"VkVideoEncodeAV1PredictionModeKHR", 34},
+    {"VkVideoEncodeAV1RateControlGroupKHR", 36},
+    {"VkVideoEncodeTuningModeKHR", 27},
+    {"VkViewportCoordinateSwizzleNV", 30},
+    };
+    return table[(int)value].data();
+}
+
+const char* String(FlagBitmask value) {
+    static const std::string_view table[] = {
+    {"INVALID_EMPTY", 15}, // FlagBitmask::Empty
+    {"VkAccelerationStructureCreateFlagBitsKHR", 41},
+    {"VkAccessFlagBits", 17},
+    {"VkAccessFlagBits2", 18},
+    {"VkAcquireProfilingLockFlagBitsKHR", 34},
+    {"VkAttachmentDescriptionFlagBits", 32},
+    {"VkBufferCreateFlagBits", 23},
+    {"VkBufferUsageFlagBits", 22},
+    {"VkBufferUsageFlagBits2", 23},
+    {"VkBuildAccelerationStructureFlagBitsKHR", 40},
+    {"VkBuildMicromapFlagBitsEXT", 27},
+    {"VkColorComponentFlagBits", 25},
+    {"VkCommandBufferResetFlagBits", 29},
+    {"VkCommandBufferUsageFlagBits", 29},
+    {"VkCommandPoolCreateFlagBits", 28},
+    {"VkCommandPoolResetFlagBits", 27},
+    {"VkCompositeAlphaFlagBitsKHR", 28},
+    {"VkConditionalRenderingFlagBitsEXT", 34},
+    {"VkCullModeFlagBits", 19},
+    {"VkDebugReportFlagBitsEXT", 25},
+    {"VkDebugUtilsMessageSeverityFlagBitsEXT", 39},
+    {"VkDebugUtilsMessageTypeFlagBitsEXT", 35},
+    {"VkDependencyFlagBits", 21},
+    {"VkDescriptorBindingFlagBits", 28},
+    {"VkDescriptorPoolCreateFlagBits", 31},
+    {"VkDescriptorSetLayoutCreateFlagBits", 36},
+    {"VkDeviceAddressBindingFlagBitsEXT", 34},
+    {"VkDeviceDiagnosticsConfigFlagBitsNV", 36},
+    {"VkDeviceGroupPresentModeFlagBitsKHR", 36},
+    {"VkDeviceQueueCreateFlagBits", 28},
+    {"VkDisplayPlaneAlphaFlagBitsKHR", 31},
+    {"VkEventCreateFlagBits", 22},
+    {"VkExportMetalObjectTypeFlagBitsEXT", 35},
+    {"VkExternalFenceFeatureFlagBits", 31},
+    {"VkExternalFenceHandleTypeFlagBits", 34},
+    {"VkExternalMemoryFeatureFlagBits", 32},
+    {"VkExternalMemoryFeatureFlagBitsNV", 34},
+    {"VkExternalMemoryHandleTypeFlagBits", 35},
+    {"VkExternalMemoryHandleTypeFlagBitsNV", 37},
+    {"VkExternalSemaphoreFeatureFlagBits", 35},
+    {"VkExternalSemaphoreHandleTypeFlagBits", 38},
+    {"VkFenceCreateFlagBits", 22},
+    {"VkFenceImportFlagBits", 22},
+    {"VkFormatFeatureFlagBits", 24},
+    {"VkFormatFeatureFlagBits2", 25},
+    {"VkFrameBoundaryFlagBitsEXT", 27},
+    {"VkFramebufferCreateFlagBits", 28},
+    {"VkGeometryFlagBitsKHR", 22},
+    {"VkGeometryInstanceFlagBitsKHR", 30},
+    {"VkGraphicsPipelineLibraryFlagBitsEXT", 37},
+    {"VkHostImageCopyFlagBits", 24},
+    {"VkImageAspectFlagBits", 22},
+    {"VkImageCompressionFixedRateFlagBitsEXT", 39},
+    {"VkImageCompressionFlagBitsEXT", 30},
+    {"VkImageConstraintsInfoFlagBitsFUCHSIA", 38},
+    {"VkImageCreateFlagBits", 22},
+    {"VkImageUsageFlagBits", 21},
+    {"VkImageViewCreateFlagBits", 26},
+    {"VkIndirectCommandsInputModeFlagBitsEXT", 39},
+    {"VkIndirectCommandsLayoutUsageFlagBitsEXT", 41},
+    {"VkIndirectCommandsLayoutUsageFlagBitsNV", 40},
+    {"VkIndirectStateFlagBitsNV", 26},
+    {"VkInstanceCreateFlagBits", 25},
+    {"VkMemoryAllocateFlagBits", 25},
+    {"VkMemoryDecompressionMethodFlagBitsNV", 38},
+    {"VkMemoryHeapFlagBits", 21},
+    {"VkMemoryMapFlagBits", 20},
+    {"VkMemoryPropertyFlagBits", 25},
+    {"VkMemoryUnmapFlagBits", 22},
+    {"VkMicromapCreateFlagBitsEXT", 28},
+    {"VkOpticalFlowExecuteFlagBitsNV", 31},
+    {"VkOpticalFlowGridSizeFlagBitsNV", 32},
+    {"VkOpticalFlowSessionCreateFlagBitsNV", 37},
+    {"VkOpticalFlowUsageFlagBitsNV", 29},
+    {"VkPeerMemoryFeatureFlagBits", 28},
+    {"VkPerformanceCounterDescriptionFlagBitsKHR", 43},
+    {"VkPhysicalDeviceSchedulingControlsFlagBitsARM", 46},
+    {"VkPipelineCacheCreateFlagBits", 30},
+    {"VkPipelineColorBlendStateCreateFlagBits", 40},
+    {"VkPipelineCompilerControlFlagBitsAMD", 37},
+    {"VkPipelineCreateFlagBits", 25},
+    {"VkPipelineCreateFlagBits2", 26},
+    {"VkPipelineCreationFeedbackFlagBits", 35},
+    {"VkPipelineDepthStencilStateCreateFlagBits", 42},
+    {"VkPipelineLayoutCreateFlagBits", 31},
+    {"VkPipelineShaderStageCreateFlagBits", 36},
+    {"VkPipelineStageFlagBits", 24},
+    {"VkPipelineStageFlagBits2", 25},
+    {"VkPresentGravityFlagBitsEXT", 28},
+    {"VkPresentScalingFlagBitsEXT", 28},
+    {"VkQueryControlFlagBits", 23},
+    {"VkQueryPipelineStatisticFlagBits", 33},
+    {"VkQueryResultFlagBits", 22},
+    {"VkQueueFlagBits", 16},
+    {"VkRenderPassCreateFlagBits", 27},
+    {"VkRenderingFlagBits", 20},
+    {"VkResolveModeFlagBits", 22},
+    {"VkSampleCountFlagBits", 22},
+    {"VkSamplerCreateFlagBits", 24},
+    {"VkSemaphoreImportFlagBits", 26},
+    {"VkSemaphoreWaitFlagBits", 24},
+    {"VkShaderCorePropertiesFlagBitsAMD", 34},
+    {"VkShaderCreateFlagBitsEXT", 26},
+    {"VkShaderStageFlagBits", 22},
+    {"VkSparseImageFormatFlagBits", 28},
+    {"VkSparseMemoryBindFlagBits", 27},
+    {"VkStencilFaceFlagBits", 22},
+    {"VkSubgroupFeatureFlagBits", 26},
+    {"VkSubmitFlagBits", 17},
+    {"VkSubpassDescriptionFlagBits", 29},
+    {"VkSurfaceCounterFlagBitsEXT", 28},
+    {"VkSurfaceTransformFlagBitsKHR", 30},
+    {"VkSwapchainCreateFlagBitsKHR", 29},
+    {"VkToolPurposeFlagBits", 22},
+    {"VkVideoCapabilityFlagBitsKHR", 29},
+    {"VkVideoChromaSubsamplingFlagBitsKHR", 36},
+    {"VkVideoCodecOperationFlagBitsKHR", 33},
+    {"VkVideoCodingControlFlagBitsKHR", 32},
+    {"VkVideoComponentBitDepthFlagBitsKHR", 36},
+    {"VkVideoDecodeCapabilityFlagBitsKHR", 35},
+    {"VkVideoDecodeH264PictureLayoutFlagBitsKHR", 42},
+    {"VkVideoDecodeUsageFlagBitsKHR", 30},
+    {"VkVideoEncodeAV1CapabilityFlagBitsKHR", 38},
+    {"VkVideoEncodeAV1RateControlFlagBitsKHR", 39},
+    {"VkVideoEncodeAV1StdFlagBitsKHR", 31},
+    {"VkVideoEncodeAV1SuperblockSizeFlagBitsKHR", 42},
+    {"VkVideoEncodeCapabilityFlagBitsKHR", 35},
+    {"VkVideoEncodeContentFlagBitsKHR", 32},
+    {"VkVideoEncodeFeedbackFlagBitsKHR", 33},
+    {"VkVideoEncodeFlagBitsKHR", 25},
+    {"VkVideoEncodeH264CapabilityFlagBitsKHR", 39},
+    {"VkVideoEncodeH264RateControlFlagBitsKHR", 40},
+    {"VkVideoEncodeH264StdFlagBitsKHR", 32},
+    {"VkVideoEncodeH265CapabilityFlagBitsKHR", 39},
+    {"VkVideoEncodeH265CtbSizeFlagBitsKHR", 36},
+    {"VkVideoEncodeH265RateControlFlagBitsKHR", 40},
+    {"VkVideoEncodeH265StdFlagBitsKHR", 32},
+    {"VkVideoEncodeH265TransformBlockSizeFlagBitsKHR", 47},
+    {"VkVideoEncodeRateControlModeFlagBitsKHR", 40},
+    {"VkVideoEncodeUsageFlagBitsKHR", 30},
+    {"VkVideoSessionCreateFlagBitsKHR", 32},
+    {"VkVideoSessionParametersCreateFlagBitsKHR", 42},
+    };
+    return table[(int)value].data();
+}
+
+const char* String(Extension extension) {
+    static const std::string_view table[] = {
+    {"INVALID_EMPTY", 15}, // Extension::Empty
+    {"VK_AMDX_shader_enqueue", 23},
+    {"VK_AMD_anti_lag", 16},
+    {"VK_AMD_buffer_marker", 21},
+    {"VK_AMD_device_coherent_memory", 30},
+    {"VK_AMD_display_native_hdr", 26},
+    {"VK_AMD_draw_indirect_count", 27},
+    {"VK_AMD_gcn_shader", 18},
+    {"VK_AMD_gpu_shader_half_float", 29},
+    {"VK_AMD_gpu_shader_int16", 24},
+    {"VK_AMD_memory_overallocation_behavior", 38},
+    {"VK_AMD_mixed_attachment_samples", 32},
+    {"VK_AMD_negative_viewport_height", 32},
+    {"VK_AMD_pipeline_compiler_control", 33},
+    {"VK_AMD_rasterization_order", 27},
+    {"VK_AMD_shader_ballot", 21},
+    {"VK_AMD_shader_core_properties", 30},
+    {"VK_AMD_shader_core_properties2", 31},
+    {"VK_AMD_shader_early_and_late_fragment_tests", 44},
+    {"VK_AMD_shader_explicit_vertex_parameter", 40},
+    {"VK_AMD_shader_fragment_mask", 28},
+    {"VK_AMD_shader_image_load_store_lod", 35},
+    {"VK_AMD_shader_info", 19},
+    {"VK_AMD_shader_trinary_minmax", 29},
+    {"VK_AMD_texture_gather_bias_lod", 31},
+    {"VK_ANDROID_external_format_resolve", 35},
+    {"VK_ANDROID_external_memory_android_hardware_buffer", 51},
+    {"VK_ARM_rasterization_order_attachment_access", 45},
+    {"VK_ARM_render_pass_striped", 27},
+    {"VK_ARM_scheduling_controls", 27},
+    {"VK_ARM_shader_core_builtins", 28},
+    {"VK_ARM_shader_core_properties", 30},
+    {"VK_EXT_4444_formats", 20},
+    {"VK_EXT_acquire_drm_display", 27},
+    {"VK_EXT_acquire_xlib_display", 28},
+    {"VK_EXT_astc_decode_mode", 24},
+    {"VK_EXT_attachment_feedback_loop_dynamic_state", 46},
+    {"VK_EXT_attachment_feedback_loop_layout", 39},
+    {"VK_EXT_blend_operation_advanced", 32},
+    {"VK_EXT_border_color_swizzle", 28},
+    {"VK_EXT_buffer_device_address", 29},
+    {"VK_EXT_calibrated_timestamps", 29},
+    {"VK_EXT_color_write_enable", 26},
+    {"VK_EXT_conditional_rendering", 29},
+    {"VK_EXT_conservative_rasterization", 34},
+    {"VK_EXT_custom_border_color", 27},
+    {"VK_EXT_debug_marker", 20},
+    {"VK_EXT_debug_report", 20},
+    {"VK_EXT_debug_utils", 19},
+    {"VK_EXT_depth_bias_control", 26},
+    {"VK_EXT_depth_clamp_control", 27},
+    {"VK_EXT_depth_clamp_zero_one", 28},
+    {"VK_EXT_depth_clip_control", 26},
+    {"VK_EXT_depth_clip_enable", 25},
+    {"VK_EXT_depth_range_unrestricted", 32},
+    {"VK_EXT_descriptor_buffer", 25},
+    {"VK_EXT_descriptor_indexing", 27},
+    {"VK_EXT_device_address_binding_report", 37},
+    {"VK_EXT_device_fault", 20},
+    {"VK_EXT_device_generated_commands", 33},
+    {"VK_EXT_device_memory_report", 28},
+    {"VK_EXT_direct_mode_display", 27},
+    {"VK_EXT_directfb_surface", 24},
+    {"VK_EXT_discard_rectangles", 26},
+    {"VK_EXT_display_control", 23},
+    {"VK_EXT_display_surface_counter", 31},
+    {"VK_EXT_dynamic_rendering_unused_attachments", 44},
+    {"VK_EXT_extended_dynamic_state", 30},
+    {"VK_EXT_extended_dynamic_state2", 31},
+    {"VK_EXT_extended_dynamic_state3", 31},
+    {"VK_EXT_external_memory_acquire_unmodified", 42},
+    {"VK_EXT_external_memory_dma_buf", 31},
+    {"VK_EXT_external_memory_host", 28},
+    {"VK_EXT_filter_cubic", 20},
+    {"VK_EXT_fragment_density_map", 28},
+    {"VK_EXT_fragment_density_map2", 29},
+    {"VK_EXT_fragment_shader_interlock", 33},
+    {"VK_EXT_frame_boundary", 22},
+    {"VK_EXT_full_screen_exclusive", 29},
+    {"VK_EXT_global_priority", 23},
+    {"VK_EXT_global_priority_query", 29},
+    {"VK_EXT_graphics_pipeline_library", 33},
+    {"VK_EXT_hdr_metadata", 20},
+    {"VK_EXT_headless_surface", 24},
+    {"VK_EXT_host_image_copy", 23},
+    {"VK_EXT_host_query_reset", 24},
+    {"VK_EXT_image_2d_view_of_3d", 27},
+    {"VK_EXT_image_compression_control", 33},
+    {"VK_EXT_image_compression_control_swapchain", 43},
+    {"VK_EXT_image_drm_format_modifier", 33},
+    {"VK_EXT_image_robustness", 24},
+    {"VK_EXT_image_sliced_view_of_3d", 31},
+    {"VK_EXT_image_view_min_lod", 26},
+    {"VK_EXT_index_type_uint8", 24},
+    {"VK_EXT_inline_uniform_block", 28},
+    {"VK_EXT_layer_settings", 22},
+    {"VK_EXT_legacy_dithering", 24},
+    {"VK_EXT_legacy_vertex_attributes", 32},
+    {"VK_EXT_line_rasterization", 26},
+    {"VK_EXT_load_store_op_none", 26},
+    {"VK_EXT_map_memory_placed", 25},
+    {"VK_EXT_memory_budget", 21},
+    {"VK_EXT_memory_priority", 23},
+    {"VK_EXT_mesh_shader", 19},
+    {"VK_EXT_metal_objects", 21},
+    {"VK_EXT_metal_surface", 21},
+    {"VK_EXT_multi_draw", 18},
+    {"VK_EXT_multisampled_render_to_single_sampled", 45},
+    {"VK_EXT_mutable_descriptor_type", 31},
+    {"VK_EXT_nested_command_buffer", 29},
+    {"VK_EXT_non_seamless_cube_map", 29},
+    {"VK_EXT_opacity_micromap", 24},
+    {"VK_EXT_pageable_device_local_memory", 36},
+    {"VK_EXT_pci_bus_info", 20},
+    {"VK_EXT_physical_device_drm", 27},
+    {"VK_EXT_pipeline_creation_cache_control", 39},
+    {"VK_EXT_pipeline_creation_feedback", 34},
+    {"VK_EXT_pipeline_library_group_handles", 38},
+    {"VK_EXT_pipeline_properties", 27},
+    {"VK_EXT_pipeline_protected_access", 33},
+    {"VK_EXT_pipeline_robustness", 27},
+    {"VK_EXT_post_depth_coverage", 27},
+    {"VK_EXT_present_mode_fifo_latest_ready", 38},
+    {"VK_EXT_primitive_topology_list_restart", 39},
+    {"VK_EXT_primitives_generated_query", 34},
+    {"VK_EXT_private_data", 20},
+    {"VK_EXT_provoking_vertex", 24},
+    {"VK_EXT_queue_family_foreign", 28},
+    {"VK_EXT_rasterization_order_attachment_access", 45},
+    {"VK_EXT_rgba10x6_formats", 24},
+    {"VK_EXT_robustness2", 19},
+    {"VK_EXT_sample_locations", 24},
+    {"VK_EXT_sampler_filter_minmax", 29},
+    {"VK_EXT_scalar_block_layout", 27},
+    {"VK_EXT_separate_stencil_usage", 30},
+    {"VK_EXT_shader_atomic_float", 27},
+    {"VK_EXT_shader_atomic_float2", 28},
+    {"VK_EXT_shader_demote_to_helper_invocation", 42},
+    {"VK_EXT_shader_image_atomic_int64", 33},
+    {"VK_EXT_shader_module_identifier", 32},
+    {"VK_EXT_shader_object", 21},
+    {"VK_EXT_shader_replicated_composites", 36},
+    {"VK_EXT_shader_stencil_export", 29},
+    {"VK_EXT_shader_subgroup_ballot", 30},
+    {"VK_EXT_shader_subgroup_vote", 28},
+    {"VK_EXT_shader_tile_image", 25},
+    {"VK_EXT_shader_viewport_index_layer", 35},
+    {"VK_EXT_subgroup_size_control", 29},
+    {"VK_EXT_subpass_merge_feedback", 30},
+    {"VK_EXT_surface_maintenance1", 28},
+    {"VK_EXT_swapchain_colorspace", 28},
+    {"VK_EXT_swapchain_maintenance1", 30},
+    {"VK_EXT_texel_buffer_alignment", 30},
+    {"VK_EXT_texture_compression_astc_hdr", 36},
+    {"VK_EXT_tooling_info", 20},
+    {"VK_EXT_transform_feedback", 26},
+    {"VK_EXT_validation_cache", 24},
+    {"VK_EXT_validation_features", 27},
+    {"VK_EXT_validation_flags", 24},
+    {"VK_EXT_vertex_attribute_divisor", 32},
+    {"VK_EXT_vertex_attribute_robustness", 35},
+    {"VK_EXT_vertex_input_dynamic_state", 34},
+    {"VK_EXT_ycbcr_2plane_444_formats", 32},
+    {"VK_EXT_ycbcr_image_arrays", 26},
+    {"VK_FUCHSIA_buffer_collection", 29},
+    {"VK_FUCHSIA_external_memory", 27},
+    {"VK_FUCHSIA_external_semaphore", 30},
+    {"VK_FUCHSIA_imagepipe_surface", 29},
+    {"VK_GGP_frame_token", 19},
+    {"VK_GGP_stream_descriptor_surface", 33},
+    {"VK_GOOGLE_decorate_string", 26},
+    {"VK_GOOGLE_display_timing", 25},
+    {"VK_GOOGLE_hlsl_functionality1", 30},
+    {"VK_GOOGLE_surfaceless_query", 28},
+    {"VK_GOOGLE_user_type", 20},
+    {"VK_HUAWEI_cluster_culling_shader", 33},
+    {"VK_HUAWEI_hdr_vivid", 20},
+    {"VK_HUAWEI_invocation_mask", 26},
+    {"VK_HUAWEI_subpass_shading", 26},
+    {"VK_IMG_filter_cubic", 20},
+    {"VK_IMG_format_pvrtc", 20},
+    {"VK_IMG_relaxed_line_rasterization", 34},
+    {"VK_INTEL_performance_query", 27},
+    {"VK_INTEL_shader_integer_functions2", 35},
+    {"VK_KHR_16bit_storage", 21},
+    {"VK_KHR_8bit_storage", 20},
+    {"VK_KHR_acceleration_structure", 30},
+    {"VK_KHR_android_surface", 23},
+    {"VK_KHR_bind_memory2", 20},
+    {"VK_KHR_buffer_device_address", 29},
+    {"VK_KHR_calibrated_timestamps", 29},
+    {"VK_KHR_compute_shader_derivatives", 34},
+    {"VK_KHR_cooperative_matrix", 26},
+    {"VK_KHR_copy_commands2", 22},
+    {"VK_KHR_create_renderpass2", 26},
+    {"VK_KHR_dedicated_allocation", 28},
+    {"VK_KHR_deferred_host_operations", 32},
+    {"VK_KHR_depth_stencil_resolve", 29},
+    {"VK_KHR_descriptor_update_template", 34},
+    {"VK_KHR_device_group", 20},
+    {"VK_KHR_device_group_creation", 29},
+    {"VK_KHR_display", 15},
+    {"VK_KHR_display_swapchain", 25},
+    {"VK_KHR_draw_indirect_count", 27},
+    {"VK_KHR_driver_properties", 25},
+    {"VK_KHR_dynamic_rendering", 25},
+    {"VK_KHR_dynamic_rendering_local_read", 36},
+    {"VK_KHR_external_fence", 22},
+    {"VK_KHR_external_fence_capabilities", 35},
+    {"VK_KHR_external_fence_fd", 25},
+    {"VK_KHR_external_fence_win32", 28},
+    {"VK_KHR_external_memory", 23},
+    {"VK_KHR_external_memory_capabilities", 36},
+    {"VK_KHR_external_memory_fd", 26},
+    {"VK_KHR_external_memory_win32", 29},
+    {"VK_KHR_external_semaphore", 26},
+    {"VK_KHR_external_semaphore_capabilities", 39},
+    {"VK_KHR_external_semaphore_fd", 29},
+    {"VK_KHR_external_semaphore_win32", 32},
+    {"VK_KHR_format_feature_flags2", 29},
+    {"VK_KHR_fragment_shader_barycentric", 35},
+    {"VK_KHR_fragment_shading_rate", 29},
+    {"VK_KHR_get_display_properties2", 31},
+    {"VK_KHR_get_memory_requirements2", 32},
+    {"VK_KHR_get_physical_device_properties2", 39},
+    {"VK_KHR_get_surface_capabilities2", 33},
+    {"VK_KHR_global_priority", 23},
+    {"VK_KHR_image_format_list", 25},
+    {"VK_KHR_imageless_framebuffer", 29},
+    {"VK_KHR_incremental_present", 27},
+    {"VK_KHR_index_type_uint8", 24},
+    {"VK_KHR_line_rasterization", 26},
+    {"VK_KHR_load_store_op_none", 26},
+    {"VK_KHR_maintenance1", 20},
+    {"VK_KHR_maintenance2", 20},
+    {"VK_KHR_maintenance3", 20},
+    {"VK_KHR_maintenance4", 20},
+    {"VK_KHR_maintenance5", 20},
+    {"VK_KHR_maintenance6", 20},
+    {"VK_KHR_maintenance7", 20},
+    {"VK_KHR_map_memory2", 19},
+    {"VK_KHR_multiview", 17},
+    {"VK_KHR_performance_query", 25},
+    {"VK_KHR_pipeline_binary", 23},
+    {"VK_KHR_pipeline_executable_properties", 38},
+    {"VK_KHR_pipeline_library", 24},
+    {"VK_KHR_portability_enumeration", 31},
+    {"VK_KHR_portability_subset", 26},
+    {"VK_KHR_present_id", 18},
+    {"VK_KHR_present_wait", 20},
+    {"VK_KHR_push_descriptor", 23},
+    {"VK_KHR_ray_query", 17},
+    {"VK_KHR_ray_tracing_maintenance1", 32},
+    {"VK_KHR_ray_tracing_pipeline", 28},
+    {"VK_KHR_ray_tracing_position_fetch", 34},
+    {"VK_KHR_relaxed_block_layout", 28},
+    {"VK_KHR_sampler_mirror_clamp_to_edge", 36},
+    {"VK_KHR_sampler_ycbcr_conversion", 32},
+    {"VK_KHR_separate_depth_stencil_layouts", 38},
+    {"VK_KHR_shader_atomic_int64", 27},
+    {"VK_KHR_shader_clock", 20},
+    {"VK_KHR_shader_draw_parameters", 30},
+    {"VK_KHR_shader_expect_assume", 28},
+    {"VK_KHR_shader_float16_int8", 27},
+    {"VK_KHR_shader_float_controls", 29},
+    {"VK_KHR_shader_float_controls2", 30},
+    {"VK_KHR_shader_integer_dot_product", 34},
+    {"VK_KHR_shader_maximal_reconvergence", 36},
+    {"VK_KHR_shader_non_semantic_info", 32},
+    {"VK_KHR_shader_quad_control", 27},
+    {"VK_KHR_shader_relaxed_extended_instruction", 43},
+    {"VK_KHR_shader_subgroup_extended_types", 38},
+    {"VK_KHR_shader_subgroup_rotate", 30},
+    {"VK_KHR_shader_subgroup_uniform_control_flow", 44},
+    {"VK_KHR_shader_terminate_invocation", 35},
+    {"VK_KHR_shared_presentable_image", 32},
+    {"VK_KHR_spirv_1_4", 17},
+    {"VK_KHR_storage_buffer_storage_class", 36},
+    {"VK_KHR_surface", 15},
+    {"VK_KHR_surface_protected_capabilities", 38},
+    {"VK_KHR_swapchain", 17},
+    {"VK_KHR_swapchain_mutable_format", 32},
+    {"VK_KHR_synchronization2", 24},
+    {"VK_KHR_timeline_semaphore", 26},
+    {"VK_KHR_uniform_buffer_standard_layout", 38},
+    {"VK_KHR_variable_pointers", 25},
+    {"VK_KHR_vertex_attribute_divisor", 32},
+    {"VK_KHR_video_decode_av1", 24},
+    {"VK_KHR_video_decode_h264", 25},
+    {"VK_KHR_video_decode_h265", 25},
+    {"VK_KHR_video_decode_queue", 26},
+    {"VK_KHR_video_encode_av1", 24},
+    {"VK_KHR_video_encode_h264", 25},
+    {"VK_KHR_video_encode_h265", 25},
+    {"VK_KHR_video_encode_quantization_map", 37},
+    {"VK_KHR_video_encode_queue", 26},
+    {"VK_KHR_video_maintenance1", 26},
+    {"VK_KHR_video_queue", 19},
+    {"VK_KHR_vulkan_memory_model", 27},
+    {"VK_KHR_wayland_surface", 23},
+    {"VK_KHR_win32_keyed_mutex", 25},
+    {"VK_KHR_win32_surface", 21},
+    {"VK_KHR_workgroup_memory_explicit_layout", 40},
+    {"VK_KHR_xcb_surface", 19},
+    {"VK_KHR_xlib_surface", 20},
+    {"VK_KHR_zero_initialize_workgroup_memory", 40},
+    {"VK_LUNARG_direct_driver_loading", 32},
+    {"VK_MESA_image_alignment_control", 32},
+    {"VK_MSFT_layered_driver", 23},
+    {"VK_MVK_ios_surface", 19},
+    {"VK_MVK_macos_surface", 21},
+    {"VK_NN_vi_surface", 17},
+    {"VK_NVX_binary_import", 21},
+    {"VK_NVX_image_view_handle", 25},
+    {"VK_NVX_multiview_per_view_attributes", 37},
+    {"VK_NV_acquire_winrt_display", 28},
+    {"VK_NV_clip_space_w_scaling", 27},
+    {"VK_NV_command_buffer_inheritance", 33},
+    {"VK_NV_compute_shader_derivatives", 33},
+    {"VK_NV_cooperative_matrix", 25},
+    {"VK_NV_cooperative_matrix2", 26},
+    {"VK_NV_copy_memory_indirect", 27},
+    {"VK_NV_corner_sampled_image", 27},
+    {"VK_NV_coverage_reduction_mode", 30},
+    {"VK_NV_cuda_kernel_launch", 25},
+    {"VK_NV_dedicated_allocation", 27},
+    {"VK_NV_dedicated_allocation_image_aliasing", 42},
+    {"VK_NV_descriptor_pool_overallocation", 37},
+    {"VK_NV_device_diagnostic_checkpoints", 36},
+    {"VK_NV_device_diagnostics_config", 32},
+    {"VK_NV_device_generated_commands", 32},
+    {"VK_NV_device_generated_commands_compute", 40},
+    {"VK_NV_displacement_micromap", 28},
+    {"VK_NV_display_stereo", 21},
+    {"VK_NV_extended_sparse_address_space", 36},
+    {"VK_NV_external_memory", 22},
+    {"VK_NV_external_memory_capabilities", 35},
+    {"VK_NV_external_memory_rdma", 27},
+    {"VK_NV_external_memory_win32", 28},
+    {"VK_NV_fill_rectangle", 21},
+    {"VK_NV_fragment_coverage_to_color", 33},
+    {"VK_NV_fragment_shader_barycentric", 34},
+    {"VK_NV_fragment_shading_rate_enums", 34},
+    {"VK_NV_framebuffer_mixed_samples", 32},
+    {"VK_NV_geometry_shader_passthrough", 34},
+    {"VK_NV_glsl_shader", 18},
+    {"VK_NV_inherited_viewport_scissor", 33},
+    {"VK_NV_linear_color_attachment", 30},
+    {"VK_NV_low_latency", 18},
+    {"VK_NV_low_latency2", 19},
+    {"VK_NV_memory_decompression", 27},
+    {"VK_NV_mesh_shader", 18},
+    {"VK_NV_optical_flow", 19},
+    {"VK_NV_per_stage_descriptor_set", 31},
+    {"VK_NV_present_barrier", 22},
+    {"VK_NV_raw_access_chains", 24},
+    {"VK_NV_ray_tracing", 18},
+    {"VK_NV_ray_tracing_invocation_reorder", 37},
+    {"VK_NV_ray_tracing_motion_blur", 30},
+    {"VK_NV_ray_tracing_validation", 29},
+    {"VK_NV_representative_fragment_test", 35},
+    {"VK_NV_sample_mask_override_coverage", 36},
+    {"VK_NV_scissor_exclusive", 24},
+    {"VK_NV_shader_atomic_float16_vector", 35},
+    {"VK_NV_shader_image_footprint", 29},
+    {"VK_NV_shader_sm_builtins", 25},
+    {"VK_NV_shader_subgroup_partitioned", 34},
+    {"VK_NV_shading_rate_image", 25},
+    {"VK_NV_viewport_array2", 22},
+    {"VK_NV_viewport_swizzle", 23},
+    {"VK_NV_win32_keyed_mutex", 24},
+    {"VK_QCOM_filter_cubic_clamp", 27},
+    {"VK_QCOM_filter_cubic_weights", 29},
+    {"VK_QCOM_fragment_density_map_offset", 36},
+    {"VK_QCOM_image_processing", 25},
+    {"VK_QCOM_image_processing2", 26},
+    {"VK_QCOM_multiview_per_view_render_areas", 40},
+    {"VK_QCOM_multiview_per_view_viewports", 37},
+    {"VK_QCOM_render_pass_shader_resolve", 35},
+    {"VK_QCOM_render_pass_store_ops", 30},
+    {"VK_QCOM_render_pass_transform", 30},
+    {"VK_QCOM_rotated_copy_commands", 30},
+    {"VK_QCOM_tile_properties", 24},
+    {"VK_QCOM_ycbcr_degamma", 22},
+    {"VK_QNX_external_memory_screen_buffer", 37},
+    {"VK_QNX_screen_surface", 22},
+    {"VK_SEC_amigo_profiling", 23},
+    {"VK_VALVE_descriptor_set_host_mapping", 37},
+    {"VK_VALVE_mutable_descriptor_type", 33},
+    };
+    return table[(int)extension].data();
 }
 
 bool IsFieldPointer(Field field) {
@@ -4277,6 +5402,9 @@ bool IsFieldPointer(Field field) {
     case Field::pAttachments:
     case Field::pAttributes:
     case Field::pBeginInfo:
+    case Field::pBinaries:
+    case Field::pBindDescriptorBufferEmbeddedSamplersInfo:
+    case Field::pBindDescriptorSetsInfo:
     case Field::pBindInfo:
     case Field::pBindInfos:
     case Field::pBindSessionMemoryInfos:
@@ -4294,6 +5422,8 @@ bool IsFieldPointer(Field field) {
     case Field::pBufferMemoryBarriers:
     case Field::pBuffers:
     case Field::pBuildInfo:
+    case Field::pCacheData:
+    case Field::pCacheSize:
     case Field::pCallableShaderBindingTable:
     case Field::pCallback:
     case Field::pCallbackData:
@@ -4308,6 +5438,8 @@ bool IsFieldPointer(Field field) {
     case Field::pCollection:
     case Field::pColor:
     case Field::pColorAttachmentFormats:
+    case Field::pColorAttachmentInputIndices:
+    case Field::pColorAttachmentLocations:
     case Field::pColorAttachmentSamples:
     case Field::pColorAttachments:
     case Field::pColorBlendAdvanced:
@@ -4361,6 +5493,8 @@ bool IsFieldPointer(Field field) {
     case Field::pDependencyInfos:
     case Field::pDepthAttachment:
     case Field::pDepthBiasInfo:
+    case Field::pDepthClampRange:
+    case Field::pDepthInputAttachmentIndex:
     case Field::pDepthStencil:
     case Field::pDepthStencilAttachment:
     case Field::pDepthStencilResolveAttachment:
@@ -4394,6 +5528,7 @@ bool IsFieldPointer(Field field) {
     case Field::pDrivers:
     case Field::pDrmFormatModifierProperties:
     case Field::pDrmFormatModifiers:
+    case Field::pDynamicMetadata:
     case Field::pDynamicOffsets:
     case Field::pDynamicState:
     case Field::pDynamicStates:
@@ -4409,6 +5544,8 @@ bool IsFieldPointer(Field field) {
     case Field::pExecutableCount:
     case Field::pExecutableInfo:
     case Field::pExecuteInfo:
+    case Field::pExecutionSet:
+    case Field::pExecutionSetWrites:
     case Field::pExternalBufferInfo:
     case Field::pExternalBufferProperties:
     case Field::pExternalFenceInfo:
@@ -4466,24 +5603,29 @@ bool IsFieldPointer(Field field) {
     case Field::pImportSemaphoreFdInfo:
     case Field::pImportSemaphoreWin32HandleInfo:
     case Field::pImportSemaphoreZirconHandleInfo:
+    case Field::pIndexBuffer:
     case Field::pIndexInfo:
     case Field::pIndexTypeValues:
     case Field::pIndexTypes:
     case Field::pIndirectCommandsLayout:
     case Field::pIndirectDeviceAddresses:
+    case Field::pIndirectExecutionSet:
     case Field::pIndirectStrides:
     case Field::pInfo:
     case Field::pInfoSize:
     case Field::pInfos:
     case Field::pInheritanceInfo:
     case Field::pInitialData:
+    case Field::pInitialShaders:
     case Field::pInitializeInfo:
     case Field::pInputAssemblyState:
     case Field::pInputAttachmentImage:
+    case Field::pInputAttachmentIndexInfo:
     case Field::pInputAttachments:
     case Field::pInstance:
     case Field::pInternalRepresentationCount:
     case Field::pInternalRepresentations:
+    case Field::pKeysAndDataInfo:
     case Field::pLabelInfo:
     case Field::pLabelName:
     case Field::pLatencyMarkerInfo:
@@ -4491,12 +5633,14 @@ bool IsFieldPointer(Field field) {
     case Field::pLayer:
     case Field::pLayerName:
     case Field::pLayerPrefix:
+    case Field::pLayeredApis:
     case Field::pLayers:
     case Field::pLayout:
     case Field::pLayoutSizeInBytes:
     case Field::pLibraries:
     case Field::pLibraryInfo:
     case Field::pLibraryInterface:
+    case Field::pLocationInfo:
     case Field::pMapEntries:
     case Field::pMarkerInfo:
     case Field::pMarkerName:
@@ -4554,13 +5698,21 @@ bool IsFieldPointer(Field field) {
     case Field::pPhysicalDeviceGroupProperties:
     case Field::pPhysicalDevices:
     case Field::pPictureResource:
+    case Field::pPipelineBinaries:
+    case Field::pPipelineBinaryData:
+    case Field::pPipelineBinaryDataSize:
+    case Field::pPipelineBinaryKey:
+    case Field::pPipelineBinaryKeys:
     case Field::pPipelineCache:
+    case Field::pPipelineCreateInfo:
     case Field::pPipelineCreationFeedback:
     case Field::pPipelineInfo:
+    case Field::pPipelineKey:
     case Field::pPipelineLayout:
     case Field::pPipelineProperties:
     case Field::pPipelineStageCreationFeedbacks:
     case Field::pPipelines:
+    case Field::pPlacedAddress:
     case Field::pPlaneLayouts:
     case Field::pPoolSizes:
     case Field::pPostSubpassSampleLocations:
@@ -4568,6 +5720,7 @@ bool IsFieldPointer(Field field) {
     case Field::pPresentInfo:
     case Field::pPresentModeCount:
     case Field::pPresentModes:
+    case Field::pPresentationInfo:
     case Field::pPresentationTimingCount:
     case Field::pPresentationTimings:
     case Field::pPreserveAttachments:
@@ -4577,7 +5730,11 @@ bool IsFieldPointer(Field field) {
     case Field::pProperties:
     case Field::pPropertiesCount:
     case Field::pPropertyCount:
+    case Field::pPushConstant:
     case Field::pPushConstantRanges:
+    case Field::pPushConstantsInfo:
+    case Field::pPushDescriptorSetInfo:
+    case Field::pPushDescriptorSetWithTemplateInfo:
     case Field::pQualityLevelInfo:
     case Field::pQualityLevelProperties:
     case Field::pQueriedLowLatencyData:
@@ -4609,6 +5766,7 @@ bool IsFieldPointer(Field field) {
     case Field::pRenderingInfo:
     case Field::pResolveAttachments:
     case Field::pResolveImageInfo:
+    case Field::pResult:
     case Field::pResults:
     case Field::pSampleLocations:
     case Field::pSampleLocationsInfo:
@@ -4619,10 +5777,15 @@ bool IsFieldPointer(Field field) {
     case Field::pSemaphore:
     case Field::pSemaphores:
     case Field::pSession:
+    case Field::pSetDescriptorBufferOffsetsInfo:
     case Field::pSetLayout:
+    case Field::pSetLayoutInfos:
     case Field::pSetLayouts:
+    case Field::pSettingName:
+    case Field::pSettings:
     case Field::pSetupReferenceSlot:
     case Field::pShaderGroupCaptureReplayHandle:
+    case Field::pShaderInfo:
     case Field::pShaderModule:
     case Field::pShaders:
     case Field::pShadingRatePaletteEntries:
@@ -4646,21 +5809,27 @@ bool IsFieldPointer(Field field) {
     case Field::pStages:
     case Field::pStatisticCount:
     case Field::pStatistics:
+    case Field::pStdDecoderModelInfo:
     case Field::pStdHeaderVersion:
+    case Field::pStdOperatingPoints:
     case Field::pStdPPSs:
     case Field::pStdPictureInfo:
     case Field::pStdReferenceInfo:
     case Field::pStdSPSs:
+    case Field::pStdSequenceHeader:
     case Field::pStdSliceHeader:
     case Field::pStdSliceSegmentHeader:
     case Field::pStdVPSs:
     case Field::pStencilAttachment:
+    case Field::pStencilInputAttachmentIndex:
     case Field::pStorageBuffer:
     case Field::pStorageImage:
     case Field::pStorageTexelBuffer:
     case Field::pStreamStrides:
     case Field::pStreams:
     case Field::pStrides:
+    case Field::pStripeInfos:
+    case Field::pStripeSemaphoreInfos:
     case Field::pSubmits:
     case Field::pSubpassBeginInfo:
     case Field::pSubpassEndInfo:
@@ -4682,12 +5851,13 @@ bool IsFieldPointer(Field field) {
     case Field::pTagInfo:
     case Field::pTessellationState:
     case Field::pTexelBufferView:
+    case Field::pTileOffsets:
+    case Field::pTileSizes:
     case Field::pTimeDomainCount:
     case Field::pTimeDomains:
     case Field::pTimes:
     case Field::pTimestampInfos:
     case Field::pTimestamps:
-    case Field::pTimingCount:
     case Field::pTimings:
     case Field::pTokens:
     case Field::pToolCount:
@@ -4708,6 +5878,7 @@ bool IsFieldPointer(Field field) {
     case Field::pVertexAttributeDescriptions:
     case Field::pVertexBindingDescriptions:
     case Field::pVertexBindingDivisors:
+    case Field::pVertexBuffer:
     case Field::pVertexInfo:
     case Field::pVertexInputState:
     case Field::pVertexOffset:
@@ -4756,7 +5927,254 @@ bool IsFieldPointer(Field field) {
         return false;
     }
 }
-}  // namespace vvl
+
+Func FindAlias(Func func) {
+    switch (func) {
+    case Func::vkCmdBeginRenderingKHR:
+       return Func::vkCmdBeginRendering;
+    case Func::vkCmdEndRenderingKHR:
+       return Func::vkCmdEndRendering;
+    case Func::vkGetPhysicalDeviceFeatures2KHR:
+       return Func::vkGetPhysicalDeviceFeatures2;
+    case Func::vkGetPhysicalDeviceProperties2KHR:
+       return Func::vkGetPhysicalDeviceProperties2;
+    case Func::vkGetPhysicalDeviceFormatProperties2KHR:
+       return Func::vkGetPhysicalDeviceFormatProperties2;
+    case Func::vkGetPhysicalDeviceImageFormatProperties2KHR:
+       return Func::vkGetPhysicalDeviceImageFormatProperties2;
+    case Func::vkGetPhysicalDeviceQueueFamilyProperties2KHR:
+       return Func::vkGetPhysicalDeviceQueueFamilyProperties2;
+    case Func::vkGetPhysicalDeviceMemoryProperties2KHR:
+       return Func::vkGetPhysicalDeviceMemoryProperties2;
+    case Func::vkGetPhysicalDeviceSparseImageFormatProperties2KHR:
+       return Func::vkGetPhysicalDeviceSparseImageFormatProperties2;
+    case Func::vkGetDeviceGroupPeerMemoryFeaturesKHR:
+       return Func::vkGetDeviceGroupPeerMemoryFeatures;
+    case Func::vkCmdSetDeviceMaskKHR:
+       return Func::vkCmdSetDeviceMask;
+    case Func::vkCmdDispatchBaseKHR:
+       return Func::vkCmdDispatchBase;
+    case Func::vkTrimCommandPoolKHR:
+       return Func::vkTrimCommandPool;
+    case Func::vkEnumeratePhysicalDeviceGroupsKHR:
+       return Func::vkEnumeratePhysicalDeviceGroups;
+    case Func::vkGetPhysicalDeviceExternalBufferPropertiesKHR:
+       return Func::vkGetPhysicalDeviceExternalBufferProperties;
+    case Func::vkGetPhysicalDeviceExternalSemaphorePropertiesKHR:
+       return Func::vkGetPhysicalDeviceExternalSemaphoreProperties;
+    case Func::vkCmdPushDescriptorSetKHR:
+       return Func::vkCmdPushDescriptorSet;
+    case Func::vkCmdPushDescriptorSetWithTemplateKHR:
+       return Func::vkCmdPushDescriptorSetWithTemplate;
+    case Func::vkCreateDescriptorUpdateTemplateKHR:
+       return Func::vkCreateDescriptorUpdateTemplate;
+    case Func::vkDestroyDescriptorUpdateTemplateKHR:
+       return Func::vkDestroyDescriptorUpdateTemplate;
+    case Func::vkUpdateDescriptorSetWithTemplateKHR:
+       return Func::vkUpdateDescriptorSetWithTemplate;
+    case Func::vkCreateRenderPass2KHR:
+       return Func::vkCreateRenderPass2;
+    case Func::vkCmdBeginRenderPass2KHR:
+       return Func::vkCmdBeginRenderPass2;
+    case Func::vkCmdNextSubpass2KHR:
+       return Func::vkCmdNextSubpass2;
+    case Func::vkCmdEndRenderPass2KHR:
+       return Func::vkCmdEndRenderPass2;
+    case Func::vkGetPhysicalDeviceExternalFencePropertiesKHR:
+       return Func::vkGetPhysicalDeviceExternalFenceProperties;
+    case Func::vkGetImageMemoryRequirements2KHR:
+       return Func::vkGetImageMemoryRequirements2;
+    case Func::vkGetBufferMemoryRequirements2KHR:
+       return Func::vkGetBufferMemoryRequirements2;
+    case Func::vkGetImageSparseMemoryRequirements2KHR:
+       return Func::vkGetImageSparseMemoryRequirements2;
+    case Func::vkCreateSamplerYcbcrConversionKHR:
+       return Func::vkCreateSamplerYcbcrConversion;
+    case Func::vkDestroySamplerYcbcrConversionKHR:
+       return Func::vkDestroySamplerYcbcrConversion;
+    case Func::vkBindBufferMemory2KHR:
+       return Func::vkBindBufferMemory2;
+    case Func::vkBindImageMemory2KHR:
+       return Func::vkBindImageMemory2;
+    case Func::vkGetDescriptorSetLayoutSupportKHR:
+       return Func::vkGetDescriptorSetLayoutSupport;
+    case Func::vkCmdDrawIndirectCountKHR:
+       return Func::vkCmdDrawIndirectCount;
+    case Func::vkCmdDrawIndexedIndirectCountKHR:
+       return Func::vkCmdDrawIndexedIndirectCount;
+    case Func::vkGetSemaphoreCounterValueKHR:
+       return Func::vkGetSemaphoreCounterValue;
+    case Func::vkWaitSemaphoresKHR:
+       return Func::vkWaitSemaphores;
+    case Func::vkSignalSemaphoreKHR:
+       return Func::vkSignalSemaphore;
+    case Func::vkCmdSetRenderingAttachmentLocationsKHR:
+       return Func::vkCmdSetRenderingAttachmentLocations;
+    case Func::vkCmdSetRenderingInputAttachmentIndicesKHR:
+       return Func::vkCmdSetRenderingInputAttachmentIndices;
+    case Func::vkGetBufferDeviceAddressKHR:
+       return Func::vkGetBufferDeviceAddress;
+    case Func::vkGetBufferOpaqueCaptureAddressKHR:
+       return Func::vkGetBufferOpaqueCaptureAddress;
+    case Func::vkGetDeviceMemoryOpaqueCaptureAddressKHR:
+       return Func::vkGetDeviceMemoryOpaqueCaptureAddress;
+    case Func::vkMapMemory2KHR:
+       return Func::vkMapMemory2;
+    case Func::vkUnmapMemory2KHR:
+       return Func::vkUnmapMemory2;
+    case Func::vkCmdSetEvent2KHR:
+       return Func::vkCmdSetEvent2;
+    case Func::vkCmdResetEvent2KHR:
+       return Func::vkCmdResetEvent2;
+    case Func::vkCmdWaitEvents2KHR:
+       return Func::vkCmdWaitEvents2;
+    case Func::vkCmdPipelineBarrier2KHR:
+       return Func::vkCmdPipelineBarrier2;
+    case Func::vkCmdWriteTimestamp2KHR:
+       return Func::vkCmdWriteTimestamp2;
+    case Func::vkQueueSubmit2KHR:
+       return Func::vkQueueSubmit2;
+    case Func::vkCmdCopyBuffer2KHR:
+       return Func::vkCmdCopyBuffer2;
+    case Func::vkCmdCopyImage2KHR:
+       return Func::vkCmdCopyImage2;
+    case Func::vkCmdCopyBufferToImage2KHR:
+       return Func::vkCmdCopyBufferToImage2;
+    case Func::vkCmdCopyImageToBuffer2KHR:
+       return Func::vkCmdCopyImageToBuffer2;
+    case Func::vkCmdBlitImage2KHR:
+       return Func::vkCmdBlitImage2;
+    case Func::vkCmdResolveImage2KHR:
+       return Func::vkCmdResolveImage2;
+    case Func::vkGetDeviceBufferMemoryRequirementsKHR:
+       return Func::vkGetDeviceBufferMemoryRequirements;
+    case Func::vkGetDeviceImageMemoryRequirementsKHR:
+       return Func::vkGetDeviceImageMemoryRequirements;
+    case Func::vkGetDeviceImageSparseMemoryRequirementsKHR:
+       return Func::vkGetDeviceImageSparseMemoryRequirements;
+    case Func::vkCmdBindIndexBuffer2KHR:
+       return Func::vkCmdBindIndexBuffer2;
+    case Func::vkGetRenderingAreaGranularityKHR:
+       return Func::vkGetRenderingAreaGranularity;
+    case Func::vkGetDeviceImageSubresourceLayoutKHR:
+       return Func::vkGetDeviceImageSubresourceLayout;
+    case Func::vkGetImageSubresourceLayout2KHR:
+       return Func::vkGetImageSubresourceLayout2;
+    case Func::vkCmdSetLineStippleKHR:
+       return Func::vkCmdSetLineStipple;
+    case Func::vkCmdBindDescriptorSets2KHR:
+       return Func::vkCmdBindDescriptorSets2;
+    case Func::vkCmdPushConstants2KHR:
+       return Func::vkCmdPushConstants2;
+    case Func::vkCmdPushDescriptorSet2KHR:
+       return Func::vkCmdPushDescriptorSet2;
+    case Func::vkCmdPushDescriptorSetWithTemplate2KHR:
+       return Func::vkCmdPushDescriptorSetWithTemplate2;
+    case Func::vkCmdDrawIndirectCountAMD:
+       return Func::vkCmdDrawIndirectCount;
+    case Func::vkCmdDrawIndexedIndirectCountAMD:
+       return Func::vkCmdDrawIndexedIndirectCount;
+    case Func::vkGetRayTracingShaderGroupHandlesNV:
+       return Func::vkGetRayTracingShaderGroupHandlesKHR;
+    case Func::vkGetPhysicalDeviceCalibrateableTimeDomainsEXT:
+       return Func::vkGetPhysicalDeviceCalibrateableTimeDomainsKHR;
+    case Func::vkGetCalibratedTimestampsEXT:
+       return Func::vkGetCalibratedTimestampsKHR;
+    case Func::vkGetBufferDeviceAddressEXT:
+       return Func::vkGetBufferDeviceAddress;
+    case Func::vkGetPhysicalDeviceToolPropertiesEXT:
+       return Func::vkGetPhysicalDeviceToolProperties;
+    case Func::vkCmdSetLineStippleEXT:
+       return Func::vkCmdSetLineStipple;
+    case Func::vkResetQueryPoolEXT:
+       return Func::vkResetQueryPool;
+    case Func::vkCmdSetCullModeEXT:
+       return Func::vkCmdSetCullMode;
+    case Func::vkCmdSetFrontFaceEXT:
+       return Func::vkCmdSetFrontFace;
+    case Func::vkCmdSetPrimitiveTopologyEXT:
+       return Func::vkCmdSetPrimitiveTopology;
+    case Func::vkCmdSetViewportWithCountEXT:
+       return Func::vkCmdSetViewportWithCount;
+    case Func::vkCmdSetScissorWithCountEXT:
+       return Func::vkCmdSetScissorWithCount;
+    case Func::vkCmdBindVertexBuffers2EXT:
+       return Func::vkCmdBindVertexBuffers2;
+    case Func::vkCmdSetDepthTestEnableEXT:
+       return Func::vkCmdSetDepthTestEnable;
+    case Func::vkCmdSetDepthWriteEnableEXT:
+       return Func::vkCmdSetDepthWriteEnable;
+    case Func::vkCmdSetDepthCompareOpEXT:
+       return Func::vkCmdSetDepthCompareOp;
+    case Func::vkCmdSetDepthBoundsTestEnableEXT:
+       return Func::vkCmdSetDepthBoundsTestEnable;
+    case Func::vkCmdSetStencilTestEnableEXT:
+       return Func::vkCmdSetStencilTestEnable;
+    case Func::vkCmdSetStencilOpEXT:
+       return Func::vkCmdSetStencilOp;
+    case Func::vkCopyMemoryToImageEXT:
+       return Func::vkCopyMemoryToImage;
+    case Func::vkCopyImageToMemoryEXT:
+       return Func::vkCopyImageToMemory;
+    case Func::vkCopyImageToImageEXT:
+       return Func::vkCopyImageToImage;
+    case Func::vkTransitionImageLayoutEXT:
+       return Func::vkTransitionImageLayout;
+    case Func::vkGetImageSubresourceLayout2EXT:
+       return Func::vkGetImageSubresourceLayout2;
+    case Func::vkCreatePrivateDataSlotEXT:
+       return Func::vkCreatePrivateDataSlot;
+    case Func::vkDestroyPrivateDataSlotEXT:
+       return Func::vkDestroyPrivateDataSlot;
+    case Func::vkSetPrivateDataEXT:
+       return Func::vkSetPrivateData;
+    case Func::vkGetPrivateDataEXT:
+       return Func::vkGetPrivateData;
+    case Func::vkCmdSetRasterizerDiscardEnableEXT:
+       return Func::vkCmdSetRasterizerDiscardEnable;
+    case Func::vkCmdSetDepthBiasEnableEXT:
+       return Func::vkCmdSetDepthBiasEnable;
+    case Func::vkCmdSetPrimitiveRestartEnableEXT:
+       return Func::vkCmdSetPrimitiveRestartEnable;
+
+    default:
+        break;
+    }
+    return func;
+}
 // clang-format on
+
+std::string String(const Extensions& extensions) {
+    std::stringstream out;
+    for (size_t i = 0; i < extensions.size(); i++) {
+        out << String(extensions[i]);
+        if (i + 1 != extensions.size()) {
+            out << " or ";
+        }
+    }
+    return out.str();
+}
+
+std::string String(const Requirement& requirement) {
+    if (requirement.extension == Extension::Empty) {
+        APIVersion api_version(static_cast<uint32_t>(requirement.version));
+        return StringAPIVersion(api_version);
+    } else {
+        return String(requirement.extension);
+    }
+}
+
+std::string String(const Requirements& requirements) {
+    std::stringstream out;
+    for (size_t i = 0; i < requirements.size(); i++) {
+        out << String(requirements[i]);
+        if (i + 1 != requirements.size()) {
+            out << " or ";
+        }
+    }
+    return out.str();
+}
+
+}  // namespace vvl
 
 // NOLINTEND
