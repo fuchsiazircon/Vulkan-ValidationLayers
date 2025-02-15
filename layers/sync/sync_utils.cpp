@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2019-2023 Valve Corporation
- * Copyright (c) 2019-2023 LunarG, Inc.
+ * Copyright (c) 2019-2025 Valve Corporation
+ * Copyright (c) 2019-2025 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,43 +19,50 @@
 #include "generated/enum_flag_bits.h"
 
 namespace sync_utils {
-static constexpr uint32_t kNumPipelineStageBits = sizeof(VkPipelineStageFlags2KHR) * 8;
+static constexpr uint32_t kNumPipelineStageBits = sizeof(VkPipelineStageFlags2) * 8;
 
-VkPipelineStageFlags2KHR DisabledPipelineStages(const DeviceFeatures &features) {
-    VkPipelineStageFlags2KHR result = 0;
-    if (!features.core.geometryShader) {
+VkPipelineStageFlags2 DisabledPipelineStages(const DeviceFeatures &features, const DeviceExtensions& device_extensions) {
+    VkPipelineStageFlags2 result = 0;
+    if (!features.geometryShader) {
         result |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
     }
-    if (!features.core.tessellationShader) {
+    if (!features.tessellationShader) {
         result |= VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
     }
-    if (!features.conditional_rendering_features.conditionalRendering) {
+    if (!features.conditionalRendering) {
         result |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
     }
-    if (!features.fragment_density_map_features.fragmentDensityMap) {
+    if (!features.fragmentDensityMap) {
         result |= VK_PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT_EXT;
     }
-    if (!features.transform_feedback_features.transformFeedback) {
+    if (!features.transformFeedback) {
         result |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
     }
-    if (!features.mesh_shader_features.meshShader) {
+    if (!features.meshShader) {
         result |= VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
     }
-    if (!features.mesh_shader_features.taskShader) {
+    if (!features.taskShader) {
         result |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT;
     }
-    if (!features.fragment_shading_rate_features.attachmentFragmentShadingRate &&
-        !features.shading_rate_image_features.shadingRateImage) {
+    if (!features.attachmentFragmentShadingRate && !features.shadingRateImage) {
         result |= VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
     }
+    if (!features.subpassShading) {
+        result |= VK_PIPELINE_STAGE_2_SUBPASS_SHADER_BIT_HUAWEI;
+    }
+    if (!features.invocationMask) {
+        result |= VK_PIPELINE_STAGE_2_INVOCATION_MASK_BIT_HUAWEI;
+    }
+    if (!IsExtEnabled(device_extensions.vk_nv_ray_tracing) && !features.rayTracingPipeline) {
+        result |= VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR;
+    }
     // TODO: VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
-    // TODO: VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR
     return result;
 }
 
-VkPipelineStageFlags2KHR ExpandPipelineStages(VkPipelineStageFlags2KHR stage_mask, VkQueueFlags queue_flags,
-                                              const VkPipelineStageFlags2KHR disabled_feature_mask) {
-    VkPipelineStageFlags2KHR expanded = stage_mask;
+VkPipelineStageFlags2 ExpandPipelineStages(VkPipelineStageFlags2 stage_mask, VkQueueFlags queue_flags,
+                                           const VkPipelineStageFlags2 disabled_feature_mask) {
+    VkPipelineStageFlags2 expanded = stage_mask;
 
     if (VK_PIPELINE_STAGE_ALL_COMMANDS_BIT & stage_mask) {
         expanded &= ~VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -73,49 +80,44 @@ VkPipelineStageFlags2KHR ExpandPipelineStages(VkPipelineStageFlags2KHR stage_mas
         expanded |=
             syncAllCommandStagesByQueueFlags().at(VK_QUEUE_GRAPHICS_BIT) & ~disabled_feature_mask & ~VK_PIPELINE_STAGE_HOST_BIT;
     }
-    if (VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT_KHR & stage_mask) {
-        expanded &= ~VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT_KHR;
-        expanded |= VK_PIPELINE_STAGE_2_COPY_BIT_KHR | VK_PIPELINE_STAGE_2_RESOLVE_BIT_KHR | VK_PIPELINE_STAGE_2_BLIT_BIT_KHR |
-                    VK_PIPELINE_STAGE_2_CLEAR_BIT_KHR;
+    if (VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT & stage_mask) {
+        expanded &= ~VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        expanded |= kAllTransferExpandBits;
     }
-    if (VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT_KHR & stage_mask) {
-        expanded &= ~VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT_KHR;
-        expanded |= VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT_KHR;
+    if (VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT & stage_mask) {
+        expanded &= ~VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
+        expanded |= VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
     }
-    if (VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT_KHR & stage_mask) {
-        expanded &= ~VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT_KHR;
-        expanded |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT_KHR |
-                    VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT_KHR;
+    if (VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT & stage_mask) {
+        expanded &= ~VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT;
+        expanded |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
+                    VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT;
     }
 
     return expanded;
 }
 
-static const auto kShaderReadExpandBits =
-    VK_ACCESS_2_UNIFORM_READ_BIT_KHR | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT_KHR | VK_ACCESS_2_SHADER_STORAGE_READ_BIT_KHR;
-static const auto kShaderWriteExpandBits = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT_KHR;
+VkAccessFlags2 ExpandAccessFlags(VkAccessFlags2 access_mask) {
+    VkAccessFlags2 expanded = access_mask;
 
-VkAccessFlags2KHR ExpandAccessFlags(VkAccessFlags2KHR access_mask) {
-    VkAccessFlags2KHR expanded = access_mask;
-
-    if (VK_ACCESS_2_SHADER_READ_BIT_KHR & access_mask) {
-        expanded = expanded & ~VK_ACCESS_2_SHADER_READ_BIT_KHR;
+    if (VK_ACCESS_2_SHADER_READ_BIT & access_mask) {
+        expanded = expanded & ~VK_ACCESS_2_SHADER_READ_BIT;
         expanded |= kShaderReadExpandBits;
     }
 
-    if (VK_ACCESS_2_SHADER_WRITE_BIT_KHR & access_mask) {
-        expanded = expanded & ~VK_ACCESS_2_SHADER_WRITE_BIT_KHR;
+    if (VK_ACCESS_2_SHADER_WRITE_BIT & access_mask) {
+        expanded = expanded & ~VK_ACCESS_2_SHADER_WRITE_BIT;
         expanded |= kShaderWriteExpandBits;
     }
 
     return expanded;
 }
 
-VkAccessFlags2KHR CompatibleAccessMask(VkPipelineStageFlags2KHR stage_mask) {
-    VkAccessFlags2KHR result = 0;
+VkAccessFlags2 CompatibleAccessMask(VkPipelineStageFlags2 stage_mask) {
+    VkAccessFlags2 result = 0;
     stage_mask = ExpandPipelineStages(stage_mask);
     for (size_t i = 0; i < kNumPipelineStageBits; i++) {
-        VkPipelineStageFlags2KHR bit = 1ULL << i;
+        VkPipelineStageFlags2 bit = 1ULL << i;
         if (stage_mask & bit) {
             auto access_rec = syncDirectStageToAccessMask().find(bit);
             if (access_rec != syncDirectStageToAccessMask().end()) {
@@ -127,20 +129,20 @@ VkAccessFlags2KHR CompatibleAccessMask(VkPipelineStageFlags2KHR stage_mask) {
 
     // put the meta-access bits back on
     if (result & kShaderReadExpandBits) {
-        result |= VK_ACCESS_2_SHADER_READ_BIT_KHR;
+        result |= VK_ACCESS_2_SHADER_READ_BIT;
     }
 
     if (result & kShaderWriteExpandBits) {
-        result |= VK_ACCESS_2_SHADER_WRITE_BIT_KHR;
+        result |= VK_ACCESS_2_SHADER_WRITE_BIT;
     }
 
     return result;
 }
 
-VkPipelineStageFlags2KHR RelatedPipelineStages(VkPipelineStageFlags2KHR stage_mask,
-                                               const std::map<VkPipelineStageFlags2KHR, VkPipelineStageFlags2KHR> &map) {
-    VkPipelineStageFlags2KHR unscanned = stage_mask;
-    VkPipelineStageFlags2KHR related = 0;
+static VkPipelineStageFlags2 RelatedPipelineStages(
+    VkPipelineStageFlags2 stage_mask, const vvl::unordered_map<VkPipelineStageFlags2, VkPipelineStageFlags2> &map) {
+    VkPipelineStageFlags2 unscanned = stage_mask;
+    VkPipelineStageFlags2 related = 0;
     for (const auto &entry : map) {
         const auto &stage = entry.first;
         if (stage & unscanned) {
@@ -152,16 +154,16 @@ VkPipelineStageFlags2KHR RelatedPipelineStages(VkPipelineStageFlags2KHR stage_ma
     return related;
 }
 
-VkPipelineStageFlags2KHR WithEarlierPipelineStages(VkPipelineStageFlags2KHR stage_mask) {
+VkPipelineStageFlags2 WithEarlierPipelineStages(VkPipelineStageFlags2 stage_mask) {
     return stage_mask | RelatedPipelineStages(stage_mask, syncLogicallyEarlierStages());
 }
 
-VkPipelineStageFlags2KHR WithLaterPipelineStages(VkPipelineStageFlags2KHR stage_mask) {
+VkPipelineStageFlags2 WithLaterPipelineStages(VkPipelineStageFlags2 stage_mask) {
     return stage_mask | RelatedPipelineStages(stage_mask, syncLogicallyLaterStages());
 }
 
 // helper to extract the union of the stage masks in all of the barriers
-ExecScopes GetGlobalStageMasks(const VkDependencyInfoKHR &dep_info) {
+ExecScopes GetGlobalStageMasks(const VkDependencyInfo &dep_info) {
     ExecScopes result{};
     for (uint32_t i = 0; i < dep_info.memoryBarrierCount; i++) {
         result.src |= dep_info.pMemoryBarriers[i].srcStageMask;
@@ -183,7 +185,7 @@ ExecScopes GetGlobalStageMasks(const VkDependencyInfoKHR &dep_info) {
 // print the old strings. There are common code paths where we need
 // to print masks as strings and this makes the output less confusing
 // for people not using synchronization2.
-std::string StringPipelineStageFlags(VkPipelineStageFlags2KHR mask) {
+std::string StringPipelineStageFlags(VkPipelineStageFlags2 mask) {
     VkPipelineStageFlags sync1_mask = static_cast<VkPipelineStageFlags>(mask & AllVkPipelineStageFlagBits);
     if (sync1_mask) {
         return string_VkPipelineStageFlags(sync1_mask);
@@ -191,7 +193,7 @@ std::string StringPipelineStageFlags(VkPipelineStageFlags2KHR mask) {
     return string_VkPipelineStageFlags2(mask);
 }
 
-std::string StringAccessFlags(VkAccessFlags2KHR mask) {
+std::string StringAccessFlags(VkAccessFlags2 mask) {
     VkAccessFlags sync1_mask = static_cast<VkAccessFlags>(mask & AllVkAccessFlagBits);
     if (sync1_mask) {
         return string_VkAccessFlags(sync1_mask);
@@ -200,7 +202,7 @@ std::string StringAccessFlags(VkAccessFlags2KHR mask) {
 }
 
 ShaderStageAccesses GetShaderStageAccesses(VkShaderStageFlagBits shader_stage) {
-    static const std::map<VkShaderStageFlagBits, ShaderStageAccesses> map = {
+    static const vvl::unordered_map<VkShaderStageFlagBits, ShaderStageAccesses> map = {
         // clang-format off
         {VK_SHADER_STAGE_VERTEX_BIT, {
             SYNC_VERTEX_SHADER_SHADER_SAMPLED_READ,
@@ -291,14 +293,6 @@ ShaderStageAccesses GetShaderStageAccesses(VkShaderStageFlagBits shader_stage) {
     auto it = map.find(shader_stage);
     assert(it != map.end());
     return it->second;
-}
-
-const std::shared_ptr<const BUFFER_STATE> BufferBarrier::GetResourceState(const ValidationStateTracker &state_tracker) const {
-    return state_tracker.Get<BUFFER_STATE>(buffer);
-}
-
-const std::shared_ptr<const IMAGE_STATE> ImageBarrier::GetResourceState(const ValidationStateTracker &state_tracker) const {
-    return state_tracker.Get<IMAGE_STATE>(image);
 }
 
 }  // namespace sync_utils

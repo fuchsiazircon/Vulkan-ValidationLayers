@@ -1,6 +1,6 @@
-/* Copyright (c) 2021-2022 The Khronos Group Inc.
- * Copyright (c) 2021-2023 Valve Corporation
- * Copyright (c) 2021-2023 LunarG, Inc.
+/* Copyright (c) 2021-2024 The Khronos Group Inc.
+ * Copyright (c) 2021-2024 Valve Corporation
+ * Copyright (c) 2021-2024 LunarG, Inc.
  * Copyright (C) 2021-2022 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,8 +16,6 @@
  * limitations under the License.
  */
 #include "error_location.h"
-#include "utils/vk_layer_utils.h"
-#include <map>
 
 void Location::AppendFields(std::ostream& out) const {
     if (prev) {
@@ -52,13 +50,43 @@ std::string Location::Fields() const {
 
 std::string Location::Message() const {
     std::stringstream out;
+    if (debug_region && !debug_region->empty()) {
+        out << "[ Debug region: " << *debug_region << " ] ";
+    }
     out << StringFunc() << "(): ";
     AppendFields(out);
-    return out.str();
+    std::string message = out.str();
+    // Remove space in the end when no fields are added
+    if (message.back() == ' ') {
+        message.pop_back();
+    }
+    return message;
 }
 
 namespace vvl {
 LocationCapture::LocationCapture(const Location& loc) { Capture(loc, 1); }
+
+LocationCapture::LocationCapture(const LocationCapture& other)
+    : capture(other.capture) {
+    if (capture.empty()) {
+        return;
+    }
+    capture[0].prev = nullptr;
+    for (CaptureStore::size_type i = 1; i < capture.size(); i++) {
+        capture[i].prev = &capture[i - 1];
+    }
+}
+
+LocationCapture::LocationCapture(LocationCapture&& other)
+    : capture(std::move(other.capture)) {
+    if (capture.empty()) {
+        return;
+    }
+    capture[0].prev = nullptr;
+    for (CaptureStore::size_type i = 1; i < capture.size(); i++) {
+        capture[i].prev = &capture[i - 1];
+    }
+}
 
 const Location* LocationCapture::Capture(const Location& loc, CaptureStore::size_type depth) {
     const Location* prev_capture = nullptr;
@@ -99,6 +127,11 @@ bool operator<(const Key& lhs, const Key& rhs) {
     }
 
     return false;
+}
+
+bool operator==(const Key& lhs, const Key& rhs) {
+    return lhs.function == rhs.function && lhs.structure == rhs.structure && lhs.field == rhs.field &&
+           lhs.recurse_field == rhs.recurse_field;
 }
 
 bool operator==(const Key& key, const Location& loc) {

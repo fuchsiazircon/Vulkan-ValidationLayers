@@ -1,8 +1,8 @@
 /*
- * Copyright (c) 2015-2022 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2022 Google, Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google, Inc.
  * Modifications Copyright (C) 2020-2021 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,14 +12,19 @@
  *     http://www.apache.org/licenses/LICENSE-2.0
  */
 
+#include <thread>
 #include "../framework/layer_validation_tests.h"
+#include "../framework/descriptor_helper.h"
+#include "../framework/thread_helper.h"
 
 #if GTEST_IS_THREADSAFE
+class NegativeThreading : public VkLayerTest {};
+
 TEST_F(NegativeThreading, CommandBufferCollision) {
-    m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "THREADING ERROR");
+    m_errorMonitor->SetDesiredError("THREADING ERROR");
     m_errorMonitor->SetAllowedFailureMsg("THREADING ERROR");  // Ignore any extra threading errors found beyond the first one
 
-    RETURN_IF_SKIP(Init())
+    RETURN_IF_SKIP(Init());
     InitRenderTarget();
 
     // Test takes magnitude of time longer for profiles and slows down testing
@@ -28,9 +33,9 @@ TEST_F(NegativeThreading, CommandBufferCollision) {
     }
 
     // Calls AllocateCommandBuffers
-    vkt::CommandBuffer commandBuffer(m_device, m_commandPool);
+    vkt::CommandBuffer commandBuffer(*m_device, m_command_pool);
 
-    commandBuffer.begin();
+    commandBuffer.Begin();
 
     vkt::Event event(*m_device);
     VkResult err;
@@ -62,7 +67,7 @@ TEST_F(NegativeThreading, CommandBufferCollision) {
     AddToCommandBuffer(&data);
 
     thread2.join();
-    commandBuffer.end();
+    commandBuffer.End();
 
     m_errorMonitor->SetBailout(NULL);
 
@@ -72,10 +77,10 @@ TEST_F(NegativeThreading, CommandBufferCollision) {
 TEST_F(NegativeThreading, UpdateDescriptorCollision) {
     TEST_DESCRIPTION("Two threads updating the same descriptor set, expected to generate a threading error");
 
-    m_errorMonitor->SetDesiredFailureMsg(kErrorBit, "THREADING ERROR : vkUpdateDescriptorSets");
+    m_errorMonitor->SetDesiredError("vkUpdateDescriptorSets(): THREADING ERROR");
     m_errorMonitor->SetAllowedFailureMsg("THREADING ERROR");  // Ignore any extra threading errors found beyond the first one
 
-    RETURN_IF_SKIP(Init())
+    RETURN_IF_SKIP(Init());
     InitRenderTarget();
 
     OneOffDescriptorSet normal_descriptor_set(m_device,
