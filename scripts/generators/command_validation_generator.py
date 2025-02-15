@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -i
 #
-# Copyright (c) 2021-2023 The Khronos Group Inc.
+# Copyright (c) 2021-2024 The Khronos Group Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -34,8 +34,8 @@ class CommandValidationOutputGenerator(BaseGenerator):
 
             /***************************************************************************
             *
-            * Copyright (c) 2021-2023 Valve Corporation
-            * Copyright (c) 2021-2023 LunarG, Inc.
+            * Copyright (c) 2021-2024 Valve Corporation
+            * Copyright (c) 2021-2024 LunarG, Inc.
             *
             * Licensed under the Apache License, Version 2.0 (the "License");
             * you may not use this file except in compliance with the License.
@@ -83,6 +83,7 @@ class CommandValidationOutputGenerator(BaseGenerator):
             using Func = vvl::Func;
             ''')
         out.append('// clang-format off\n')
+        out.append('const auto &GetCommandValidationTable() {\n')
         out.append('static const vvl::unordered_map<Func, CommandValidationInfo> kCommandValidationTable {\n')
         for command in [x for x in self.vk.commands.values() if x.name.startswith('vkCmd')]:
             out.append(f'{{Func::{command.name}, {{\n')
@@ -142,6 +143,8 @@ class CommandValidationOutputGenerator(BaseGenerator):
 
             out.append('}},\n')
         out.append('};\n')
+        out.append('return kCommandValidationTable;\n')
+        out.append('}\n')
         out.append('// clang-format on\n')
 
         #
@@ -151,11 +154,11 @@ class CommandValidationOutputGenerator(BaseGenerator):
             // Ran on all vkCmd* commands
             // Because it validate the implicit VUs that stateless can't, if this fails, it is likely
             // the input is very bad and other checks will crash dereferencing null pointers
-            bool CoreChecks::ValidateCmd(const CMD_BUFFER_STATE& cb_state, const Location& loc) const {
+            bool CoreChecks::ValidateCmd(const vvl::CommandBuffer& cb_state, const Location& loc) const {
                 bool skip = false;
 
-                auto info_it = kCommandValidationTable.find(loc.function);
-                if (info_it == kCommandValidationTable.end()) {
+                auto info_it = GetCommandValidationTable().find(loc.function);
+                if (info_it == GetCommandValidationTable().end()) {
                     assert(false);
                 }
                 const auto& info = info_it->second;
@@ -164,21 +167,25 @@ class CommandValidationOutputGenerator(BaseGenerator):
                 // flagging errors if CB is not in the recording state or if there's an issue with the Cmd ordering
                 switch (cb_state.state) {
                     case CbState::Recording:
-                        skip |= ValidateCmdSubpassState(cb_state, loc);
+                        skip |= ValidateCmdSubpassState(cb_state, loc, info.recording_vuid);
                         break;
 
                     case CbState::InvalidComplete:
                     case CbState::InvalidIncomplete:
-                        skip |= ReportInvalidCommandBuffer(cb_state, loc);
+                        skip |= ReportInvalidCommandBuffer(cb_state, loc, info.recording_vuid);
                         break;
 
                     default:
                         assert(loc.function != Func::Empty);
-                        skip |= LogError(info.recording_vuid, cb_state.commandBuffer(), loc, "was called before vkBeginCommandBuffer().");
+                        skip |= LogError(info.recording_vuid, cb_state.Handle(), loc, "was called before vkBeginCommandBuffer().");
                 }
 
                 // Validate the command pool from which the command buffer is from that the command is allowed for queue type
-                skip |= ValidateCmdQueueFlags(cb_state, loc, info.queue_flags, info.queue_vuid);
+                if (!HasRequiredQueueFlags(cb_state, *physical_device_state, info.queue_flags)) {
+                    const LogObjectList objlist(cb_state.Handle(), cb_state.command_pool->Handle());
+                    skip |= LogError(info.queue_vuid, objlist, loc,
+                                "%s", DescribeRequiredQueueFlag(cb_state, *physical_device_state, info.queue_flags).c_str());
+                }
 
                 // Validate if command is inside or outside a render pass if applicable
                 if (info.render_pass == CMD_SCOPE_INSIDE) {

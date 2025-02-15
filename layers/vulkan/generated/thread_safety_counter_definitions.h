@@ -3,10 +3,10 @@
 
 /***************************************************************************
  *
- * Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (c) 2015-2023 Google Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (c) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -53,6 +53,7 @@ counter<VkDisplayModeKHR> c_VkDisplayModeKHR;
 counter<VkVideoSessionKHR> c_VkVideoSessionKHR;
 counter<VkVideoSessionParametersKHR> c_VkVideoSessionParametersKHR;
 counter<VkDeferredOperationKHR> c_VkDeferredOperationKHR;
+counter<VkPipelineBinaryKHR> c_VkPipelineBinaryKHR;
 counter<VkDebugReportCallbackEXT> c_VkDebugReportCallbackEXT;
 counter<VkCuModuleNVX> c_VkCuModuleNVX;
 counter<VkCuFunctionNVX> c_VkCuFunctionNVX;
@@ -61,13 +62,17 @@ counter<VkValidationCacheEXT> c_VkValidationCacheEXT;
 counter<VkAccelerationStructureNV> c_VkAccelerationStructureNV;
 counter<VkPerformanceConfigurationINTEL> c_VkPerformanceConfigurationINTEL;
 counter<VkIndirectCommandsLayoutNV> c_VkIndirectCommandsLayoutNV;
+counter<VkCudaModuleNV> c_VkCudaModuleNV;
+counter<VkCudaFunctionNV> c_VkCudaFunctionNV;
 counter<VkAccelerationStructureKHR> c_VkAccelerationStructureKHR;
 #ifdef VK_USE_PLATFORM_FUCHSIA
 counter<VkBufferCollectionFUCHSIA> c_VkBufferCollectionFUCHSIA;
-#endif // VK_USE_PLATFORM_FUCHSIA
+#endif  // VK_USE_PLATFORM_FUCHSIA
 counter<VkMicromapEXT> c_VkMicromapEXT;
 counter<VkOpticalFlowSessionNV> c_VkOpticalFlowSessionNV;
 counter<VkShaderEXT> c_VkShaderEXT;
+counter<VkIndirectExecutionSetEXT> c_VkIndirectExecutionSetEXT;
+counter<VkIndirectCommandsLayoutEXT> c_VkIndirectCommandsLayoutEXT;
 // clang-format on
 
 // NOLINTEND
