@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  * Modifications Copyright (C) 2022 RasterGrid Kft.
  *
@@ -18,7 +18,7 @@
  * limitations under the License.
  */
 #include "state_tracker/buffer_state.h"
-#include "generated/layer_chassis_dispatch.h"
+#include "generated/dispatch_functions.h"
 #include "state_tracker/state_tracker.h"
 
 static VkExternalMemoryHandleTypeFlags GetExternalHandleTypes(const VkBufferCreateInfo *create_info) {
@@ -26,33 +26,15 @@ static VkExternalMemoryHandleTypeFlags GetExternalHandleTypes(const VkBufferCrea
     return external_memory_info ? external_memory_info->handleTypes : 0;
 }
 
-static VkMemoryRequirements GetMemoryRequirements(ValidationStateTracker *dev_data, VkBuffer buffer) {
+static VkMemoryRequirements GetMemoryRequirements(ValidationStateTracker &dev_data, VkBuffer buffer) {
     VkMemoryRequirements result{};
-    DispatchGetBufferMemoryRequirements(dev_data->device, buffer, &result);
+    DispatchGetBufferMemoryRequirements(dev_data.device, buffer, &result);
     return result;
 }
 
 static VkBufferUsageFlags2KHR GetBufferUsageFlags(const VkBufferCreateInfo &create_info) {
-    const auto *usage_flags2 = vku::FindStructInPNextChain<VkBufferUsageFlags2CreateInfoKHR>(create_info.pNext);
+    const auto *usage_flags2 = vku::FindStructInPNextChain<VkBufferUsageFlags2CreateInfo>(create_info.pNext);
     return usage_flags2 ? usage_flags2->usage : create_info.usage;
-}
-
-BUFFER_STATE::BUFFER_STATE(ValidationStateTracker *dev_data, VkBuffer buff, const VkBufferCreateInfo *pCreateInfo)
-    : BINDABLE(buff, kVulkanObjectTypeBuffer, (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) != 0,
-               (pCreateInfo->flags & VK_BUFFER_CREATE_PROTECTED_BIT) == 0, GetExternalHandleTypes(pCreateInfo)),
-      safe_create_info(pCreateInfo),
-      createInfo(*safe_create_info.ptr()),
-      requirements(GetMemoryRequirements(dev_data, buff)),
-      usage(GetBufferUsageFlags(createInfo)),
-      supported_video_profiles(dev_data->video_profile_cache_.Get(dev_data, vku::FindStructInPNextChain<VkVideoProfileListInfoKHR>(pCreateInfo->pNext))) {
-    if (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) {
-        tracker_.emplace<BindableSparseMemoryTracker>(&requirements,
-                                                      (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT) != 0);
-        SetMemoryTracker(&std::get<BindableSparseMemoryTracker>(tracker_));
-    } else {
-        tracker_.emplace<BindableLinearMemoryTracker>(&requirements);
-        SetMemoryTracker(&std::get<BindableLinearMemoryTracker>(tracker_));
-    }
 }
 
 #ifdef VK_USE_PLATFORM_METAL_EXT
@@ -70,13 +52,61 @@ static bool GetMetalExport(const VkBufferViewCreateInfo *info) {
 }
 #endif
 
-BUFFER_VIEW_STATE::BUFFER_VIEW_STATE(const std::shared_ptr<BUFFER_STATE> &bf, VkBufferView bv, const VkBufferViewCreateInfo *ci,
-                                     VkFormatFeatureFlags2KHR buf_ff)
-    : BASE_NODE(bv, kVulkanObjectTypeBufferView),
-      create_info(*ci),
+namespace vvl {
+
+Buffer::Buffer(ValidationStateTracker &dev_data, VkBuffer handle, const VkBufferCreateInfo *pCreateInfo)
+    : Bindable(handle, kVulkanObjectTypeBuffer, (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) != 0,
+               (pCreateInfo->flags & VK_BUFFER_CREATE_PROTECTED_BIT) == 0, GetExternalHandleTypes(pCreateInfo)),
+      safe_create_info(pCreateInfo),
+      create_info(*safe_create_info.ptr()),
+      requirements(GetMemoryRequirements(dev_data, handle)),
+      usage(GetBufferUsageFlags(create_info)),
+      supported_video_profiles(dev_data.video_profile_cache_.Get(
+          dev_data.physical_device, vku::FindStructInPNextChain<VkVideoProfileListInfoKHR>(pCreateInfo->pNext))) {
+    if (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) {
+        tracker_.emplace<BindableSparseMemoryTracker>(&requirements,
+                                                      (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT) != 0);
+        SetMemoryTracker(&std::get<BindableSparseMemoryTracker>(tracker_));
+    } else {
+        tracker_.emplace<BindableLinearMemoryTracker>(&requirements);
+        SetMemoryTracker(&std::get<BindableLinearMemoryTracker>(tracker_));
+    }
+}
+
+bool Buffer::CompareCreateInfo(const Buffer &other) const {
+    bool valid_queue_family = true;
+    if (create_info.sharingMode == VK_SHARING_MODE_CONCURRENT) {
+        if (create_info.queueFamilyIndexCount != other.create_info.queueFamilyIndexCount) {
+            valid_queue_family = false;
+        } else {
+            for (uint32_t i = 0; i < create_info.queueFamilyIndexCount; i++) {
+                if (create_info.pQueueFamilyIndices[i] != other.create_info.pQueueFamilyIndices[i]) {
+                    valid_queue_family = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    // There are limitations what actually needs to be compared, so for simplicity (until found otherwise needed), we only need to
+    // check the ExternalHandleType and not other pNext chains
+    const bool valid_external = GetExternalHandleTypes(&create_info) == GetExternalHandleTypes(&other.create_info);
+
+    return (create_info.flags == other.create_info.flags) && (create_info.size == other.create_info.size) &&
+           (usage == other.usage) && (create_info.sharingMode == other.create_info.sharingMode) && valid_external &&
+           valid_queue_family;
+}
+
+BufferView::BufferView(const std::shared_ptr<vvl::Buffer> &bf, VkBufferView handle, const VkBufferViewCreateInfo *pCreateInfo,
+                       VkFormatFeatureFlags2KHR format_features)
+    : StateObject(handle, kVulkanObjectTypeBufferView),
+      safe_create_info(pCreateInfo),
+      create_info(*safe_create_info.ptr()),
       buffer_state(bf),
 #ifdef VK_USE_PLATFORM_METAL_EXT
-      metal_bufferview_export(GetMetalExport(ci)),
+      metal_bufferview_export(GetMetalExport(pCreateInfo)),
 #endif
-      buf_format_features(buf_ff) {
+      buffer_format_features(format_features) {
 }
+
+}  // namespace vvl

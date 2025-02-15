@@ -1,7 +1,7 @@
 /*
- * Copyright (c) 2015-2022 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+ * Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,8 +17,13 @@
  */
 #pragma once
 
-#include "test_common.h"
-#include <unordered_set>
+#include <atomic>
+#include <mutex>
+#include <regex>
+#include <cassert>
+
+#include "error_message/log_message_type.h"
+#include <vulkan/vulkan_core.h>
 
 // ErrorMonitor Usage:
 //
@@ -48,8 +53,20 @@ class ErrorMonitor {
     void Reset();
 
     // ErrorMonitor will look for an error message containing the specified string(s)
-    void SetDesiredFailureMsg(const VkFlags msgFlags, const std::string &msg);
-    void SetDesiredFailureMsg(const VkFlags msgFlags, const char *const msgString);
+    void SetDesiredFailureMsg(const VkFlags msg_flags, const char *const msg_string);
+    void SetDesiredFailureMsg(const VkFlags msg_flags, const std::string &msg);
+    void SetDesiredFailureMsgRegex(const VkFlags msg_flags, const char *vuid, std::string regex_str);
+    // Any error message matching undesired_regex_str will provoke a test failure
+    void SetDesiredFailureMsgRegex(const VkFlags msg_flags, const char *vuid, std::string regex_str,
+                                   std::string undesired_regex_str);
+    // Most tests check for kErrorBit so default to just using it
+    void SetDesiredError(const char *msg, uint32_t count = 1);
+    // Regex uses modified ECMAScript regular expression grammar https://eel.is/c++draft/re.grammar
+    void SetDesiredErrorRegex(const char *vuid, std::string regex_str, uint32_t count = 1);
+    // And use this for
+    void SetDesiredWarningRegex(const char *vuid, std::string regex_str, uint32_t count = 1);
+    void SetDesiredWarning(const char *msg, uint32_t count = 1);
+    void SetDesiredInfo(const char *msg, uint32_t count = 1);
 
     // Set an error that the error monitor will ignore. Do not use this function if you are creating a new test.
     // TODO: This is stopgap to block new unexpected errors from being introduced. The long-term goal is to remove the use of this
@@ -59,7 +76,7 @@ class ErrorMonitor {
     // Set an error that should not cause a test failure
     void SetAllowedFailureMsg(const char *const msg);
 
-    VkBool32 CheckForDesiredMsg(const char *const msgString);
+    VkBool32 CheckForDesiredMsg(const char *vuid, const char *const msg_string);
     VkDebugReportFlagsEXT GetMessageFlags();
     void SetError(const char *const errorString);
     void SetBailout(std::atomic<bool> *bailout);
@@ -74,6 +91,7 @@ class ErrorMonitor {
     void ExpectSuccess(VkDebugReportFlagsEXT const message_flag_mask = kErrorBit);
 
   private:
+    void SetDesiredFailureMsgRegex(const VkFlags msg_flags, const char *vuid, std::string msg_regex, std::regex regex);
     bool ExpectingSuccess() const;
     bool NeedCheckSuccess() const;
     void VerifyNotFound();
@@ -93,8 +111,33 @@ class ErrorMonitor {
 #endif
 
     VkFlags message_flags_{};
-    std::unordered_multiset<std::string> desired_message_strings_;
-    std::unordered_multiset<std::string> failure_message_strings_;
+    std::vector<std::string> failure_message_strings_;
+    struct VuidAndMessage {
+        std::string_view vuid;
+        enum MsgType { Undefined, String, Regex } msg_type = Undefined;
+        std::string msg_string;  // also used to store regex string
+        std::regex msg_regex;
+        std::regex undesired_msg_regex;
+        std::string undesired_msg_regex_string;
+        void SetMsgString(std::string msg) {
+            msg_type = MsgType::String;
+            msg_string = std::move(msg);
+        }
+        void SetMsgRegex(std::string regex_str, std::regex regex) {
+            msg_type = MsgType::Regex;
+            msg_string = std::move(regex_str);
+            msg_regex = std::move(regex);
+        }
+        void SetUndesiredMsgRegex(std::string undesired_regex_str, std::regex undesired_regex) {
+            undesired_msg_regex_string = std::move(undesired_regex_str);
+            undesired_msg_regex = std::move(undesired_regex);
+        }
+        bool Search(const char *vuid, std::string_view msg) const;
+        bool SearchUndesiredRegex(std::string_view msg) const;
+        std::string Print() const;
+    };
+    std::vector<VuidAndMessage> desired_messages_;
+    std::vector<VuidAndMessage> undesired_messages_;
     std::vector<std::string> ignore_message_strings_;
     std::vector<std::string> allowed_message_strings_;
     mutable std::mutex mutex_;

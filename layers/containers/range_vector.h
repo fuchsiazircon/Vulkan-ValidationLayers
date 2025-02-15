@@ -1,7 +1,7 @@
-/* Copyright (c) 2019-2023 The Khronos Group Inc.
- * Copyright (c) 2019-2023 Valve Corporation
- * Copyright (c) 2019-2023 LunarG, Inc.
- * Copyright (C) 2019-2023 Google Inc.
+/* Copyright (c) 2019-2024 The Khronos Group Inc.
+ * Copyright (c) 2019-2024 Valve Corporation
+ * Copyright (c) 2019-2024 LunarG, Inc.
+ * Copyright (C) 2019-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -954,20 +954,20 @@ class small_range_map {
 
     // As hint is going to be ignored, make it as lightweight as possible, by reference and no conversion construction
     template <typename Value>
-    iterator emplace_hint(const const_iterator &hint, Value &&value) {
+    iterator emplace_hint([[maybe_unused]] const const_iterator &hint, Value &&value) {
         // We have direct access so we can drop the hint
         return emplace(std::forward<Value>(value));
     }
 
     template <typename Value>
-    iterator emplace_hint(const iterator &hint, Value &&value) {
+    iterator emplace_hint([[maybe_unused]] const iterator &hint, Value &&value) {
         // We have direct access so we can drop the hint
         return emplace(std::forward<Value>(value));
     }
 
     // Again, hint is going to be ignored, make it as lightweight as possible, by reference and no conversion construction
-    iterator insert(const const_iterator &hint, const value_type &value) { return emplace(value); }
-    iterator insert(const iterator &hint, const value_type &value) { return emplace(value); }
+    iterator insert([[maybe_unused]] const const_iterator &hint, const value_type &value) { return emplace(value); }
+    iterator insert([[maybe_unused]] const iterator &hint, const value_type &value) { return emplace(value); }
 
     std::pair<iterator, bool> insert(const value_type &value) {
         const auto &key = value.first;
@@ -983,7 +983,7 @@ class small_range_map {
     }
 
     template <typename SplitOp>
-    iterator split(const iterator whole_it, const index_type &index, const SplitOp &split_op) {
+    iterator split(const iterator whole_it, const index_type &index, [[maybe_unused]] const SplitOp &split_op) {
         if (!whole_it->first.includes(index)) return whole_it;  // If we don't have a valid split point, just return the iterator
 
         const auto &key = whole_it->first;
@@ -1075,7 +1075,7 @@ class small_range_map {
 
     // We don't need a hint...
     template <typename Value>
-    iterator overwrite_range(const iterator &hint, Value &&value) {
+    iterator overwrite_range([[maybe_unused]] const iterator &hint, Value &&value) {
         return overwrite_range(std::forward<Value>(value));
     }
 
@@ -1635,29 +1635,45 @@ Iterator split(Iterator in, Map &map, const Range &range) {
 }
 
 // Apply an operation over a range map, infilling where content is absent, updating where content is present.
+// The passed pos must *either* be strictly less than range or *is* lower_bound (which may be end)
 // Trims to range boundaries.
 // infill op doesn't have to alter map, but mustn't invalidate iterators passed to it. (i.e. no erasure)
 // infill data (default mapped value or other initial value) is contained with ops.
 // update allows existing ranges to be updated (merged, whatever) based on data contained in ops.  All iterators
 // passed to update are already trimmed to fit within range.
-template <typename RangeMap, typename InfillUpdateOps>
-void infill_update_range(RangeMap &map, const typename RangeMap::key_type &range, const InfillUpdateOps &ops) {
+template <typename RangeMap, typename InfillUpdateOps, typename Iterator = typename RangeMap::iterator>
+Iterator infill_update_range(RangeMap &map, Iterator pos, const typename RangeMap::key_type &range, const InfillUpdateOps &ops) {
     using KeyType = typename RangeMap::key_type;
     using IndexType = typename RangeMap::index_type;
-    const auto map_end = map.end();
 
-    if (range.empty()) return;
+    const auto end = map.end();
+    assert((pos == end) || (pos == map.lower_bound(range)) || pos->first.strictly_less(range));
 
-    // Starting with
-    auto pos = map.lower_bound(range);
-    if ((pos != map_end) && (range.begin > pos->first.begin)) {
+    if (range.empty()) return pos;
+    if (pos == end) {
+        // Only pass pos == end for range tail after last entry
+        assert(end == map.lower_bound(range));
+    } else if (pos->first.strictly_less(range)) {
+        // pos isn't lower_bound for range (it's less than range), however, if range is monotonically increasing it's likely
+        // the next entry in the map will be the lower bound.
+
+        // If the new (pos + 1) *isn't* stricly_less and pos is,
+        // (pos + 1) must be the lower_bound, otherwise we have to look for it O(log n)
+        ++pos;
+        if ((pos != end) && pos->first.strictly_less(range)) {
+            pos = map.lower_bound(range);
+        }
+        assert(pos == map.lower_bound(range));
+    }
+
+    if ((pos != end) && (range.begin > pos->first.begin)) {
         // lower bound starts before the range, trim and advance
         pos = map.split(pos, range.begin, sparse_container::split_op_keep_both());
         ++pos;
     }
 
     IndexType current_begin = range.begin;
-    while ((pos != map_end) && (current_begin < range.end)) {
+    while ((pos != end) && (current_begin < range.end)) {
         // The current_begin is either pointing to the next existing value to update or the beginning of a gap to infill
         assert(pos->first.begin >= current_begin);
 
@@ -1685,6 +1701,23 @@ void infill_update_range(RangeMap &map, const typename RangeMap::key_type &range
     // Fill to the end as needed
     if (current_begin < range.end) {
         ops.infill(map, pos, KeyType(current_begin, range.end));
+    }
+
+    return pos;
+}
+
+template <typename RangeMap, typename InfillUpdateOps>
+void infill_update_range(RangeMap &map, const typename RangeMap::key_type &range, const InfillUpdateOps &ops) {
+    if (range.empty()) return;
+    auto pos = map.lower_bound(range);
+    infill_update_range(map, pos, range, ops);
+}
+
+template <typename RangeMap, typename RangeGen, typename InfillUpdateOps>
+void infill_update_rangegen(RangeMap &map, RangeGen &range_gen, const InfillUpdateOps &ops) {
+    auto pos = map.lower_bound(*range_gen);
+    for (; range_gen->non_empty(); ++range_gen) {
+        pos = infill_update_range(map, pos, *range_gen, ops);
     }
 }
 
@@ -1896,13 +1929,14 @@ struct update_prefer_source {
 
 template <typename T>
 struct update_prefer_dest {
-    bool update(T &dst, const T &src) const { return false; }
+    bool update([[maybe_unused]] T &dst, [[maybe_unused]] const T &src) const { return false; }
 
     std::optional<T> insert(const T &src) const { return std::optional<T>(vvl::in_place, src); }
 };
 
 template <typename RangeMap, typename SourceIterator = typename RangeMap::const_iterator>
-bool splice(RangeMap &to, const RangeMap &from, value_precedence arbiter, SourceIterator begin, SourceIterator end) {
+bool splice(RangeMap &to, const RangeMap &from, value_precedence arbiter, [[maybe_unused]] SourceIterator begin,
+            [[maybe_unused]] SourceIterator end) {
     if (arbiter == value_precedence::prefer_source) {
         return splice(to, from, from.cbegin(), from.cend(), update_prefer_source<typename RangeMap::mapped_type>());
     } else {
@@ -1999,3 +2033,11 @@ void consolidate(RangeMap &map) {
 }
 
 }  // namespace sparse_container
+
+// Returns the intersection of the ranges [x, x + x_size) and [y, y + y_size)
+static inline sparse_container::range<int64_t> GetRangeIntersection(int64_t x, uint64_t x_size, int64_t y, uint64_t y_size) {
+    int64_t intersection_min = std::max(x, y);
+    int64_t intersection_max = std::min(x + static_cast<int64_t>(x_size), y + static_cast<int64_t>(y_size));
+
+    return {intersection_min, intersection_max};
+}
