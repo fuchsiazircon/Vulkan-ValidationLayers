@@ -13,9 +13,11 @@
  * limitations under the License.
  */
 
+#include <sstream>
 #include "state_tracker/shader_instruction.h"
-#include "state_tracker/shader_module.h"
 #include "generated/spirv_grammar_helper.h"
+
+namespace spirv {
 
 Instruction::Instruction(std::vector<uint32_t>::const_iterator it) {
     words_.emplace_back(*it++);
@@ -23,7 +25,23 @@ Instruction::Instruction(std::vector<uint32_t>::const_iterator it) {
     for (uint32_t i = 1; i < Length(); i++) {
         words_.emplace_back(*it++);
     }
+    SetResultTypeIndex();
+    UpdateDebugInfo();
+}
 
+Instruction::Instruction(const uint32_t* it) {
+    words_.emplace_back(*it);
+    it++;
+    words_.reserve(Length());
+    for (uint32_t i = 1; i < Length(); i++) {
+        words_.emplace_back(*it);
+        it++;
+    }
+    SetResultTypeIndex();
+    UpdateDebugInfo();
+}
+
+void Instruction::SetResultTypeIndex() {
     const bool has_result = OpcodeHasResult(Opcode());
     if (OpcodeHasType(Opcode())) {
         type_id_index_ = 1;
@@ -35,33 +53,56 @@ Instruction::Instruction(std::vector<uint32_t>::const_iterator it) {
     }
 }
 
+void Instruction::UpdateDebugInfo() {
+#ifndef NDEBUG
+    d_opcode_ = std::string(string_SpvOpcode(Opcode()));
+    d_length_ = Length();
+    d_result_id_ = ResultId();
+    d_type_id_ = TypeId();
+    for (uint32_t i = 0; i < d_length_ && i < 12; i++) {
+        d_words_[i] = words_[i];
+    }
+#endif
+}
+
 std::string Instruction::Describe() const {
     std::ostringstream ss;
     const uint32_t opcode = Opcode();
+    const uint32_t length = Length();
+    const bool has_result = ResultId() != 0;
+    const bool has_type = TypeId() != 0;
     uint32_t operand_offset = 1;  // where to start printing operands
     // common disassembled for SPIR-V is
     // %result = Opcode %result_type %operands
-    if (OpcodeHasResult(opcode)) {
+    if (has_result) {
         operand_offset++;
-        ss << "%" << (OpcodeHasType(opcode) ? Word(2) : Word(1)) << " = ";
+        ss << "%" << (has_type ? Word(2) : Word(1)) << " = ";
     }
 
     ss << string_SpvOpcode(opcode);
 
-    if (OpcodeHasType(opcode)) {
+    if (has_type) {
         operand_offset++;
         ss << " %" << Word(1);
     }
 
-    // TODO - For now don't list the '%' for any operands since they are only for reference IDs. Without generating a table of each
-    // instructions operand types and covering the many edge cases (such as optional, paired, or variable operands) this is the
-    // simplest way to print the instruction and give the developer something to look into when an error occurs.
-    //
-    // For now this safely should be able to assume it will never come across a LiteralString such as in OpExtInstImport or
-    // OpEntryPoint
-    for (uint32_t i = operand_offset; i < Length(); i++) {
-        ss << " " << Word(i);
+    // Exception for some opcode
+    if (opcode == spv::OpEntryPoint) {
+        ss << " " << string_SpvExecutionModel(Word(1)) << " %" << Word(2) << " [Unknown]";
+    } else {
+        const OperandInfo& info = GetOperandInfo(opcode);
+        const uint32_t operands = static_cast<uint32_t>(info.types.size());
+        const uint32_t remaining_words = length - operand_offset;
+        for (uint32_t i = 0; i < remaining_words; i++) {
+            OperandKind kind = (i < operands) ? info.types[i] : info.types.back();
+            if (kind == OperandKind::LiteralString) {
+                ss << " [string]";
+                break;
+            }
+            ss << ((kind == OperandKind::Id) ? " %" : " ") << Word(operand_offset + i);
+        }
     }
+
     return ss.str();
 }
 
@@ -98,29 +139,10 @@ uint32_t Instruction::GetBitWidth() const {
         default:
             // Most likely the caller is not checking for this being a matrix/array/struct/etc
             // This class only knows a single instruction's information
-            assert(0);
+            assert(false);
             break;
     }
     return bit_width;
-}
-
-AtomicInstructionInfo Instruction::GetAtomicInfo(const SPIRV_MODULE_STATE& module_state) const {
-    AtomicInstructionInfo info;
-
-    // All atomics have a pointer referenced
-    const uint32_t pointer_index = Opcode() == spv::OpAtomicStore ? 1 : 3;
-    const Instruction* access = module_state.FindDef(Word(pointer_index));
-
-    // spirv-val will catch if not OpTypePointer
-    const Instruction* pointer = module_state.FindDef(access->Word(1));
-    info.storage_class = pointer->Word(2);
-
-    const Instruction* data_type = module_state.FindDef(pointer->Word(3));
-    info.type = data_type->Opcode();
-
-    info.bit_width = data_type->GetBitWidth();
-
-    return info;
 }
 
 spv::BuiltIn Instruction::GetBuiltIn() const {
@@ -144,3 +166,42 @@ bool Instruction::IsImageMultisampled() const {
     // spirv-val makes sure that the MS operand is only non-zero when possible to be Multisampled
     return (Opcode() == spv::OpTypeImage) && (Word(6) != 0);
 }
+
+spv::StorageClass Instruction::StorageClass() const {
+    spv::StorageClass storage_class = spv::StorageClassMax;
+    switch (Opcode()) {
+        case spv::OpTypePointer:
+            storage_class = static_cast<spv::StorageClass>(Word(2));
+            break;
+        case spv::OpTypeForwardPointer:
+            storage_class = static_cast<spv::StorageClass>(Word(2));
+            break;
+        case spv::OpVariable:
+            storage_class = static_cast<spv::StorageClass>(Word(3));
+            break;
+
+        default:
+            break;
+    }
+    return storage_class;
+}
+
+// When logging from things such as GPU-AV, we need to do some SPIR-V processing, but is just to inspect single instructions without
+// knowledge of the rest of the module. This function just turns the saved vector of uint32_t into the Instruction class to make it
+// easier to use.
+void GenerateInstructions(const vvl::span<const uint32_t>& spirv, std::vector<Instruction>& instructions) {
+    // Need to use until we have native std::span in c++20
+    using spirv_iterator = vvl::enumeration<const uint32_t, const uint32_t*>::iterator;
+
+    assert(instructions.empty());
+    spirv_iterator it = spirv.begin();
+    it += 5;  // skip first 5 word of header
+    instructions.reserve(spirv.size() * 4);
+
+    while (it != spirv.end()) {
+        auto new_insn = instructions.emplace_back(it);
+        it += new_insn.Length();
+    }
+}
+
+}  // namespace spirv

@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,127 +17,81 @@
  * limitations under the License.
  */
 #pragma once
-#include "utils/hash_vk_types.h"
-#include "state_tracker/base_node.h"
-#include "state_tracker/sampler_state.h"
-#include "state_tracker/ray_tracing_state.h"
-#include "state_tracker/render_pass_state.h"
-#include "state_tracker/shader_module.h"
-#include "state_tracker/pipeline_layout_state.h"
+#include <variant>
+
+#include <vulkan/utility/vk_safe_struct.hpp>
+
 #include "state_tracker/pipeline_sub_state.h"
 #include "generated/dynamic_state_helper.h"
 #include "utils/shader_utils.h"
+#include "state_tracker/state_tracker.h"
+#include "state_tracker/shader_stage_state.h"
+#include "utils/vk_layer_utils.h"
 
 // Fwd declarations -- including descriptor_set.h creates an ugly include loop
-namespace cvdescriptorset {
+namespace vvl {
 class DescriptorSetLayoutDef;
 class DescriptorSetLayout;
 class DescriptorSet;
 class Descriptor;
-
-}  // namespace cvdescriptorset
+class RenderPass;
+class CommandBuffer;
+class Pipeline;
+struct ShaderObject;
+struct ShaderModule;
+}  // namespace vvl
 
 class ValidationStateTracker;
-class CMD_BUFFER_STATE;
-class RENDER_PASS_STATE;
-struct SHADER_MODULE_STATE;
-class PIPELINE_STATE;
 
-class PIPELINE_CACHE_STATE : public BASE_NODE {
+namespace chassis {
+struct CreateShaderModule;
+}  // namespace chassis
+
+namespace vvl {
+class PipelineCache : public StateObject {
   public:
-    PIPELINE_CACHE_STATE(VkPipelineCache pipeline_cache, const VkPipelineCacheCreateInfo *pCreateInfo)
-        : BASE_NODE(pipeline_cache, kVulkanObjectTypePipelineCache), create_info(pCreateInfo) {}
+    const vku::safe_VkPipelineCacheCreateInfo create_info;
 
-    VkPipelineCache pipelineCache() const { return handle_.Cast<VkPipelineCache>(); }
+    PipelineCache(VkPipelineCache pipeline_cache, const VkPipelineCacheCreateInfo *pCreateInfo)
+        : StateObject(pipeline_cache, kVulkanObjectTypePipelineCache), create_info(pCreateInfo) {}
 
-    const safe_VkPipelineCacheCreateInfo create_info;
+    VkPipelineCache VkHandle() const { return handle_.Cast<VkPipelineCache>(); }
+
+    virtual std::shared_ptr<const vvl::ShaderModule> GetStageModule(const vvl::Pipeline &pipe_state, size_t stage_index) const {
+        // This interface enables derived versions of the pipeline cache state object to return
+        // the shader module information from pipeline cache data, if available.
+        // This is currently used by Vulkan SC to retrieve SPIR-V module debug information when
+        // available, but may also be used by vendor-specific validation layers.
+        // The default behavior (having no parsed pipeline cache data) is to not return anything.
+        (void)pipe_state;
+        (void)stage_index;
+        return nullptr;
+    }
 };
 
-struct StageCreateInfo {
-    const PIPELINE_STATE *pipeline;
-
-    const PushConstantRangesId shader_object_const_ranges;
-
-    std::vector<VkPushConstantRange> const *GetPushConstantRanges() const;
-
-    StageCreateInfo(const PIPELINE_STATE *pipeline);
-    StageCreateInfo(const VkShaderCreateInfoEXT &create_info);
-};
-
-class PIPELINE_STATE : public BASE_NODE {
-  public:
-    union CreateInfo {
-        template <typename CI>
-        struct Traits {};
-
-        CreateInfo(const VkGraphicsPipelineCreateInfo &ci, std::shared_ptr<const RENDER_PASS_STATE> rpstate,
-                   const ValidationStateTracker *state_data)
-            : graphics() {
-            bool use_color = false;
-            bool use_depth_stencil = false;
-
-            if (ci.renderPass == VK_NULL_HANDLE) {
-                auto dynamic_rendering = vku::FindStructInPNextChain<VkPipelineRenderingCreateInfo>(ci.pNext);
-                if (dynamic_rendering) {
-                    use_color = (dynamic_rendering->colorAttachmentCount > 0);
-                    use_depth_stencil = (dynamic_rendering->depthAttachmentFormat != VK_FORMAT_UNDEFINED) ||
-                                        (dynamic_rendering->stencilAttachmentFormat != VK_FORMAT_UNDEFINED);
-                }
-            } else if (rpstate) {
-                use_color = rpstate->UsesColorAttachment(ci.subpass);
-                use_depth_stencil = rpstate->UsesDepthStencilAttachment(ci.subpass);
-            }
-
-            PNextCopyState copy_state = {
-                [state_data, &ci](VkBaseOutStructure *safe_struct, const VkBaseOutStructure *in_struct) -> bool {
-                    return PIPELINE_STATE::PnextRenderingInfoCustomCopy(state_data, ci, safe_struct, in_struct);
-                }};
-            graphics.initialize(&ci, use_color, use_depth_stencil, &copy_state);
-        }
-        CreateInfo(const VkComputePipelineCreateInfo *ci) : compute(ci) {}
-        CreateInfo(const VkRayTracingPipelineCreateInfoKHR *ci) : raytracing(ci) {}
-        CreateInfo(const VkRayTracingPipelineCreateInfoNV *ci) : raytracing(ci) {}
-
-        ~CreateInfo() {
-            switch (graphics.sType) {
-                case VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO:
-                    graphics.~safe_VkGraphicsPipelineCreateInfo();
-                    break;
-                case VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO:
-                    compute.~safe_VkComputePipelineCreateInfo();
-                    break;
-                case VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV:
-                case VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR:
-                    raytracing.~safe_VkRayTracingPipelineCreateInfoCommon();
-                    break;
-                default:
-                    assert(false);
-                    break;
-            }
-        }
-
-        safe_VkGraphicsPipelineCreateInfo graphics;
-        safe_VkComputePipelineCreateInfo compute;
-        safe_VkRayTracingPipelineCreateInfoCommon raytracing;
-    };
-
+class Pipeline : public StateObject {
   protected:
     // NOTE: The style guide suggests private data appear at the end, but we need this populated first, so placing it here
 
     // Render pass state for dynamic rendering, etc.
-    std::shared_ptr<const RENDER_PASS_STATE> rp_state;
-
-    const CreateInfo create_info;
+    std::shared_ptr<const vvl::RenderPass> rp_state;
 
   public:
+    const std::variant<vku::safe_VkGraphicsPipelineCreateInfo, vku::safe_VkComputePipelineCreateInfo,
+                       vku::safe_VkRayTracingPipelineCreateInfoCommon>
+        create_info;
+
+    // Pipeline cache state
+    const std::shared_ptr<const vvl::PipelineCache> pipeline_cache;
+
     // Create Info values saved for fast access later
     const VkPipelineRenderingCreateInfo *rendering_create_info = nullptr;
     const VkPipelineLibraryCreateInfoKHR *library_create_info = nullptr;
     VkGraphicsPipelineLibraryFlagsEXT graphics_lib_type = static_cast<VkGraphicsPipelineLibraryFlagsEXT>(0);
     VkPipelineBindPoint pipeline_type;
-    VkPipelineCreateFlags create_flags;
-    vvl::span<const safe_VkPipelineShaderStageCreateInfo> shader_stages_ci;
-    const safe_VkPipelineLibraryCreateInfoKHR *ray_tracing_library_ci = nullptr;
+    VkPipelineCreateFlags2KHR create_flags;
+    vvl::span<const vku::safe_VkPipelineShaderStageCreateInfo> shader_stages_ci;
+    const vku::safe_VkPipelineLibraryCreateInfoKHR *ray_tracing_library_ci = nullptr;
     // If using a shader module identifier, the module itself is not validated, but the shader stage is still known
     const bool uses_shader_module_id;
 
@@ -149,7 +103,7 @@ class PIPELINE_STATE : public BASE_NODE {
         fragment_output_state;  // VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT
 
     // Additional metadata needed by pipeline_state initialization and validation
-    const StageStateVec stage_states;
+    const std::vector<ShaderStageState> stage_states;
 
     // Shaders from the pipeline create info
     // Normally used for validating pipeline creation, if stages are linked, they will already have been validated
@@ -168,37 +122,58 @@ class PIPELINE_STATE : public BASE_NODE {
     const ActiveSlotMap active_slots;
     const uint32_t max_active_slot = 0;  // the highest set number in active_slots for pipeline layout compatibility checks
 
-    // Which state is dynamic from pipeline creation
+    // Which state is dynamic from pipeline creation, factors in GPL sub state as well
     CBDynamicFlags dynamic_state;
 
     const VkPrimitiveTopology topology_at_rasterizer = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
     const bool descriptor_buffer_mode = false;
     const bool uses_pipeline_robustness;
+    const bool uses_pipeline_vertex_robustness;
     bool ignore_color_attachments;
 
-    CreateShaderModuleStates *csm_states = nullptr;
+    mutable bool binary_data_released = false;
+
+    // TODO - Because we have hack to create a pipeline at PreCallValidate time (for GPL) we have no proper way to create inherited
+    // state objects of the pipeline This is to make it clear that while currently everyone has to allocate this memory, it is only
+    // ment for GPU-AV
+    struct InstrumentationData {
+        // We create a VkShaderModule that is instrumented and need to delete before leaving the pipeline call
+        std::vector<VkShaderModule> instrumented_shader_module;
+        // TODO - For GPL, this doesn't get passed down from linked shaders
+        bool was_instrumented = false;
+        // When we instrument GPL at link time, we need to hold the new libraries until they are done
+        VkPipeline pre_raster_lib = VK_NULL_HANDLE;
+        VkPipeline frag_out_lib = VK_NULL_HANDLE;
+    } instrumentation_data;
 
     // Executable or legacy pipeline
-    PIPELINE_STATE(const ValidationStateTracker *state_data, const VkGraphicsPipelineCreateInfo *pCreateInfo,
-                   std::shared_ptr<const RENDER_PASS_STATE> &&rpstate, std::shared_ptr<const PIPELINE_LAYOUT_STATE> &&layout,
-                   CreateShaderModuleStates *csm_states = nullptr);
+    Pipeline(const ValidationStateTracker &state_data, const VkGraphicsPipelineCreateInfo *pCreateInfo,
+             std::shared_ptr<const vvl::PipelineCache> &&pipe_cache, std::shared_ptr<const vvl::RenderPass> &&rpstate,
+             std::shared_ptr<const vvl::PipelineLayout> &&layout,
+             spirv::StatelessData stateless_data[kCommonMaxGraphicsShaderStages]);
 
     // Compute pipeline
-    PIPELINE_STATE(const ValidationStateTracker *state_data, const VkComputePipelineCreateInfo *pCreateInfo,
-                   std::shared_ptr<const PIPELINE_LAYOUT_STATE> &&layout, CreateShaderModuleStates *csm_states = nullptr);
+    Pipeline(const ValidationStateTracker &state_data, const VkComputePipelineCreateInfo *pCreateInfo,
+             std::shared_ptr<const vvl::PipelineCache> &&pipe_cache, std::shared_ptr<const vvl::PipelineLayout> &&layout,
+             spirv::StatelessData *stateless_data);
 
-    PIPELINE_STATE(const ValidationStateTracker *state_data, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                   std::shared_ptr<const PIPELINE_LAYOUT_STATE> &&layout, CreateShaderModuleStates *csm_states = nullptr);
+    Pipeline(const ValidationStateTracker &state_data, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+             std::shared_ptr<const vvl::PipelineCache> &&pipe_cache, std::shared_ptr<const vvl::PipelineLayout> &&layout,
+             spirv::StatelessData *stateless_data);
 
-    PIPELINE_STATE(const ValidationStateTracker *state_data, const VkRayTracingPipelineCreateInfoNV *pCreateInfo,
-                   std::shared_ptr<const PIPELINE_LAYOUT_STATE> &&layout, CreateShaderModuleStates *csm_states = nullptr);
+    Pipeline(const ValidationStateTracker &state_data, const VkRayTracingPipelineCreateInfoNV *pCreateInfo,
+             std::shared_ptr<const vvl::PipelineCache> &&pipe_cache, std::shared_ptr<const vvl::PipelineLayout> &&layout,
+             spirv::StatelessData *stateless_data);
 
-    VkPipeline pipeline() const { return handle_.Cast<VkPipeline>(); }
+    VkPipeline VkHandle() const { return handle_.Cast<VkPipeline>(); }
 
     void SetHandle(VkPipeline p) { handle_.handle = CastToUint64(p); }
 
     bool IsGraphicsLibrary() const { return !HasFullState(); }
     bool HasFullState() const {
+        if (pipeline_type != VK_PIPELINE_BIND_POINT_GRAPHICS) {
+            return true;
+        }
         // First make sure that this pipeline is a "classic" pipeline, or is linked together with the appropriate sub-state
         // libraries
         if (graphics_lib_type && (graphics_lib_type != (VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT |
@@ -231,17 +206,17 @@ class PIPELINE_STATE : public BASE_NODE {
     struct SubStateTraits {};
 
     template <VkGraphicsPipelineLibraryFlagBitsEXT type_flag>
-    static inline typename SubStateTraits<type_flag>::type GetSubState(const PIPELINE_STATE &) {
+    static inline typename SubStateTraits<type_flag>::type GetSubState(const Pipeline &) {
         return {};
     }
 
-    std::shared_ptr<const SHADER_MODULE_STATE> GetSubStateShader(VkShaderStageFlagBits state) const;
+    std::shared_ptr<const vvl::ShaderModule> GetSubStateShader(VkShaderStageFlagBits state) const;
 
     template <VkGraphicsPipelineLibraryFlagBitsEXT type_flag>
     static inline typename SubStateTraits<type_flag>::type GetLibSubState(const ValidationStateTracker &state,
                                                                           const VkPipelineLibraryCreateInfoKHR &link_info) {
         for (uint32_t i = 0; i < link_info.libraryCount; ++i) {
-            const auto lib_state = state.Get<PIPELINE_STATE>(link_info.pLibraries[i]);
+            const auto lib_state = state.Get<vvl::Pipeline>(link_info.pLibraries[i]);
             if (lib_state && ((lib_state->graphics_lib_type & type_flag) != 0)) {
                 return GetSubState<type_flag>(*lib_state);
             }
@@ -251,9 +226,12 @@ class PIPELINE_STATE : public BASE_NODE {
 
     // Used to know if the pipeline substate is being created (as opposed to being linked)
     // Important as some pipeline checks need pipeline state that won't be there if the substate is from linking
+    // Many VUs say "the pipeline require" which means "not being linked in as a library"
+    // If the VUs says "created with" then you should NOT use this function
+    // TODO - This could probably just be a check to VkGraphicsPipelineLibraryCreateInfoEXT::flags
     bool OwnsSubState(const std::shared_ptr<PipelineSubState> sub_state) const { return sub_state && (&sub_state->parent == this); }
 
-    const std::shared_ptr<const RENDER_PASS_STATE> RenderPassState() const {
+    const std::shared_ptr<const vvl::RenderPass> RenderPassState() const {
         // TODO A render pass object is required for all of these sub-states. Which one should be used for an "executable pipeline"?
         if (fragment_output_state && fragment_output_state->rp_state) {
             return fragment_output_state->rp_state;
@@ -265,9 +243,15 @@ class PIPELINE_STATE : public BASE_NODE {
         return rp_state;
     }
 
-    bool IsRenderPassStateRequired() const { return pre_raster_state || fragment_shader_state || fragment_output_state; }
+    // A pipeline does not "require" state that is specified in a library.
+    bool IsRenderPassStateRequired() const {
+        return OwnsSubState(pre_raster_state) || OwnsSubState(fragment_shader_state) || OwnsSubState(fragment_output_state);
+    }
 
-    const std::shared_ptr<const PIPELINE_LAYOUT_STATE> PipelineLayoutState() const {
+    // There could be an invalid RenderPass which will not come as as null, need to check RenderPassState() if it is valid
+    bool IsRenderPassNull() const { return GraphicsCreateInfo().renderPass == VK_NULL_HANDLE; }
+
+    const std::shared_ptr<const vvl::PipelineLayout> PipelineLayoutState() const {
         // TODO A render pass object is required for all of these sub-states. Which one should be used for an "executable pipeline"?
         if (merged_graphics_layout) {
             return merged_graphics_layout;
@@ -279,23 +263,24 @@ class PIPELINE_STATE : public BASE_NODE {
         return merged_graphics_layout;
     }
 
-    std::vector<std::shared_ptr<const PIPELINE_LAYOUT_STATE>> PipelineLayoutStateUnion() const;
+    std::vector<std::shared_ptr<const vvl::PipelineLayout>> PipelineLayoutStateUnion() const;
 
-    const std::shared_ptr<const PIPELINE_LAYOUT_STATE> PreRasterPipelineLayoutState() const {
+    const std::shared_ptr<const vvl::PipelineLayout> PreRasterPipelineLayoutState() const {
         if (pre_raster_state) {
             return pre_raster_state->pipeline_layout;
         }
         return merged_graphics_layout;
     }
 
-    const std::shared_ptr<const PIPELINE_LAYOUT_STATE> FragmentShaderPipelineLayoutState() const {
+    const std::shared_ptr<const vvl::PipelineLayout> FragmentShaderPipelineLayoutState() const {
         if (fragment_shader_state) {
             return fragment_shader_state->pipeline_layout;
         }
         return merged_graphics_layout;
     }
 
-    const safe_VkPipelineMultisampleStateCreateInfo *MultisampleState() const {
+    // the VkPipelineMultisampleStateCreateInfo need to be identically defined so can safely grab both
+    const vku::safe_VkPipelineMultisampleStateCreateInfo *MultisampleState() const {
         // TODO A render pass object is required for all of these sub-states. Which one should be used for an "executable pipeline"?
         if (fragment_shader_state && fragment_shader_state->ms_state &&
             (fragment_shader_state->ms_state->rasterizationSamples >= VK_SAMPLE_COUNT_1_BIT) &&
@@ -309,7 +294,7 @@ class PIPELINE_STATE : public BASE_NODE {
         return nullptr;
     }
 
-    const safe_VkPipelineRasterizationStateCreateInfo *RasterizationState() const {
+    const vku::safe_VkPipelineRasterizationStateCreateInfo *RasterizationState() const {
         // TODO A render pass object is required for all of these sub-states. Which one should be used for an "executable pipeline"?
         if (pre_raster_state) {
             return pre_raster_state->raster_state;
@@ -317,6 +302,15 @@ class PIPELINE_STATE : public BASE_NODE {
         return nullptr;
     }
 
+    const void *RasterizationStatePNext() const {
+        if (const auto *raster_state = RasterizationState()) {
+            return raster_state->pNext;
+        }
+        return nullptr;
+    }
+
+    // Lack of a rasterization state can be from various things (dynamic state, GPL, etc)
+    // For this case, act as if (rasterizerDiscardEnable == false)
     bool RasterizationDisabled() const {
         if (pre_raster_state && pre_raster_state->raster_state) {
             return pre_raster_state->raster_state->rasterizerDiscardEnable == VK_TRUE;
@@ -324,14 +318,7 @@ class PIPELINE_STATE : public BASE_NODE {
         return false;
     }
 
-    bool DualSourceBlending() const {
-        if (fragment_output_state) {
-            return fragment_output_state->dual_source_blending == VK_TRUE;
-        }
-        return false;
-    }
-
-    const safe_VkPipelineViewportStateCreateInfo *ViewportState() const {
+    const vku::safe_VkPipelineViewportStateCreateInfo *ViewportState() const {
         // TODO A render pass object is required for all of these sub-states. Which one should be used for an "executable pipeline"?
         if (pre_raster_state) {
             return pre_raster_state->viewport_state;
@@ -339,30 +326,30 @@ class PIPELINE_STATE : public BASE_NODE {
         return nullptr;
     }
 
-    const safe_VkPipelineColorBlendStateCreateInfo *ColorBlendState() const {
+    const vku::safe_VkPipelineTessellationStateCreateInfo *TessellationState() const {
+        if (pre_raster_state) {
+            return pre_raster_state->tessellation_state;
+        }
+        return nullptr;
+    }
+
+    const vku::safe_VkPipelineColorBlendStateCreateInfo *ColorBlendState() const {
         if (fragment_output_state) {
             return fragment_output_state->color_blend_state.get();
         }
         return nullptr;
     }
 
-    const safe_VkPipelineVertexInputStateCreateInfo *InputState() const {
+    const vku::safe_VkPipelineVertexInputStateCreateInfo *InputState() const {
         if (vertex_input_state) {
             return vertex_input_state->input_state;
         }
         return nullptr;
     }
 
-    const safe_VkPipelineInputAssemblyStateCreateInfo *InputAssemblyState() const {
+    const vku::safe_VkPipelineInputAssemblyStateCreateInfo *InputAssemblyState() const {
         if (vertex_input_state) {
             return vertex_input_state->input_assembly_state;
-        }
-        return nullptr;
-    }
-
-    const VertexInputState::VertexBindingVector *BindingDescriptions() const {
-        if (vertex_input_state) {
-            return &vertex_input_state->binding_descriptions;
         }
         return nullptr;
     }
@@ -376,85 +363,85 @@ class PIPELINE_STATE : public BASE_NODE {
         } else if (fragment_output_state) {
             return fragment_output_state->subpass;
         }
-        return create_info.graphics.subpass;
+        return GraphicsCreateInfo().subpass;
     }
 
-    const FragmentOutputState::AttachmentVector &Attachments() const {
+    const FragmentOutputState::AttachmentStateVector &AttachmentStates() const {
         if (fragment_output_state) {
-            return fragment_output_state->attachments;
+            return fragment_output_state->attachment_states;
         }
-        static FragmentOutputState::AttachmentVector empty_vec = {};
+        static FragmentOutputState::AttachmentStateVector empty_vec = {};
         return empty_vec;
     }
 
-    const safe_VkPipelineDepthStencilStateCreateInfo *DepthStencilState() const {
+    const vku::safe_VkPipelineDepthStencilStateCreateInfo *DepthStencilState() const {
         if (fragment_shader_state) {
             return fragment_shader_state->ds_state.get();
         }
         return nullptr;
+    }
+    const vku::safe_VkGraphicsPipelineCreateInfo &GraphicsCreateInfo() const {
+        return std::get<vku::safe_VkGraphicsPipelineCreateInfo>(create_info);
+    }
+    const vku::safe_VkComputePipelineCreateInfo &ComputeCreateInfo() const {
+        return std::get<vku::safe_VkComputePipelineCreateInfo>(create_info);
+    }
+    const vku::safe_VkRayTracingPipelineCreateInfoCommon &RayTracingCreateInfo() const {
+        return std::get<vku::safe_VkRayTracingPipelineCreateInfoCommon>(create_info);
+    }
+
+    VkStructureType GetCreateInfoSType() const {
+        const auto *gfx = std::get_if<vku::safe_VkGraphicsPipelineCreateInfo>(&create_info);
+        if (gfx) {
+            return gfx->sType;
+        }
+        const auto *cmp = std::get_if<vku::safe_VkComputePipelineCreateInfo>(&create_info);
+        if (cmp) {
+            return cmp->sType;
+        }
+        const auto *rt = std::get_if<vku::safe_VkRayTracingPipelineCreateInfoCommon>(&create_info);
+        return rt->sType;
+    }
+
+    const void *GetCreateInfoPNext() const {
+        const auto *gfx = std::get_if<vku::safe_VkGraphicsPipelineCreateInfo>(&create_info);
+        if (gfx) {
+            return gfx->pNext;
+        }
+        const auto *cmp = std::get_if<vku::safe_VkComputePipelineCreateInfo>(&create_info);
+        if (cmp) {
+            return cmp->pNext;
+        }
+        const auto *rt = std::get_if<vku::safe_VkRayTracingPipelineCreateInfoCommon>(&create_info);
+        return rt->pNext;
     }
 
     bool BlendConstantsEnabled() const { return fragment_output_state && fragment_output_state->blend_constants_enabled; }
 
     bool SampleLocationEnabled() const { return fragment_output_state && fragment_output_state->sample_location_enabled; }
 
-    template <typename CI>
-    VkPipeline BasePipeline() const {
-        // TODO this _should_ be a static_assert, but that only works on MSVC currently
-        assert(false && "Not implemented");
-        return {};
-    }
-
-    template <typename CI>
-    int32_t BasePipelineIndex() const {
-        // TODO this _should_ be a static_assert, but that only works on MSVC currently
-        assert(false && "Not implemented");
-        return {};
-    }
-
-    // Return the ith shader module where i indexes into CreateInfo::pStages
-    template <typename CI>
-    VkShaderModule GetShaderModuleByCIIndex(uint32_t i) {
-        // TODO this _should_ be a static_assert, but that only works on MSVC currently
-        assert(false && "Not implemented");
-        return {};
-    }
-
-    const safe_VkPipelineDynamicStateCreateInfo *DynamicState() const {
-        // TODO Each library can contain its own dynamic state (apparently?). Which one should be returned here? Union?
-        return create_info.graphics.pDynamicState;
-    }
-
-    template <typename CI>
-    const typename CreateInfo::Traits<CI>::SafeCreateInfo &GetCreateInfo() const {
-        return CreateInfo::Traits<CI>::GetSafeCreateInfo(create_info);
-    }
-
-    VkStructureType GetCreateInfoSType() const { return create_info.graphics.sType; }
     const VkPipelineRenderingCreateInfo *GetPipelineRenderingCreateInfo() const { return rendering_create_info; }
 
-    const void *PNext() const { return create_info.graphics.pNext; }
-
-    static StageStateVec GetStageStates(const ValidationStateTracker &state_data, const PIPELINE_STATE &pipe_state,
-                                        CreateShaderModuleStates *csm_states);
+    static std::vector<ShaderStageState> GetStageStates(const ValidationStateTracker &state_data, const Pipeline &pipe_state,
+                                                        spirv::StatelessData *stateless_data);
 
     // Return true if for a given PSO, the given state enum is dynamic, else return false
-    bool IsDynamic(const VkDynamicState state) const { return dynamic_state.test(ConvertToCBDynamicState(state)); }
+    bool IsDynamic(const CBDynamicState state) const { return dynamic_state[state]; }
 
     // From https://gitlab.khronos.org/vulkan/vulkan/-/issues/3263
     // None of these require VK_EXT_extended_dynamic_state3
     inline bool IsDepthStencilStateDynamic() const {
-        return IsDynamic(VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE) && IsDynamic(VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE) &&
-               IsDynamic(VK_DYNAMIC_STATE_DEPTH_COMPARE_OP) && IsDynamic(VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE) &&
-               IsDynamic(VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE) && IsDynamic(VK_DYNAMIC_STATE_STENCIL_OP) &&
-               IsDynamic(VK_DYNAMIC_STATE_DEPTH_BOUNDS);
+        return IsDynamic(CB_DYNAMIC_STATE_DEPTH_TEST_ENABLE) && IsDynamic(CB_DYNAMIC_STATE_DEPTH_WRITE_ENABLE) &&
+               IsDynamic(CB_DYNAMIC_STATE_DEPTH_COMPARE_OP) && IsDynamic(CB_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE) &&
+               IsDynamic(CB_DYNAMIC_STATE_STENCIL_TEST_ENABLE) && IsDynamic(CB_DYNAMIC_STATE_STENCIL_OP) &&
+               IsDynamic(CB_DYNAMIC_STATE_DEPTH_BOUNDS);
     }
 
     // If true, VK_EXT_extended_dynamic_state3 must also have been enabled
     inline bool IsColorBlendStateDynamic() const {
-        return IsDynamic(VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT) && IsDynamic(VK_DYNAMIC_STATE_LOGIC_OP_EXT) &&
-               IsDynamic(VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT) && IsDynamic(VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT) &&
-               IsDynamic(VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT) && IsDynamic(VK_DYNAMIC_STATE_BLEND_CONSTANTS);
+        return IsDynamic(CB_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT) && IsDynamic(CB_DYNAMIC_STATE_LOGIC_OP_EXT) &&
+               IsDynamic(CB_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT) && IsDynamic(CB_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT) &&
+               IsDynamic(CB_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT) && IsDynamic(CB_DYNAMIC_STATE_BLEND_CONSTANTS);
     }
 
     template <typename ValidationObject, typename CreateInfo>
@@ -465,7 +452,7 @@ class PIPELINE_STATE : public BASE_NODE {
         if (link_info) {
             const auto libs = vvl::make_span(link_info->pLibraries, link_info->libraryCount);
             for (const auto handle : libs) {
-                auto lib = vo.template Get<PIPELINE_STATE>(handle);
+                auto lib = vo.template Get<vvl::Pipeline>(handle);
                 if (lib && lib->pre_raster_state) {
                     return EnablesRasterizationStates(lib->pre_raster_state);
                 }
@@ -503,7 +490,7 @@ class PIPELINE_STATE : public BASE_NODE {
             if (state_tracker) {
                 const auto libs = vvl::make_span(link_info->pLibraries, link_info->libraryCount);
                 for (const auto handle : libs) {
-                    auto lib = state_tracker->Get<PIPELINE_STATE>(handle);
+                    auto lib = state_tracker->Get<vvl::Pipeline>(handle);
                     current_state |= lib->graphics_lib_type;
                 }
             }
@@ -548,18 +535,19 @@ class PIPELINE_STATE : public BASE_NODE {
 
     // This is a helper that is meant to be used during safe_VkPipelineRenderingCreateInfo construction to determine whether or not
     // certain fields should be ignored based on graphics pipeline state
+    // TODO - This is only a pointer to ValidationStateTracker because we are trying to do state tracking outside the state tracker
     static bool PnextRenderingInfoCustomCopy(const ValidationStateTracker *state_data,
                                              const VkGraphicsPipelineCreateInfo &graphics_info, VkBaseOutStructure *safe_struct,
                                              const VkBaseOutStructure *in_struct) {
         // "safe_struct" is assumed to be non-null as it should be the "this" member of calling class instance
         assert(safe_struct);
         if (safe_struct->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO) {
-            const bool has_fo_state = PIPELINE_STATE::ContainsSubState(
-                state_data, graphics_info, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
+            const bool has_fo_state = Pipeline::ContainsSubState(state_data, graphics_info,
+                                                                 VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
             if (!has_fo_state) {
                 // Clear out all pointers except for viewMask. Since viewMask is a scalar, it has already been copied at this point
-                // in safe_VkPipelineRenderingCreateInfo construction.
-                auto pri = reinterpret_cast<safe_VkPipelineRenderingCreateInfo *>(safe_struct);
+                // in vku::safe_VkPipelineRenderingCreateInfo construction.
+                auto pri = reinterpret_cast<vku::safe_VkPipelineRenderingCreateInfo *>(safe_struct);
                 pri->colorAttachmentCount = 0u;
                 pri->depthAttachmentFormat = VK_FORMAT_UNDEFINED;
                 pri->stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
@@ -573,27 +561,24 @@ class PIPELINE_STATE : public BASE_NODE {
     }
 
   protected:
-    static std::shared_ptr<VertexInputState> CreateVertexInputState(const PIPELINE_STATE &p, const ValidationStateTracker &state,
-                                                                    const safe_VkGraphicsPipelineCreateInfo &create_info);
-    static std::shared_ptr<PreRasterState> CreatePreRasterState(const PIPELINE_STATE &p, const ValidationStateTracker &state,
-                                                                const safe_VkGraphicsPipelineCreateInfo &create_info,
-                                                                const std::shared_ptr<const RENDER_PASS_STATE> &rp);
-    static std::shared_ptr<FragmentShaderState> CreateFragmentShaderState(const PIPELINE_STATE &p,
-                                                                          const ValidationStateTracker &state,
-                                                                          const VkGraphicsPipelineCreateInfo &create_info,
-                                                                          const safe_VkGraphicsPipelineCreateInfo &safe_create_info,
-                                                                          const std::shared_ptr<const RENDER_PASS_STATE> &rp);
-    static std::shared_ptr<FragmentOutputState> CreateFragmentOutputState(const PIPELINE_STATE &p,
-                                                                          const ValidationStateTracker &state,
-                                                                          const VkGraphicsPipelineCreateInfo &create_info,
-                                                                          const safe_VkGraphicsPipelineCreateInfo &safe_create_info,
-                                                                          const std::shared_ptr<const RENDER_PASS_STATE> &rp);
+    static std::shared_ptr<VertexInputState> CreateVertexInputState(const Pipeline &p, const ValidationStateTracker &state,
+                                                                    const vku::safe_VkGraphicsPipelineCreateInfo &create_info);
+    static std::shared_ptr<PreRasterState> CreatePreRasterState(
+        const Pipeline &p, const ValidationStateTracker &state, const vku::safe_VkGraphicsPipelineCreateInfo &create_info,
+        const std::shared_ptr<const vvl::RenderPass> &rp, spirv::StatelessData stateless_data[kCommonMaxGraphicsShaderStages]);
+    static std::shared_ptr<FragmentShaderState> CreateFragmentShaderState(
+        const Pipeline &p, const ValidationStateTracker &state, const VkGraphicsPipelineCreateInfo &create_info,
+        const vku::safe_VkGraphicsPipelineCreateInfo &safe_create_info, const std::shared_ptr<const vvl::RenderPass> &rp,
+        spirv::StatelessData stateless_data[kCommonMaxGraphicsShaderStages]);
+    static std::shared_ptr<FragmentOutputState> CreateFragmentOutputState(
+        const Pipeline &p, const ValidationStateTracker &state, const VkGraphicsPipelineCreateInfo &create_info,
+        const vku::safe_VkGraphicsPipelineCreateInfo &safe_create_info, const std::shared_ptr<const vvl::RenderPass> &rp);
 
     template <typename CreateInfo>
     static bool EnablesRasterizationStates(const CreateInfo &create_info) {
         if (create_info.pDynamicState && create_info.pDynamicState->pDynamicStates) {
             for (uint32_t i = 0; i < create_info.pDynamicState->dynamicStateCount; ++i) {
-                if (create_info.pDynamicState->pDynamicStates[i] == VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE_EXT) {
+                if (create_info.pDynamicState->pDynamicStates[i] == VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE) {
                     // If RASTERIZER_DISCARD_ENABLE is dynamic, then we must return true (i.e., rasterization is enabled)
                     // NOTE: create_info must contain pre-raster state, otherwise it is an invalid pipeline and will trigger
                     //       an error outside of this function.
@@ -617,208 +602,163 @@ class PIPELINE_STATE : public BASE_NODE {
             // Assume rasterization is enabled if we don't know for sure that it is disabled
             return true;
         }
-        return EnablesRasterizationStates(pre_raster_state->parent.create_info.graphics);
+        return EnablesRasterizationStates(pre_raster_state->parent.GraphicsCreateInfo());
     }
 
     // Merged layouts
-    std::shared_ptr<const PIPELINE_LAYOUT_STATE> merged_graphics_layout;
+    std::shared_ptr<const vvl::PipelineLayout> merged_graphics_layout;
 };
 
 template <>
-struct PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT> {
+struct Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT> {
     using type = std::shared_ptr<VertexInputState>;
 };
 
 // static
 template <>
-inline PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT>::type
-PIPELINE_STATE::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT>(const PIPELINE_STATE &pipe_state) {
+inline Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT>::type
+Pipeline::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT>(const Pipeline &pipe_state) {
     return pipe_state.vertex_input_state;
 }
 
 template <>
-struct PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT> {
+struct Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT> {
     using type = std::shared_ptr<PreRasterState>;
 };
 
 // static
 template <>
-inline PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT>::type
-PIPELINE_STATE::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT>(const PIPELINE_STATE &pipe_state) {
+inline Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT>::type
+Pipeline::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT>(const Pipeline &pipe_state) {
     return pipe_state.pre_raster_state;
 }
 
 template <>
-struct PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT> {
+struct Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT> {
     using type = std::shared_ptr<FragmentShaderState>;
 };
 
 // static
 template <>
-inline PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT>::type
-PIPELINE_STATE::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT>(const PIPELINE_STATE &pipe_state) {
+inline Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT>::type
+Pipeline::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT>(const Pipeline &pipe_state) {
     return pipe_state.fragment_shader_state;
 }
 
 template <>
-struct PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT> {
+struct Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT> {
     using type = std::shared_ptr<FragmentOutputState>;
 };
 
 // static
 template <>
-inline PIPELINE_STATE::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT>::type
-PIPELINE_STATE::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT>(const PIPELINE_STATE &pipe_state) {
+inline Pipeline::SubStateTraits<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT>::type
+Pipeline::GetSubState<VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT>(const Pipeline &pipe_state) {
     return pipe_state.fragment_output_state;
 }
 
-template <>
-struct PIPELINE_STATE::CreateInfo::Traits<VkGraphicsPipelineCreateInfo> {
-    using SafeCreateInfo = safe_VkGraphicsPipelineCreateInfo;
-    static const SafeCreateInfo &GetSafeCreateInfo(const CreateInfo &ci) {
-        assert(ci.graphics.sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-        return ci.graphics;
-    }
-};
-
-template <>
-struct PIPELINE_STATE::CreateInfo::Traits<VkComputePipelineCreateInfo> {
-    using SafeCreateInfo = safe_VkComputePipelineCreateInfo;
-    static const SafeCreateInfo &GetSafeCreateInfo(const CreateInfo &ci) {
-        assert(ci.compute.sType == VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
-        return ci.compute;
-    }
-};
-
-template <>
-struct PIPELINE_STATE::CreateInfo::Traits<VkRayTracingPipelineCreateInfoKHR> {
-    using SafeCreateInfo = safe_VkRayTracingPipelineCreateInfoCommon;
-    static const SafeCreateInfo &GetSafeCreateInfo(const CreateInfo &ci) {
-        assert(ci.raytracing.sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR);
-        return ci.raytracing;
-    }
-};
-
-template <>
-struct PIPELINE_STATE::CreateInfo::Traits<VkRayTracingPipelineCreateInfoNV> {
-    using SafeCreateInfo = safe_VkRayTracingPipelineCreateInfoCommon;
-    static const SafeCreateInfo &GetSafeCreateInfo(const CreateInfo &ci) {
-        assert(ci.raytracing.sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_NV);
-        return ci.raytracing;
-    }
-};
-
-template <>
-VkPipeline PIPELINE_STATE::BasePipeline<VkGraphicsPipelineCreateInfo>() const;
-template <>
-VkPipeline PIPELINE_STATE::BasePipeline<VkComputePipelineCreateInfo>() const;
-template <>
-VkPipeline PIPELINE_STATE::BasePipeline<VkRayTracingPipelineCreateInfoKHR>() const;
-template <>
-VkPipeline PIPELINE_STATE::BasePipeline<VkRayTracingPipelineCreateInfoNV>() const;
-
-template <>
-int32_t PIPELINE_STATE::BasePipelineIndex<VkGraphicsPipelineCreateInfo>() const;
-template <>
-int32_t PIPELINE_STATE::BasePipelineIndex<VkComputePipelineCreateInfo>() const;
-template <>
-int32_t PIPELINE_STATE::BasePipelineIndex<VkRayTracingPipelineCreateInfoKHR>() const;
-template <>
-int32_t PIPELINE_STATE::BasePipelineIndex<VkRayTracingPipelineCreateInfoNV>() const;
-
-template <>
-VkShaderModule PIPELINE_STATE::PIPELINE_STATE::GetShaderModuleByCIIndex<VkGraphicsPipelineCreateInfo>(uint32_t i);
-template <>
-VkShaderModule PIPELINE_STATE::GetShaderModuleByCIIndex<VkComputePipelineCreateInfo>(uint32_t);
-template <>
-VkShaderModule PIPELINE_STATE::GetShaderModuleByCIIndex<VkRayTracingPipelineCreateInfoKHR>(uint32_t i);
-template <>
-VkShaderModule PIPELINE_STATE::GetShaderModuleByCIIndex<VkRayTracingPipelineCreateInfoNV>(uint32_t i);
+}  // namespace vvl
 
 // Track last states that are bound per pipeline bind point (Gfx & Compute)
-struct LAST_BOUND_STATE {
-    LAST_BOUND_STATE(CMD_BUFFER_STATE &cb) : cb_state(cb) {}
+struct LastBound {
+    LastBound(vvl::CommandBuffer &cb) : cb_state(cb) {}
 
-    CMD_BUFFER_STATE &cb_state;
-    PIPELINE_STATE *pipeline_state{nullptr};
+    vvl::CommandBuffer &cb_state;
+    vvl::Pipeline *pipeline_state = nullptr;
     // All shader stages for a used pipeline bind point must be bound to with a valid shader or VK_NULL_HANDLE
     // We have to track shader_object_bound, because shader_object_states will be nullptr when VK_NULL_HANDLE is used
-    bool shader_object_bound[SHADER_OBJECT_STAGE_COUNT]{false};
-    SHADER_OBJECT_STATE *shader_object_states[SHADER_OBJECT_STAGE_COUNT]{nullptr};
-    VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
-    std::shared_ptr<cvdescriptorset::DescriptorSet> push_descriptor_set;
+    bool shader_object_bound[kShaderObjectStageCount]{false};
+    vvl::ShaderObject *shader_object_states[kShaderObjectStageCount]{nullptr};
+    // The compatible layout used binding descriptor sets (track location to provide better error message)
+    VkPipelineLayout desc_set_pipeline_layout = VK_NULL_HANDLE;
+    vvl::Func desc_set_bound_command = vvl::Func::Empty;  // will be something like vkCmdBindDescriptorSets
+    std::shared_ptr<vvl::DescriptorSet> push_descriptor_set;
 
     struct DescriptorBufferBinding {
-        uint32_t index{0};
-        VkDeviceSize offset{0};
+        uint32_t index = 0;
+        VkDeviceSize offset = 0;
     };
-    // Ordered bound set tracking where index is set# that given set is bound to
-    struct PER_SET {
-        std::shared_ptr<cvdescriptorset::DescriptorSet> bound_descriptor_set;
-        std::optional<DescriptorBufferBinding> bound_descriptor_buffer;
+
+    // Each command buffer has a "slot" to hold a descriptor set binding. This "slot" also might be empty
+    struct DescriptorSetSlot {
+        std::shared_ptr<vvl::DescriptorSet> ds_state;
+        std::optional<DescriptorBufferBinding> descriptor_buffer_binding;
 
         // one dynamic offset per dynamic descriptor bound to this CB
-        std::vector<uint32_t> dynamicOffsets;
+        std::vector<uint32_t> dynamic_offsets;
         PipelineLayoutCompatId compat_id_for_set{0};
 
         // Cache most recently validated descriptor state for ValidateActionState/UpdateDrawState
-        const cvdescriptorset::DescriptorSet *validated_set{nullptr};
+        const vvl::DescriptorSet *validated_set{nullptr};
         uint64_t validated_set_change_count{~0ULL};
         uint64_t validated_set_image_layout_change_count{~0ULL};
-        BindingVariableMap validated_set_binding_req_map;
 
         void Reset() {
-            bound_descriptor_set.reset();
-            bound_descriptor_buffer.reset();
-            dynamicOffsets.clear();
+            ds_state.reset();
+            descriptor_buffer_binding.reset();
+            dynamic_offsets.clear();
         }
     };
 
-    std::vector<PER_SET> per_set;
+    // Ordered bound set tracking where index is set# that given set is bound to
+    std::vector<DescriptorSetSlot> ds_slots;
 
     void Reset();
 
-    void UnbindAndResetPushDescriptorSet(std::shared_ptr<cvdescriptorset::DescriptorSet> &&ds);
-
-    inline bool IsUsing() const { return pipeline_state != nullptr; }
+    void UnbindAndResetPushDescriptorSet(std::shared_ptr<vvl::DescriptorSet> &&ds);
 
     // Dynamic State helpers that require both the Pipeline and CommandBuffer state are here
     bool IsDepthTestEnable() const;
     bool IsDepthBoundTestEnable() const;
     bool IsDepthWriteEnable() const;
+    bool IsDepthBiasEnable() const;
+    bool IsDepthClampEnable() const;
     bool IsStencilTestEnable() const;
     VkStencilOpState GetStencilOpStateFront() const;
     VkStencilOpState GetStencilOpStateBack() const;
     VkSampleCountFlagBits GetRasterizationSamples() const;
     bool IsRasterizationDisabled() const;
+    bool IsLogicOpEnabled() const;
     VkColorComponentFlags GetColorWriteMask(uint32_t i) const;
     bool IsColorWriteEnabled(uint32_t i) const;
+    VkPrimitiveTopology GetPrimitiveTopology() const;
+    VkCullModeFlags GetCullMode() const;
+    VkConservativeRasterizationModeEXT GetConservativeRasterizationMode() const;
+    bool IsSampleLocationsEnable() const;
+    bool IsExclusiveScissorEnabled() const;
+    bool IsCoverageToColorEnabled() const;
+    bool IsCoverageModulationTableEnable() const;
+    bool IsDiscardRectangleEnable() const;
+    bool IsStippledLineEnable() const;
+    bool IsShadingRateImageEnable() const;
+    bool IsViewportWScalingEnable() const;
+    bool IsPrimitiveRestartEnable() const;
+    VkCoverageModulationModeNV GetCoverageModulationMode() const;
 
     bool ValidShaderObjectCombination(const VkPipelineBindPoint bind_point, const DeviceFeatures &device_features) const;
     VkShaderEXT GetShader(ShaderObjectStage stage) const;
-    SHADER_OBJECT_STATE *GetShaderState(ShaderObjectStage stage) const;
+    vvl::ShaderObject *GetShaderState(ShaderObjectStage stage) const;
+    const vvl::ShaderObject *GetShaderStateIfValid(ShaderObjectStage stage) const;
+    // Return compute shader for compute pipeline, vertex or mesh shader for graphics
+    const vvl::ShaderObject *GetFirstShader(VkPipelineBindPoint bind_point) const;
     bool HasShaderObjects() const;
     bool IsValidShaderBound(ShaderObjectStage stage) const;
     bool IsValidShaderOrNullBound(ShaderObjectStage stage) const;
+    std::vector<vvl::ShaderObject *> GetAllBoundGraphicsShaders();
+    bool IsAnyGraphicsShaderBound() const;
+    VkShaderStageFlags GetAllActiveBoundStages() const;
+
+    bool IsBoundSetCompatible(uint32_t set, const vvl::PipelineLayout &pipeline_layout) const;
+    bool IsBoundSetCompatible(uint32_t set, const vvl::ShaderObject &shader_object_state) const;
+    std::string DescribeNonCompatibleSet(uint32_t set, const vvl::PipelineLayout &pipeline_layout) const;
+    std::string DescribeNonCompatibleSet(uint32_t set, const vvl::ShaderObject &shader_object_state) const;
+
+    const spirv::EntryPoint *GetFragmentEntryPoint() const;
 };
 
-static inline bool IsBoundSetCompat(uint32_t set, const LAST_BOUND_STATE &last_bound,
-                                    const PIPELINE_LAYOUT_STATE &pipeline_layout) {
-    if ((set >= last_bound.per_set.size()) || (set >= pipeline_layout.set_compat_ids.size())) {
-        return false;
-    }
-    return (*(last_bound.per_set[set].compat_id_for_set) == *(pipeline_layout.set_compat_ids[set]));
-}
-
-static inline bool IsPipelineLayoutSetCompat(uint32_t set, const PIPELINE_LAYOUT_STATE *a, const PIPELINE_LAYOUT_STATE *b) {
-    if (!a || !b) {
-        return false;
-    }
-    if ((set >= a->set_compat_ids.size()) || (set >= b->set_compat_ids.size())) {
-        return false;
-    }
-    return a->set_compat_ids[set] == b->set_compat_ids[set];
-}
+// Used to compare 2 layouts independently when not tied to the last bound object
+bool IsPipelineLayoutSetCompatible(uint32_t set, const vvl::PipelineLayout *a, const vvl::PipelineLayout *b);
+std::string DescribePipelineLayoutSetNonCompatible(uint32_t set, const vvl::PipelineLayout *a, const vvl::PipelineLayout *b);
 
 enum LvlBindPoint {
     BindPoint_Graphics = VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -872,6 +812,19 @@ static VkPipelineBindPoint inline ConvertToPipelineBindPoint(VkShaderStageFlagBi
     return VK_PIPELINE_BIND_POINT_MAX_ENUM;
 }
 
+static VkPipelineBindPoint inline ConvertToPipelineBindPoint(VkShaderStageFlags stage) {
+    // Assumes the call has checked stages have not been mixed
+    if (stage & kShaderStageAllGraphics) {
+        return VK_PIPELINE_BIND_POINT_GRAPHICS;
+    } else if (stage & VK_SHADER_STAGE_COMPUTE_BIT) {
+        return VK_PIPELINE_BIND_POINT_COMPUTE;
+    } else if (stage & kShaderStageAllRayTracing) {
+        return VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
+    } else {
+        assert(false);
+        return VK_PIPELINE_BIND_POINT_MAX_ENUM;
+    }
+}
 static LvlBindPoint inline ConvertToLvlBindPoint(VkShaderStageFlagBits stage) {
     switch (stage) {
         case VK_SHADER_STAGE_VERTEX_BIT:
@@ -895,19 +848,4 @@ static LvlBindPoint inline ConvertToLvlBindPoint(VkShaderStageFlagBits stage) {
             return static_cast<LvlBindPoint>(stage);
     }
     return BindPoint_Count;
-}
-
-static ShaderObjectStage inline ConvertToShaderObjectStage(VkShaderStageFlagBits stage) {
-    if (stage == VK_SHADER_STAGE_VERTEX_BIT) return ShaderObjectStage::VERTEX;
-    if (stage == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT) return ShaderObjectStage::TESSELLATION_CONTROL;
-    if (stage == VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT) return ShaderObjectStage::TESSELLATION_EVALUATION;
-    if (stage == VK_SHADER_STAGE_GEOMETRY_BIT) return ShaderObjectStage::GEOMETRY;
-    if (stage == VK_SHADER_STAGE_FRAGMENT_BIT) return ShaderObjectStage::FRAGMENT;
-    if (stage == VK_SHADER_STAGE_COMPUTE_BIT) return ShaderObjectStage::COMPUTE;
-    if (stage == VK_SHADER_STAGE_TASK_BIT_EXT) return ShaderObjectStage::TASK;
-    if (stage == VK_SHADER_STAGE_MESH_BIT_EXT) return ShaderObjectStage::MESH;
-
-    assert(false);
-
-    return ShaderObjectStage::LAST;
 }
