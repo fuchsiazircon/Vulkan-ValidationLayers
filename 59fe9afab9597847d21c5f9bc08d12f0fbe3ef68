@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d569e8a9_36628a15",
+        "filename": "layers/sync/sync_validation.cpp",
+        "patchSetId": 5
+      },
+      "lineNbr": 3115,
+      "author": {
+        "id": 44716
+      },
+      "writtenOn": "2025-02-15T09:51:46Z",
+      "side": 1,
+      "message": "This is to fix some UBSan errors we saw in core.x64 builders when running vulkan swapchain tests.\n\nThe change is uploaded to https://github.com/KhronosGroup/Vulkan-ValidationLayers/pull/9442.",
+      "range": {
+        "startLine": 3115,
+        "startChar": 4,
+        "endLine": 3115,
+        "endChar": 47
+      },
+      "revId": "59fe9afab9597847d21c5f9bc08d12f0fbe3ef68",
+      "serverId": "ccdefb6c-23ea-33ff-848c-339fc6ca2269"
+    }
+  ]
+}
