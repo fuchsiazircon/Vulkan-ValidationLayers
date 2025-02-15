@@ -1,3 +1,4 @@
+<<<<<<< HEAD   (6306ab [fuchsia] Add a placeholder vk_dispatch_table_helper.cpp.)
 #!/usr/bin/env python2.7
 
 # Copyright (C) 2019 The ANGLE Project Authors.
@@ -39,3 +40,5 @@ for i in range(2, len(sys.argv)):
 with open(stamp_file, "w") as f:
     f.write("blah")
     f.close()
+=======
+>>>>>>> BRANCH (f95d8a layers: Fix crash when sub cb state doesn't have render pass)

@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2023 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  * Modifications Copyright (C) 2020-2022 Advanced Micro Devices, Inc. All rights reserved.
  * Modifications Copyright (C) 2022 RasterGrid Kft.
  *
@@ -19,11 +19,11 @@
  */
 
 #include <vulkan/vk_enum_string_helper.h>
-#include "generated/chassis.h"
 #include "core_validation.h"
+#include "chassis/chassis_modification_state.h"
 
-bool CoreChecks::ValidateRayTracingPipeline(const PIPELINE_STATE &pipeline,
-                                            const safe_VkRayTracingPipelineCreateInfoCommon &create_info,
+bool CoreChecks::ValidateRayTracingPipeline(const vvl::Pipeline &pipeline,
+                                            const vku::safe_VkRayTracingPipelineCreateInfoCommon &create_info,
                                             VkPipelineCreateFlags flags, const Location &create_info_loc) const {
     bool skip = false;
     bool isKHR = create_info_loc.function == Func::vkCreateRayTracingPipelinesKHR;
@@ -42,8 +42,9 @@ bool CoreChecks::ValidateRayTracingPipeline(const PIPELINE_STATE &pipeline,
             for (uint32_t i = 0; i < create_info.pLibraryInfo->libraryCount; ++i) {
                 const Location library_info_loc = create_info_loc.dot(Field::pLibraryInfo);
                 const Location library_loc = library_info_loc.dot(Field::pLibraries, i);
-                const auto library_pipelinestate = Get<PIPELINE_STATE>(create_info.pLibraryInfo->pLibraries[i]);
-                const auto &library_create_info = library_pipelinestate->GetCreateInfo<VkRayTracingPipelineCreateInfoKHR>();
+                const auto library_pipelinestate = Get<vvl::Pipeline>(create_info.pLibraryInfo->pLibraries[i]);
+                if (!library_pipelinestate) continue;
+                const auto &library_create_info = library_pipelinestate->RayTracingCreateInfo();
                 if (library_create_info.maxPipelineRayRecursionDepth != create_info.maxPipelineRayRecursionDepth) {
                     skip |= LogError("VUID-VkRayTracingPipelineCreateInfoKHR-pLibraries-03591", device, library_loc,
                                      "was created with maxPipelineRayRecursionDepth (%" PRIu32 ") which is not equal %s (%" PRIu32
@@ -91,12 +92,10 @@ bool CoreChecks::ValidateRayTracingPipeline(const PIPELINE_STATE &pipeline,
     const auto *groups = create_info.ptr()->pGroups;
 
     for (uint32_t i = 0; i < pipeline.stage_states.size(); i++) {
-        StageCreateInfo stage_create_info(&pipeline);
-        skip |= ValidatePipelineShaderStage(stage_create_info, pipeline.stage_states[i], create_info_loc.dot(Field::pStages, i));
+        skip |= ValidateShaderStage(pipeline.stage_states[i], &pipeline, create_info_loc.dot(Field::pStages, i));
     }
 
-    if (const auto *pipeline_robustness_info = vku::FindStructInPNextChain<VkPipelineRobustnessCreateInfoEXT>(create_info.pNext);
-        pipeline_robustness_info) {
+    if (const auto *pipeline_robustness_info = vku::FindStructInPNextChain<VkPipelineRobustnessCreateInfo>(create_info.pNext)) {
         skip |= ValidatePipelineRobustnessCreateInfo(pipeline, *pipeline_robustness_info, create_info_loc);
     }
 
@@ -169,26 +168,26 @@ bool CoreChecks::ValidateRayTracingPipeline(const PIPELINE_STATE &pipeline,
 bool CoreChecks::PreCallValidateCreateRayTracingPipelinesNV(VkDevice device, VkPipelineCache pipelineCache, uint32_t count,
                                                             const VkRayTracingPipelineCreateInfoNV *pCreateInfos,
                                                             const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines,
-                                                            const ErrorObject &error_obj, void *crtpl_state_data) const {
-    bool skip = StateTracker::PreCallValidateCreateRayTracingPipelinesNV(device, pipelineCache, count, pCreateInfos, pAllocator,
-                                                                         pPipelines, error_obj, crtpl_state_data);
+                                                            const ErrorObject &error_obj, PipelineStates &pipeline_states,
+                                                            chassis::CreateRayTracingPipelinesNV &chassis_state) const {
+    bool skip = BaseClass::PreCallValidateCreateRayTracingPipelinesNV(device, pipelineCache, count, pCreateInfos, pAllocator,
+                                                                      pPipelines, error_obj, pipeline_states, chassis_state);
 
-    auto *crtpl_state = reinterpret_cast<create_ray_tracing_pipeline_api_state *>(crtpl_state_data);
+    skip |= ValidateDeviceQueueSupport(error_obj.location);
     for (uint32_t i = 0; i < count; i++) {
-        const PIPELINE_STATE *pipeline = crtpl_state->pipe_state[i].get();
-        if (!pipeline) {
-            continue;
-        }
+        const vvl::Pipeline *pipeline = pipeline_states[i].get();
+        ASSERT_AND_CONTINUE(pipeline);
+
         const Location create_info_loc = error_obj.location.dot(Field::pCreateInfos, i);
-        using CIType = vvl::base_type<decltype(pCreateInfos)>;
+        const auto &create_info = pipeline->RayTracingCreateInfo();
         if (pipeline->create_flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) {
-            std::shared_ptr<const PIPELINE_STATE> base_pipeline;
-            const auto bpi = pipeline->BasePipelineIndex<CIType>();
-            const auto bph = pipeline->BasePipeline<CIType>();
+            std::shared_ptr<const vvl::Pipeline> base_pipeline;
+            const auto bpi = create_info.basePipelineIndex;
+            const auto bph = create_info.basePipelineHandle;
             if (bpi != -1) {
-                base_pipeline = crtpl_state->pipe_state[bpi];
+                base_pipeline = pipeline_states[bpi];
             } else if (bph != VK_NULL_HANDLE) {
-                base_pipeline = Get<PIPELINE_STATE>(bph);
+                base_pipeline = Get<vvl::Pipeline>(bph);
             }
             if (!base_pipeline || !(base_pipeline->create_flags & VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT)) {
                 skip |= LogError(
@@ -198,8 +197,12 @@ bool CoreChecks::PreCallValidateCreateRayTracingPipelinesNV(VkDevice device, VkP
                     "the base pipeline must have been created with the VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT flag set.");
             }
         }
-        skip |= ValidateRayTracingPipeline(*pipeline, pipeline->GetCreateInfo<CIType>(), pCreateInfos[i].flags, create_info_loc);
-        skip |= ValidateShaderModuleId(*pipeline, create_info_loc);
+        skip |= ValidateRayTracingPipeline(*pipeline, create_info, pCreateInfos[i].flags, create_info_loc);
+        uint32_t stage_index = 0;
+        for (const auto &stage_ci : pipeline->shader_stages_ci) {
+            skip |= ValidatePipelineShaderStage(*pipeline, stage_ci, pCreateInfos[i].pNext,
+                                                create_info_loc.dot(Field::pStages, stage_index++));
+        }
         skip |= ValidatePipelineCacheControlFlags(pCreateInfos[i].flags, create_info_loc.dot(Field::flags),
                                                   "VUID-VkRayTracingPipelineCreateInfoNV-pipelineCreationCacheControl-02905");
     }
@@ -210,26 +213,30 @@ bool CoreChecks::PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, Vk
                                                              VkPipelineCache pipelineCache, uint32_t count,
                                                              const VkRayTracingPipelineCreateInfoKHR *pCreateInfos,
                                                              const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines,
-                                                             const ErrorObject &error_obj, void *crtpl_state_data) const {
-    bool skip = StateTracker::PreCallValidateCreateRayTracingPipelinesKHR(
-        device, deferredOperation, pipelineCache, count, pCreateInfos, pAllocator, pPipelines, error_obj, crtpl_state_data);
+                                                             const ErrorObject &error_obj, PipelineStates &pipeline_states,
+                                                             chassis::CreateRayTracingPipelinesKHR &chassis_state) const {
+    bool skip =
+        BaseClass::PreCallValidateCreateRayTracingPipelinesKHR(device, deferredOperation, pipelineCache, count, pCreateInfos,
+                                                               pAllocator, pPipelines, error_obj, pipeline_states, chassis_state);
 
-    auto *crtpl_state = reinterpret_cast<create_ray_tracing_pipeline_khr_api_state *>(crtpl_state_data);
+    skip |= ValidateDeviceQueueSupport(error_obj.location);
+    skip |= ValidateDeferredOperation(device, deferredOperation, error_obj.location.dot(Field::deferredOperation),
+                                      "VUID-vkCreateRayTracingPipelinesKHR-deferredOperation-03678");
+
     for (uint32_t i = 0; i < count; i++) {
-        const PIPELINE_STATE *pipeline = crtpl_state->pipe_state[i].get();
-        if (!pipeline) {
-            continue;
-        }
+        const vvl::Pipeline *pipeline = pipeline_states[i].get();
+        ASSERT_AND_CONTINUE(pipeline);
+
         const Location create_info_loc = error_obj.location.dot(Field::pCreateInfos, i);
-        using CIType = vvl::base_type<decltype(pCreateInfos)>;
+        const auto &create_info = pipeline->RayTracingCreateInfo();
         if (pipeline->create_flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) {
-            std::shared_ptr<const PIPELINE_STATE> base_pipeline;
-            const auto bpi = pipeline->BasePipelineIndex<CIType>();
-            const auto bph = pipeline->BasePipeline<CIType>();
+            std::shared_ptr<const vvl::Pipeline> base_pipeline;
+            const auto bpi = create_info.basePipelineIndex;
+            const auto bph = create_info.basePipelineHandle;
             if (bpi != -1) {
-                base_pipeline = crtpl_state->pipe_state[bpi];
+                base_pipeline = pipeline_states[bpi];
             } else if (bph != VK_NULL_HANDLE) {
-                base_pipeline = Get<PIPELINE_STATE>(bph);
+                base_pipeline = Get<vvl::Pipeline>(bph);
             }
             if (!base_pipeline || !(base_pipeline->create_flags & VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT)) {
                 skip |= LogError(
@@ -239,11 +246,14 @@ bool CoreChecks::PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, Vk
                     "the base pipeline must have been created with the VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT flag set.");
             }
         }
-        skip |= ValidateRayTracingPipeline(*pipeline, pipeline->GetCreateInfo<CIType>(), pCreateInfos[i].flags, create_info_loc);
-        skip |= ValidateShaderModuleId(*pipeline, create_info_loc);
+        skip |= ValidateRayTracingPipeline(*pipeline, create_info, pCreateInfos[i].flags, create_info_loc);
+        uint32_t stage_index = 0;
+        for (const auto &stage_ci : pipeline->shader_stages_ci) {
+            skip |= ValidatePipelineShaderStage(*pipeline, stage_ci, pCreateInfos[i].pNext,
+                                                create_info_loc.dot(Field::pStages, stage_index++));
+        }
         skip |= ValidatePipelineCacheControlFlags(pCreateInfos[i].flags, create_info_loc.dot(Field::flags),
                                                   "VUID-VkRayTracingPipelineCreateInfoKHR-pipelineCreationCacheControl-02905");
-        const auto create_info = pipeline->GetCreateInfo<VkRayTracingPipelineCreateInfoKHR>();
         if (create_info.pLibraryInfo) {
             constexpr std::array<std::pair<const char *, VkPipelineCreateFlags>, 7> vuid_map = {{
                 {"VUID-VkRayTracingPipelineCreateInfoKHR-flags-04718", VK_PIPELINE_CREATE_RAY_TRACING_SKIP_AABBS_BIT_KHR},
@@ -261,20 +271,21 @@ bool CoreChecks::PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, Vk
             for (uint32_t j = 0; j < create_info.pLibraryInfo->libraryCount; ++j) {
                 const Location library_info_loc = create_info_loc.dot(Field::pLibraryInfo);
                 const Location library_loc = library_info_loc.dot(Field::pLibraries, j);
-                const auto lib = Get<PIPELINE_STATE>(create_info.pLibraryInfo->pLibraries[j]);
+                const auto lib = Get<vvl::Pipeline>(create_info.pLibraryInfo->pLibraries[j]);
+                if (!lib) continue;
+
                 if ((lib->create_flags & VK_PIPELINE_CREATE_LIBRARY_BIT_KHR) == 0) {
                     skip |= LogError("VUID-VkPipelineLibraryCreateInfoKHR-pLibraries-03381", device, library_loc,
-                                     "was created with %s.", string_VkPipelineCreateFlags(lib->create_flags).c_str());
+                                     "was created with %s.", string_VkPipelineCreateFlags2(lib->create_flags).c_str());
                 }
-                for (const auto &pair : vuid_map) {
-                    if (pipeline->create_flags & pair.second) {
-                        if ((lib->create_flags & pair.second) == 0) {
-                            skip |= LogError(pair.first, device, library_loc,
-                                             "was created with %s, which is missing %s included in %s (%s).",
-                                             string_VkPipelineCreateFlags(lib->create_flags).c_str(),
-                                             string_VkPipelineCreateFlags(pair.second).c_str(),
-                                             create_info_loc.dot(Field::flags).Fields().c_str(),
-                                             string_VkPipelineCreateFlags(pipeline->create_flags).c_str());
+                for (const auto &[vuid, flag] : vuid_map) {
+                    if (pipeline->create_flags & flag) {
+                        if ((lib->create_flags & flag) == 0) {
+                            skip |= LogError(
+                                vuid, device, library_loc, "was created with %s, which is missing %s included in %s (%s).",
+                                string_VkPipelineCreateFlags2(lib->create_flags).c_str(),
+                                string_VkPipelineCreateFlags2(flag).c_str(), create_info_loc.dot(Field::flags).Fields().c_str(),
+                                string_VkPipelineCreateFlags2(pipeline->create_flags).c_str());
                         }
                     }
                 }
@@ -284,7 +295,7 @@ bool CoreChecks::PreCallValidateCreateRayTracingPipelinesKHR(VkDevice device, Vk
                 } else if (uses_descriptor_buffer != lib->descriptor_buffer_mode) {
                     skip |= LogError(
                         "VUID-VkPipelineLibraryCreateInfoKHR-pLibraries-08096", device, library_loc,
-                        "%s created with VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT which is opopposite of pLibraries[0].",
+                        "%s created with VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT which is opposite of pLibraries[0].",
                         lib->descriptor_buffer_mode ? "was" : "was not");
                     break;  // no point keep checking as might have many of same error
                 }

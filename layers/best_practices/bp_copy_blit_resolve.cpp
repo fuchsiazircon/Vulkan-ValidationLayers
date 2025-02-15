@@ -1,6 +1,6 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  * Modifications Copyright (C) 2022 RasterGrid Kft.
  *
@@ -18,28 +18,29 @@
  */
 
 #include "best_practices/best_practices_validation.h"
-#include "best_practices/best_practices_error_enums.h"
+#include "best_practices/bp_state.h"
+#include "state_tracker/render_pass_state.h"
 
-void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount,
-                                                     const VkClearAttachment* pClearAttachments, uint32_t rectCount,
-                                                     const VkClearRect* pRects) {
-    ValidationStateTracker::PreCallRecordCmdClearAttachments(commandBuffer, attachmentCount, pClearAttachments, rectCount, pRects);
+void BestPractices::PostCallRecordCmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount,
+                                                      const VkClearAttachment* pClearAttachments, uint32_t rectCount,
+                                                      const VkClearRect* pRects, const RecordObject& record_obj) {
+    BaseClass::PostCallRecordCmdClearAttachments(commandBuffer, attachmentCount, pClearAttachments, rectCount, pRects,
+                                                              record_obj);
 
-    auto cmd_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto* rp_state = cmd_state->activeRenderPass.get();
-    auto* fb_state = cmd_state->activeFramebuffer.get();
-    const bool is_secondary = cmd_state->createInfo.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto* rp_state = cb_state->activeRenderPass.get();
+    auto* fb_state = cb_state->activeFramebuffer.get();
 
     if (rectCount == 0 || !rp_state) {
         return;
     }
 
-    if (!is_secondary && !fb_state && !rp_state->use_dynamic_rendering && !rp_state->use_dynamic_rendering_inherited) {
+    if (!cb_state->IsSecondary() && !fb_state && !rp_state->use_dynamic_rendering && !rp_state->use_dynamic_rendering_inherited) {
         return;
     }
 
     // If we have a rect which covers the entire frame buffer, we have a LOAD_OP_CLEAR-like command.
-    const bool full_clear = ClearAttachmentsIsFullClear(*cmd_state, rectCount, pRects);
+    const bool full_clear = ClearAttachmentsIsFullClear(*cb_state, rectCount, pRects);
 
     if (rp_state->UsesDynamicRendering()) {
         if (VendorCheckEnabled(kBPVendorNVIDIA)) {
@@ -49,15 +50,16 @@ void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuff
                 auto& clear_attachment = pClearAttachments[i];
 
                 if (clear_attachment.aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-                    RecordResetScopeZcullDirection(*cmd_state);
+                    RecordResetScopeZcullDirection(*cb_state);
                 }
                 if ((clear_attachment.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) &&
                     clear_attachment.colorAttachment != VK_ATTACHMENT_UNUSED && pColorAttachments) {
                     const auto& attachment = pColorAttachments[clear_attachment.colorAttachment];
                     if (attachment.imageView) {
-                        auto image_view_state = Get<IMAGE_VIEW_STATE>(attachment.imageView);
-                        const VkFormat format = image_view_state->create_info.format;
-                        RecordClearColor(format, clear_attachment.clearValue.color);
+                        if (auto image_view_state = Get<vvl::ImageView>(attachment.imageView)) {
+                            const VkFormat format = image_view_state->create_info.format;
+                            RecordClearColor(format, clear_attachment.clearValue.color);
+                        }
                     }
                 }
             }
@@ -66,7 +68,7 @@ void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuff
         // TODO: Implement other best practices for dynamic rendering
 
     } else {
-        auto& subpass = rp_state->createInfo.pSubpasses[cmd_state->GetActiveSubpass()];
+        auto& subpass = rp_state->create_info.pSubpasses[cb_state->GetActiveSubpass()];
         for (uint32_t i = 0; i < attachmentCount; i++) {
             auto& attachment = pClearAttachments[i];
             uint32_t fb_attachment = VK_ATTACHMENT_UNUSED;
@@ -74,7 +76,7 @@ void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuff
 
             if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
                 if (VendorCheckEnabled(kBPVendorNVIDIA)) {
-                    RecordResetScopeZcullDirection(*cmd_state);
+                    RecordResetScopeZcullDirection(*cb_state);
                 }
             }
             if (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
@@ -86,13 +88,13 @@ void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuff
             }
             if (fb_attachment != VK_ATTACHMENT_UNUSED) {
                 if (full_clear) {
-                    RecordAttachmentClearAttachments(*cmd_state, fb_attachment, attachment.colorAttachment, aspects, rectCount,
+                    RecordAttachmentClearAttachments(*cb_state, fb_attachment, attachment.colorAttachment, aspects, rectCount,
                                                      pRects);
                 } else {
-                    RecordAttachmentAccess(*cmd_state, fb_attachment, aspects);
+                    RecordAttachmentAccess(*cb_state, fb_attachment, aspects);
                 }
                 if (VendorCheckEnabled(kBPVendorNVIDIA)) {
-                    const VkFormat format = rp_state->createInfo.pAttachments[fb_attachment].format;
+                    const VkFormat format = rp_state->create_info.pAttachments[fb_attachment].format;
                     RecordClearColor(format, attachment.clearValue.color);
                 }
             }
@@ -100,9 +102,9 @@ void BestPractices::PreCallRecordCmdClearAttachments(VkCommandBuffer commandBuff
     }
 }
 
-bool BestPractices::ClearAttachmentsIsFullClear(const bp_state::CommandBuffer& cmd, uint32_t rectCount,
+bool BestPractices::ClearAttachmentsIsFullClear(const bp_state::CommandBuffer& cb_state, uint32_t rectCount,
                                                 const VkClearRect* pRects) const {
-    if (cmd.createInfo.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
+    if (cb_state.IsSecondary()) {
         // We don't know the accurate render area in a secondary,
         // so assume we clear the entire frame buffer.
         // This is resolved in CmdExecuteCommands where we can check if the clear is a full clear.
@@ -112,7 +114,7 @@ bool BestPractices::ClearAttachmentsIsFullClear(const bp_state::CommandBuffer& c
     // If we have a rect which covers the entire frame buffer, we have a LOAD_OP_CLEAR-like command.
     for (uint32_t i = 0; i < rectCount; i++) {
         auto& rect = pRects[i];
-        auto& render_area = cmd.active_render_pass_begin_info.renderArea;
+        auto& render_area = cb_state.active_render_pass_begin_info.renderArea;
         if (rect.rect.extent.width == render_area.extent.width && rect.rect.extent.height == render_area.extent.height) {
             return true;
         }
@@ -121,16 +123,16 @@ bool BestPractices::ClearAttachmentsIsFullClear(const bp_state::CommandBuffer& c
     return false;
 }
 
-bool BestPractices::ValidateClearAttachment(const bp_state::CommandBuffer& cmd, uint32_t fb_attachment, uint32_t color_attachment,
-                                            VkImageAspectFlags aspects, const Location& loc) const {
-    const RENDER_PASS_STATE* rp = cmd.activeRenderPass.get();
+bool BestPractices::ValidateClearAttachment(const bp_state::CommandBuffer& cb_state, uint32_t fb_attachment,
+                                            uint32_t color_attachment, VkImageAspectFlags aspects, const Location& loc) const {
+    const vvl::RenderPass* rp = cb_state.activeRenderPass.get();
     bool skip = false;
 
     if (!rp || fb_attachment == VK_ATTACHMENT_UNUSED) {
         return skip;
     }
 
-    const auto& rp_state = cmd.render_pass_state;
+    const auto& rp_state = cb_state.render_pass_state;
 
     auto attachment_itr =
         std::find_if(rp_state.touchesAttachments.begin(), rp_state.touchesAttachments.end(),
@@ -143,47 +145,49 @@ bool BestPractices::ValidateClearAttachment(const bp_state::CommandBuffer& cmd, 
     }
 
     // Warn if this is issued prior to Draw Cmd and clearing the entire attachment
-    if (!cmd.has_draw_cmd) {
-        skip |= LogPerformanceWarning(kVUID_BestPractices_DrawState_ClearCmdBeforeDraw, cmd.Handle(), loc,
+    if (!cb_state.has_draw_cmd) {
+        const LogObjectList objlist(cb_state.Handle(), rp->Handle());
+        skip |= LogPerformanceWarning("BestPractices-DrawState-ClearCmdBeforeDraw", objlist, loc,
                                       "issued on %s prior to any Draw Cmds in current render pass. It is recommended you "
                                       "use RenderPass LOAD_OP_CLEAR on attachments instead.",
-                                      FormatHandle(cmd).c_str());
+                                      FormatHandle(cb_state).c_str());
     }
 
     if ((new_aspects & VK_IMAGE_ASPECT_COLOR_BIT) &&
-        rp->createInfo.pAttachments[fb_attachment].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        rp->create_info.pAttachments[fb_attachment].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        const LogObjectList objlist(cb_state.Handle(), rp->Handle());
         skip |=
-            LogPerformanceWarning(kVUID_BestPractices_ClearAttachments_ClearAfterLoad, device, loc,
+            LogPerformanceWarning("BestPractices-vkCmdClearAttachments-clear-after-load-color", objlist, loc,
                                   "issued on %s for color attachment #%u in this subpass, "
                                   "but LOAD_OP_LOAD was used. If you need to clear the framebuffer, always use LOAD_OP_CLEAR as "
                                   "it is more efficient.",
-                                  FormatHandle(cmd).c_str(), color_attachment);
+                                  FormatHandle(cb_state).c_str(), color_attachment);
     }
 
     if ((new_aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
-        rp->createInfo.pAttachments[fb_attachment].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        rp->create_info.pAttachments[fb_attachment].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        const LogObjectList objlist(cb_state.Handle(), rp->Handle());
         skip |=
-            LogPerformanceWarning(kVUID_BestPractices_ClearAttachments_ClearAfterLoad, device, loc,
+            LogPerformanceWarning("BestPractices-vkCmdClearAttachments-clear-after-load-depth", objlist, loc,
                                   "issued on %s for the depth attachment in this subpass, "
                                   "but LOAD_OP_LOAD was used. If you need to clear the framebuffer, always use LOAD_OP_CLEAR as "
                                   "it is more efficient.",
-                                  FormatHandle(cmd).c_str());
+                                  FormatHandle(cb_state).c_str());
 
         if (VendorCheckEnabled(kBPVendorNVIDIA)) {
-            const auto cmd_state = GetRead<bp_state::CommandBuffer>(cmd.commandBuffer());
-            assert(cmd_state);
-            skip |= ValidateZcullScope(*cmd_state, loc);
+            skip |= ValidateZcullScope(cb_state, loc);
         }
     }
 
     if ((new_aspects & VK_IMAGE_ASPECT_STENCIL_BIT) &&
-        rp->createInfo.pAttachments[fb_attachment].stencilLoadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        rp->create_info.pAttachments[fb_attachment].stencilLoadOp == VK_ATTACHMENT_LOAD_OP_LOAD) {
+        const LogObjectList objlist(cb_state.Handle(), rp->Handle());
         skip |=
-            LogPerformanceWarning(kVUID_BestPractices_ClearAttachments_ClearAfterLoad, device, loc,
+            LogPerformanceWarning("BestPractices-vkCmdClearAttachments-clear-after-load-stencil", objlist, loc,
                                   "issued on %s for the stencil attachment in this subpass, "
                                   "but LOAD_OP_LOAD was used. If you need to clear the framebuffer, always use LOAD_OP_CLEAR as "
                                   "it is more efficient.",
-                                  FormatHandle(cmd).c_str());
+                                  FormatHandle(cb_state).c_str());
     }
 
     return skip;
@@ -193,20 +197,19 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
                                                        const VkClearAttachment* pAttachments, uint32_t rectCount,
                                                        const VkClearRect* pRects, const ErrorObject& error_obj) const {
     bool skip = false;
-    const auto cb_node = GetRead<bp_state::CommandBuffer>(commandBuffer);
-    if (!cb_node) return skip;
+    const auto cb_state = GetRead<bp_state::CommandBuffer>(commandBuffer);
 
-    if (cb_node->createInfo.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
+    if (cb_state->IsSecondary()) {
         // Defer checks to ExecuteCommands.
         return skip;
     }
 
     // Only care about full clears, partial clears might have legitimate uses.
-    const bool is_full_clear = ClearAttachmentsIsFullClear(*cb_node, rectCount, pRects);
+    const bool is_full_clear = ClearAttachmentsIsFullClear(*cb_state, rectCount, pRects);
 
     // Check for uses of ClearAttachments along with LOAD_OP_LOAD,
     // as it can be more efficient to just use LOAD_OP_CLEAR
-    const RENDER_PASS_STATE* rp = cb_node->activeRenderPass.get();
+    const vvl::RenderPass* rp = cb_state->activeRenderPass.get();
     if (rp) {
         if (rp->use_dynamic_rendering || rp->use_dynamic_rendering_inherited) {
             const auto pColorAttachments = rp->dynamic_rendering_begin_rendering_info.pColorAttachments;
@@ -215,14 +218,15 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
                 for (uint32_t i = 0; i < attachmentCount; i++) {
                     const auto& attachment = pAttachments[i];
                     if (attachment.aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-                        skip |= ValidateZcullScope(*cb_node, error_obj.location);
+                        skip |= ValidateZcullScope(*cb_state, error_obj.location);
                     }
                     if ((attachment.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) && attachment.colorAttachment != VK_ATTACHMENT_UNUSED) {
                         const auto& color_attachment = pColorAttachments[attachment.colorAttachment];
                         if (color_attachment.imageView) {
-                            auto image_view_state = Get<IMAGE_VIEW_STATE>(color_attachment.imageView);
-                            const VkFormat format = image_view_state->create_info.format;
-                            skip |= ValidateClearColor(commandBuffer, format, attachment.clearValue.color, error_obj.location);
+                            if (auto image_view_state = Get<vvl::ImageView>(color_attachment.imageView)) {
+                                const VkFormat format = image_view_state->create_info.format;
+                                skip |= ValidateClearColor(commandBuffer, format, attachment.clearValue.color, error_obj.location);
+                            }
                         }
                     }
                 }
@@ -233,7 +237,7 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
             }
 
         } else {
-            const auto& subpass = rp->createInfo.pSubpasses[cb_node->GetActiveSubpass()];
+            const auto& subpass = rp->create_info.pSubpasses[cb_state->GetActiveSubpass()];
 
             if (is_full_clear) {
                 for (uint32_t i = 0; i < attachmentCount; i++) {
@@ -242,26 +246,26 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
                     if (attachment.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
                         uint32_t color_attachment = attachment.colorAttachment;
                         uint32_t fb_attachment = subpass.pColorAttachments[color_attachment].attachment;
-                        skip |= ValidateClearAttachment(*cb_node, fb_attachment, color_attachment, attachment.aspectMask,
+                        skip |= ValidateClearAttachment(*cb_state, fb_attachment, color_attachment, attachment.aspectMask,
                                                         error_obj.location);
                     }
 
                     if (subpass.pDepthStencilAttachment &&
                         (attachment.aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) {
                         uint32_t fb_attachment = subpass.pDepthStencilAttachment->attachment;
-                        skip |= ValidateClearAttachment(*cb_node, fb_attachment, VK_ATTACHMENT_UNUSED, attachment.aspectMask,
+                        skip |= ValidateClearAttachment(*cb_state, fb_attachment, VK_ATTACHMENT_UNUSED, attachment.aspectMask,
                                                         error_obj.location);
                     }
                 }
             }
-            if (VendorCheckEnabled(kBPVendorNVIDIA) && rp->createInfo.pAttachments) {
+            if (VendorCheckEnabled(kBPVendorNVIDIA) && rp->create_info.pAttachments) {
                 for (uint32_t attachment_idx = 0; attachment_idx < attachmentCount; ++attachment_idx) {
                     const auto& attachment = pAttachments[attachment_idx];
 
                     if (attachment.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
                         const uint32_t fb_attachment = subpass.pColorAttachments[attachment.colorAttachment].attachment;
                         if (fb_attachment != VK_ATTACHMENT_UNUSED) {
-                            const VkFormat format = rp->createInfo.pAttachments[fb_attachment].format;
+                            const VkFormat format = rp->create_info.pAttachments[fb_attachment].format;
                             skip |= ValidateClearColor(commandBuffer, format, attachment.clearValue.color, error_obj.location);
                         }
                     }
@@ -288,23 +292,24 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
                                pAttachments[attachment_idx].clearValue.color.float32[3] != 1.0f;
 
                 if (black_check && white_check) {
-                    skip |= LogPerformanceWarning(
-                        kVUID_BestPractices_ClearAttachment_FastClearValues, device, error_obj.location,
-                        "%s Performance warning: vkCmdClearAttachments() clear value for color attachment %" PRId32
-                        " is not a fast clear value."
-                        "Consider changing to one of the following:"
-                        "RGBA(0, 0, 0, 0) "
-                        "RGBA(0, 0, 0, 1) "
-                        "RGBA(1, 1, 1, 0) "
-                        "RGBA(1, 1, 1, 1)",
-                        VendorSpecificTag(kBPVendorAMD), attachment_idx);
+                    skip |= LogPerformanceWarning("BestPractices-AMD-ClearAttachment-FastClearValues-color", commandBuffer,
+                                                  error_obj.location,
+                                                  "%s clear value for color attachment %" PRId32
+                                                  " is not a fast clear value."
+                                                  "Consider changing to one of the following:"
+                                                  "RGBA(0, 0, 0, 0) "
+                                                  "RGBA(0, 0, 0, 1) "
+                                                  "RGBA(1, 1, 1, 0) "
+                                                  "RGBA(1, 1, 1, 1)",
+                                                  VendorSpecificTag(kBPVendorAMD), attachment_idx);
                 }
             } else {
                 if ((pAttachments[attachment_idx].clearValue.depthStencil.depth != 0 &&
                      pAttachments[attachment_idx].clearValue.depthStencil.depth != 1) &&
                     pAttachments[attachment_idx].clearValue.depthStencil.stencil != 0) {
-                    skip |= LogPerformanceWarning(kVUID_BestPractices_ClearAttachment_FastClearValues, device, error_obj.location,
-                                                  "%s Performance warning: vkCmdClearAttachments() clear value for depth/stencil "
+                    skip |= LogPerformanceWarning("BestPractices-AMD-ClearAttachment-FastClearValues-depth-stencil", commandBuffer,
+                                                  error_obj.location,
+                                                  "%s clear value for depth/stencil "
                                                   "attachment %" PRId32
                                                   " is not a fast clear value."
                                                   "Consider changing to one of the following:"
@@ -322,21 +327,29 @@ bool BestPractices::PreCallValidateCmdClearAttachments(VkCommandBuffer commandBu
 bool BestPractices::ValidateCmdResolveImage(VkCommandBuffer command_buffer, VkImage src_image, VkImage dst_image,
                                             const Location& loc) const {
     bool skip = false;
-    auto src_image_type = Get<IMAGE_STATE>(src_image)->createInfo.imageType;
-    auto dst_image_type = Get<IMAGE_STATE>(dst_image)->createInfo.imageType;
+    auto src_image_state = Get<vvl::Image>(src_image);
+    auto dst_image_state = Get<vvl::Image>(dst_image);
+    ASSERT_AND_RETURN_SKIP(src_image_state && dst_image_state);
+
+    auto src_image_type = src_image_state->create_info.imageType;
+    auto dst_image_type = dst_image_state->create_info.imageType;
 
     if (src_image_type != dst_image_type) {
-        skip |= LogPerformanceWarning(kVUID_BestPractices_DrawState_MismatchedImageType, command_buffer, loc,
+        const LogObjectList objlist(command_buffer, src_image, dst_image);
+        skip |= LogPerformanceWarning("BestPractices-vkCmdResolveImage-MismatchedImageType", objlist, loc,
                                       "srcImage type (%s) and dstImage type (%s) are not the same.",
                                       string_VkImageType(src_image_type), string_VkImageType(dst_image_type));
     }
 
-    skip |= VendorCheckEnabled(kBPVendorArm) &&
-            LogPerformanceWarning(kVUID_BestPractices_CmdResolveImage_ResolvingImage, command_buffer, loc,
+    if (VendorCheckEnabled(kBPVendorArm)) {
+        const LogObjectList objlist(command_buffer, src_image, dst_image);
+        skip |=
+            LogPerformanceWarning("BestPractices-Arm-vkCmdResolveImage-resolving-image", objlist, loc,
                                   "%s Attempting to resolve a multisampled image. "
                                   "This is a very slow and extremely bandwidth intensive path. "
                                   "You should always resolve multisampled images on-tile with pResolveAttachments in VkRenderPass.",
                                   VendorSpecificTag(kBPVendorArm));
+    }
     return skip;
 }
 
@@ -362,131 +375,139 @@ bool BestPractices::PreCallValidateCmdResolveImage2(VkCommandBuffer commandBuffe
     return skip;
 }
 
-void BestPractices::PreCallRecordCmdResolveImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
-                                                 VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
-                                                 const VkImageResolve* pRegions) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdResolveImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
+                                                  VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
+                                                  const VkImageResolve* pRegions, const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto src = Get<bp_state::Image>(srcImage);
     auto dst = Get<bp_state::Image>(dstImage);
 
     for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdResolveImage, src, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_READ,
+        QueueValidateImage(funcs, record_obj.location.function, src, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_READ,
                            pRegions[i].srcSubresource);
-        QueueValidateImage(funcs, Func::vkCmdResolveImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_WRITE,
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_WRITE,
                            pRegions[i].dstSubresource);
     }
 }
 
-void BestPractices::PreCallRecordCmdResolveImage2KHR(VkCommandBuffer commandBuffer,
-                                                     const VkResolveImageInfo2KHR* pResolveImageInfo) {
-    PreCallRecordCmdResolveImage2(commandBuffer, pResolveImageInfo);
+void BestPractices::PostCallRecordCmdResolveImage2KHR(VkCommandBuffer commandBuffer,
+                                                      const VkResolveImageInfo2KHR* pResolveImageInfo,
+                                                      const RecordObject& record_obj) {
+    PostCallRecordCmdResolveImage2(commandBuffer, pResolveImageInfo, record_obj);
 }
 
-void BestPractices::PreCallRecordCmdResolveImage2(VkCommandBuffer commandBuffer, const VkResolveImageInfo2* pResolveImageInfo) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdResolveImage2(VkCommandBuffer commandBuffer, const VkResolveImageInfo2* pResolveImageInfo,
+                                                   const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto src = Get<bp_state::Image>(pResolveImageInfo->srcImage);
     auto dst = Get<bp_state::Image>(pResolveImageInfo->dstImage);
-    uint32_t regionCount = pResolveImageInfo->regionCount;
+    uint32_t region_count = pResolveImageInfo->regionCount;
 
-    for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdResolveImage2, src, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_READ,
+    for (uint32_t i = 0; i < region_count; i++) {
+        QueueValidateImage(funcs, record_obj.location.function, src, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_READ,
                            pResolveImageInfo->pRegions[i].srcSubresource);
-        QueueValidateImage(funcs, Func::vkCmdResolveImage2, dst, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_WRITE,
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::RESOLVE_WRITE,
                            pResolveImageInfo->pRegions[i].dstSubresource);
     }
 }
 
-void BestPractices::PreCallRecordCmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout,
-                                                    const VkClearColorValue* pColor, uint32_t rangeCount,
-                                                    const VkImageSubresourceRange* pRanges) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout,
+                                                     const VkClearColorValue* pColor, uint32_t rangeCount,
+                                                     const VkImageSubresourceRange* pRanges, const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto dst = Get<bp_state::Image>(image);
 
     for (uint32_t i = 0; i < rangeCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdClearColorImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::CLEARED, pRanges[i]);
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::CLEARED, pRanges[i]);
     }
 
     if (VendorCheckEnabled(kBPVendorNVIDIA)) {
-        RecordClearColor(dst->createInfo.format, *pColor);
+        RecordClearColor(dst->create_info.format, *pColor);
     }
 }
 
-void BestPractices::PreCallRecordCmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout,
-                                                           const VkClearDepthStencilValue* pDepthStencil, uint32_t rangeCount,
-                                                           const VkImageSubresourceRange* pRanges) {
-    ValidationStateTracker::PreCallRecordCmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount,
-                                                                   pRanges);
+void BestPractices::PostCallRecordCmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout,
+                                                            const VkClearDepthStencilValue* pDepthStencil, uint32_t rangeCount,
+                                                            const VkImageSubresourceRange* pRanges,
+                                                            const RecordObject& record_obj) {
+    BaseClass::PostCallRecordCmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount,
+                                                                    pRanges, record_obj);
 
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto dst = Get<bp_state::Image>(image);
 
     for (uint32_t i = 0; i < rangeCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdClearDepthStencilImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::CLEARED, pRanges[i]);
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::CLEARED, pRanges[i]);
     }
     if (VendorCheckEnabled(kBPVendorNVIDIA)) {
         for (uint32_t i = 0; i < rangeCount; i++) {
-            RecordResetZcullDirection(*cb, image, pRanges[i]);
+            RecordResetZcullDirection(*cb_state, image, pRanges[i]);
         }
     }
 }
 
-void BestPractices::PreCallRecordCmdCopyImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
-                                              VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
-                                              const VkImageCopy* pRegions) {
-    ValidationStateTracker::PreCallRecordCmdCopyImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout,
-                                                      regionCount, pRegions);
+void BestPractices::PostCallRecordCmdCopyImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
+                                               VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
+                                               const VkImageCopy* pRegions, const RecordObject& record_obj) {
+    BaseClass::PostCallRecordCmdCopyImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout,
+                                                       regionCount, pRegions, record_obj);
 
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto src = Get<bp_state::Image>(srcImage);
     auto dst = Get<bp_state::Image>(dstImage);
 
     for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdCopyImage, src, IMAGE_SUBRESOURCE_USAGE_BP::COPY_READ, pRegions[i].srcSubresource);
-        QueueValidateImage(funcs, Func::vkCmdCopyImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::COPY_WRITE, pRegions[i].dstSubresource);
+        QueueValidateImage(funcs, record_obj.location.function, src, IMAGE_SUBRESOURCE_USAGE_BP::COPY_READ,
+                           pRegions[i].srcSubresource);
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::COPY_WRITE,
+                           pRegions[i].dstSubresource);
     }
 }
 
-void BestPractices::PreCallRecordCmdCopyBufferToImage(VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage,
-                                                      VkImageLayout dstImageLayout, uint32_t regionCount,
-                                                      const VkBufferImageCopy* pRegions) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdCopyBufferToImage(VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage,
+                                                       VkImageLayout dstImageLayout, uint32_t regionCount,
+                                                       const VkBufferImageCopy* pRegions, const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto dst = Get<bp_state::Image>(dstImage);
 
     for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdCopyBufferToImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::COPY_WRITE,
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::COPY_WRITE,
                            pRegions[i].imageSubresource);
     }
 }
 
-void BestPractices::PreCallRecordCmdCopyImageToBuffer(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
-                                                      VkBuffer dstBuffer, uint32_t regionCount, const VkBufferImageCopy* pRegions) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdCopyImageToBuffer(VkCommandBuffer commandBuffer, VkImage srcImage,
+                                                       VkImageLayout srcImageLayout, VkBuffer dstBuffer, uint32_t regionCount,
+                                                       const VkBufferImageCopy* pRegions, const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto src = Get<bp_state::Image>(srcImage);
 
     for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdCopyImageToBuffer, src, IMAGE_SUBRESOURCE_USAGE_BP::COPY_READ,
+        QueueValidateImage(funcs, record_obj.location.function, src, IMAGE_SUBRESOURCE_USAGE_BP::COPY_READ,
                            pRegions[i].imageSubresource);
     }
 }
 
-void BestPractices::PreCallRecordCmdBlitImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
-                                              VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
-                                              const VkImageBlit* pRegions, VkFilter filter) {
-    auto cb = GetWrite<bp_state::CommandBuffer>(commandBuffer);
-    auto& funcs = cb->queue_submit_functions;
+void BestPractices::PostCallRecordCmdBlitImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout,
+                                               VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
+                                               const VkImageBlit* pRegions, VkFilter filter, const RecordObject& record_obj) {
+    auto cb_state = GetWrite<bp_state::CommandBuffer>(commandBuffer);
+    auto& funcs = cb_state->queue_submit_functions;
     auto src = Get<bp_state::Image>(srcImage);
     auto dst = Get<bp_state::Image>(dstImage);
 
     for (uint32_t i = 0; i < regionCount; i++) {
-        QueueValidateImage(funcs, Func::vkCmdBlitImage, src, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_READ, pRegions[i].srcSubresource);
-        QueueValidateImage(funcs, Func::vkCmdBlitImage, dst, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_WRITE, pRegions[i].dstSubresource);
+        QueueValidateImage(funcs, record_obj.location.function, src, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_READ,
+                           pRegions[i].srcSubresource);
+        QueueValidateImage(funcs, record_obj.location.function, dst, IMAGE_SUBRESOURCE_USAGE_BP::BLIT_WRITE,
+                           pRegions[i].dstSubresource);
     }
 }
 
@@ -498,13 +519,13 @@ bool BestPractices::ValidateCmdBlitImage(VkCommandBuffer command_buffer, uint32_
         const RegionType region = regions[i];
         if ((region.srcOffsets[0].x == region.srcOffsets[1].x) || (region.srcOffsets[0].y == region.srcOffsets[1].y) ||
             (region.srcOffsets[0].z == region.srcOffsets[1].z)) {
-            skip |= LogWarning(kVUID_BestPractices_DrawState_InvalidExtents, command_buffer, loc,
-                               "pRegions[%" PRIu32 "].srcOffsets specify a zero-volume area", i);
+            skip |= LogWarning("BestPractices-DrawState-InvalidExtents-src", command_buffer,
+                               loc.dot(Field::pRegions, i).dot(Field::srcOffsets), "specify a zero-volume area");
         }
         if ((region.dstOffsets[0].x == region.dstOffsets[1].x) || (region.dstOffsets[0].y == region.dstOffsets[1].y) ||
             (region.dstOffsets[0].z == region.dstOffsets[1].z)) {
-            skip |= LogWarning(kVUID_BestPractices_DrawState_InvalidExtents, command_buffer, loc,
-                               "pRegions[%" PRIu32 "].dstOffsets specify a zero-volume area", i);
+            skip |= LogWarning("BestPractices-DrawState-InvalidExtents-dst", command_buffer,
+                               loc.dot(Field::pRegions, i).dot(Field::dstOffsets), "specify a zero-volume area");
         }
     }
     return skip;
@@ -532,17 +553,17 @@ bool BestPractices::PreCallValidateCmdClearColorImage(VkCommandBuffer commandBuf
                                                       const VkImageSubresourceRange* pRanges, const ErrorObject& error_obj) const {
     bool skip = false;
 
-    auto dst = Get<bp_state::Image>(image);
+    auto dst_image = Get<bp_state::Image>(image);
+    ASSERT_AND_RETURN_SKIP(dst_image);
 
     if (VendorCheckEnabled(kBPVendorAMD)) {
-        skip |= LogPerformanceWarning(
-            kVUID_BestPractices_ClearAttachment_ClearImage, device, error_obj.location,
-            "%s Performance warning: using vkCmdClearColorImage is not recommended. Prefer using LOAD_OP_CLEAR or "
-            "vkCmdClearAttachments instead",
-            VendorSpecificTag(kBPVendorAMD));
+        skip |= LogPerformanceWarning("BestPractices-AMD-ClearAttachment-ClearImage-color", commandBuffer, error_obj.location,
+                                      "%s using vkCmdClearColorImage is not recommended. Prefer using LOAD_OP_CLEAR or "
+                                      "vkCmdClearAttachments instead",
+                                      VendorSpecificTag(kBPVendorAMD));
     }
     if (VendorCheckEnabled(kBPVendorNVIDIA)) {
-        skip |= ValidateClearColor(commandBuffer, dst->createInfo.format, *pColor, error_obj.location);
+        skip |= ValidateClearColor(commandBuffer, dst_image->create_info.format, *pColor, error_obj.location);
     }
 
     return skip;
@@ -555,17 +576,16 @@ bool BestPractices::PreCallValidateCmdClearDepthStencilImage(VkCommandBuffer com
                                                              const ErrorObject& error_obj) const {
     bool skip = false;
     if (VendorCheckEnabled(kBPVendorAMD)) {
-        skip |= LogPerformanceWarning(
-            kVUID_BestPractices_ClearAttachment_ClearImage, device, error_obj.location,
-            "%s Performance warning: using vkCmdClearDepthStencilImage is not recommended. Prefer using LOAD_OP_CLEAR or "
-            "vkCmdClearAttachments instead",
-            VendorSpecificTag(kBPVendorAMD));
+        skip |=
+            LogPerformanceWarning("BestPractices-AMD-ClearAttachment-ClearImage-depth-stencil", commandBuffer, error_obj.location,
+                                  "%s using vkCmdClearDepthStencilImage is not recommended. Prefer using LOAD_OP_CLEAR or "
+                                  "vkCmdClearAttachments instead",
+                                  VendorSpecificTag(kBPVendorAMD));
     }
-    const auto cmd_state = GetRead<bp_state::CommandBuffer>(commandBuffer);
-    assert(cmd_state);
+    const auto cb_state = GetRead<bp_state::CommandBuffer>(commandBuffer);
     if (VendorCheckEnabled(kBPVendorNVIDIA)) {
         for (uint32_t i = 0; i < rangeCount; i++) {
-            skip |= ValidateZcull(*cmd_state, image, pRanges[i], error_obj.location);
+            skip |= ValidateZcull(*cb_state, image, pRanges[i], error_obj.location);
         }
     }
 
@@ -576,26 +596,23 @@ bool BestPractices::PreCallValidateCmdCopyImage(VkCommandBuffer commandBuffer, V
                                                 VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount,
                                                 const VkImageCopy* pRegions, const ErrorObject& error_obj) const {
     bool skip = false;
-    std::stringstream src_image_hex;
-    std::stringstream dst_image_hex;
-    src_image_hex << "0x" << std::hex << HandleToUint64(srcImage);
-    dst_image_hex << "0x" << std::hex << HandleToUint64(dstImage);
 
     if (VendorCheckEnabled(kBPVendorAMD)) {
-        auto src_state = Get<IMAGE_STATE>(srcImage);
-        auto dst_state = Get<IMAGE_STATE>(dstImage);
+        auto src_state = Get<vvl::Image>(srcImage);
+        auto dst_state = Get<vvl::Image>(dstImage);
 
         if (src_state && dst_state) {
-            VkImageTiling src_Tiling = src_state->createInfo.tiling;
-            VkImageTiling dst_Tiling = dst_state->createInfo.tiling;
-            if (src_Tiling != dst_Tiling && (src_Tiling == VK_IMAGE_TILING_LINEAR || dst_Tiling == VK_IMAGE_TILING_LINEAR)) {
-                skip |= LogPerformanceWarning(kVUID_BestPractices_vkImage_AvoidImageToImageCopy, device, error_obj.location,
-                                              "%s Performance warning: image %s and image %s have differing tilings. Use buffer to "
+            VkImageTiling src_tiling = src_state->create_info.tiling;
+            VkImageTiling dst_tiling = dst_state->create_info.tiling;
+            if (src_tiling != dst_tiling && (src_tiling == VK_IMAGE_TILING_LINEAR || dst_tiling == VK_IMAGE_TILING_LINEAR)) {
+                const LogObjectList objlist(commandBuffer, srcImage, dstImage);
+                skip |= LogPerformanceWarning("BestPractices-AMD-vkImage-AvoidImageToImageCopy", objlist, error_obj.location,
+                                              "%s srcImage (%s) and dstImage (%s) have differing tilings. Use buffer to "
                                               "image (vkCmdCopyImageToBuffer) "
                                               "and image to buffer (vkCmdCopyBufferToImage) copies instead of image to image "
                                               "copies when converting between linear and optimal images",
-                                              VendorSpecificTag(kBPVendorAMD), src_image_hex.str().c_str(),
-                                              dst_image_hex.str().c_str());
+                                              VendorSpecificTag(kBPVendorAMD), FormatHandle(srcImage).c_str(),
+                                              FormatHandle(dstImage).c_str());
             }
         }
     }
