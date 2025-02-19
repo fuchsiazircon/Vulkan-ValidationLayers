@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2023 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2022 Google Inc.
+/* Copyright (c) 2015-2025 The Khronos Group Inc.
+ * Copyright (c) 2015-2025 Valve Corporation
+ * Copyright (c) 2015-2025 LunarG, Inc.
+ * Copyright (C) 2015-2025 Google Inc.
  * Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
  * Modifications Copyright (C) 2022 RasterGrid Kft.
  *
@@ -19,19 +19,22 @@
  */
 #pragma once
 
-#include <utility>
 #include <variant>
 
-#include <vulkan/utility/vk_format_utils.h>
-
 #include "state_tracker/device_memory_state.h"
+#include "state_tracker/fence_state.h"
 #include "state_tracker/image_layout_map.h"
 #include "utils/vk_layer_utils.h"
 
-class ValidationStateTracker;
+namespace vvl {
+class Fence;
+class Semaphore;
+class Surface;
+class Swapchain;
 class VideoProfileDesc;
-class SURFACE_STATE;
-class SWAPCHAIN_NODE;
+}  // namespace vvl
+
+class ValidationStateTracker;
 
 static inline bool operator==(const VkImageSubresource &lhs, const VkImageSubresource &rhs) {
     return (lhs.aspectMask == rhs.aspectMask) && (lhs.mipLevel == rhs.mipLevel) && (lhs.arrayLayer == rhs.arrayLayer);
@@ -62,58 +65,45 @@ static inline VkImageSubresourceRange RangeFromLayers(const VkImageSubresourceLa
     return subresource_range;
 }
 
-class GlobalImageLayoutRangeMap : public subresource_adapter::BothRangeMap<VkImageLayout, 16> {
-  public:
-    using RangeGenerator = image_layout_map::RangeGenerator;
-    using RangeType = key_type;
-
-    GlobalImageLayoutRangeMap(index_type index) : BothRangeMap<VkImageLayout, 16>(index) {}
-    ReadLockGuard ReadLock() const { return ReadLockGuard(lock_); }
-    WriteLockGuard WriteLock() { return WriteLockGuard(lock_); }
-
-    bool AnyInRange(RangeGenerator &gen, std::function<bool(const key_type &range, const mapped_type &state)> &&func) const;
-
-  private:
-    mutable std::shared_mutex lock_;
-};
+namespace vvl {
 
 // State for VkImage objects.
 // Parent -> child relationships in the object usage tree:
 // 1. Normal images:
-//    IMAGE_STATE [1] -> [1] DEVICE_MEMORY_STATE
+//    vvl::Image [1] -> [1] vvl::DeviceMemory
 //
 // 2. Sparse images:
-//    IMAGE_STATE [1] -> [N] DEVICE_MEMORY_STATE
+//    vvl::Image [1] -> [N] vvl::DeviceMemory
 //
 // 3. VK_IMAGE_CREATE_ALIAS_BIT images:
-//    IMAGE_STATE [N] -> [1] DEVICE_MEMORY_STATE
+//    vvl::Image [N] -> [1] vvl::DeviceMemory
 //    All other images using the same device memory are in the aliasing_images set.
 //
 // 4. Swapchain images
-//    IMAGE_STATE [N] -> [1] SWAPCHAIN_NODE
+//    vvl::Image [N] -> [1] vvl::Swapchain
 //    All other images using the same swapchain and swapchain_image_index are in the aliasing_images set.
 //    Note that the images for *every* image_index will show up as parents of the swapchain,
 //    so swapchain_image_index values must be compared.
 //
-class IMAGE_STATE : public BINDABLE {
+class Image : public Bindable {
   public:
-    const safe_VkImageCreateInfo safe_create_info;
-    const VkImageCreateInfo &createInfo;
+    const vku::safe_VkImageCreateInfo safe_create_info;
+    const VkImageCreateInfo &create_info;
     bool shared_presentable;                   // True for a front-buffered swapchain image
     bool layout_locked;                        // A front-buffered image that has been presented can never have layout transitioned
     const uint64_t ahb_format;                 // External Android format, if provided
     const VkImageSubresourceRange full_range;  // The normalized ISR for all levels, layers, and aspects
     const VkSwapchainKHR create_from_swapchain;
     const bool owned_by_swapchain;
-    std::shared_ptr<SWAPCHAIN_NODE> bind_swapchain;
+    std::shared_ptr<vvl::Swapchain> bind_swapchain;
     uint32_t swapchain_image_index;
     const VkFormatFeatureFlags2KHR format_features;
     // Need to memory requirments for each plane if image is disjoint
     const bool disjoint;  // True if image was created with VK_IMAGE_CREATE_DISJOINT_BIT
-    static constexpr int MAX_PLANES = 3;
-    using MemoryReqs = std::array<VkMemoryRequirements, MAX_PLANES>;
+    static constexpr int kMaxPlanes = 3;
+    using MemoryReqs = std::array<VkMemoryRequirements, kMaxPlanes>;
     const MemoryReqs requirements;
-    std::array<bool, MAX_PLANES> memory_requirements_checked = {};
+    std::array<bool, kMaxPlanes> memory_requirements_checked = {};
 
     const bool sparse_residency;
     using SparseReqs = std::vector<VkSparseImageMemoryRequirements>;
@@ -134,109 +124,117 @@ class IMAGE_STATE : public BINDABLE {
 
     std::shared_ptr<GlobalImageLayoutRangeMap> layout_range_map;
 
-    vvl::unordered_set<std::shared_ptr<const VideoProfileDesc>> supported_video_profiles;
+    vvl::unordered_set<std::shared_ptr<const vvl::VideoProfileDesc>> supported_video_profiles;
 
-    IMAGE_STATE(const ValidationStateTracker *dev_data, VkImage img, const VkImageCreateInfo *pCreateInfo,
-                VkFormatFeatureFlags2KHR features);
-    IMAGE_STATE(const ValidationStateTracker *dev_data, VkImage img, const VkImageCreateInfo *pCreateInfo, VkSwapchainKHR swapchain,
-                uint32_t swapchain_index, VkFormatFeatureFlags2KHR features);
-    IMAGE_STATE(IMAGE_STATE const &rh_obj) = delete;
-    std::shared_ptr<const IMAGE_STATE> shared_from_this() const { return SharedFromThisImpl(this); }
-    std::shared_ptr<IMAGE_STATE> shared_from_this() { return SharedFromThisImpl(this); }
+    Image(const ValidationStateTracker &dev_data, VkImage handle, const VkImageCreateInfo *pCreateInfo,
+          VkFormatFeatureFlags2KHR features);
+    Image(const ValidationStateTracker &dev_data, VkImage handle, const VkImageCreateInfo *pCreateInfo, VkSwapchainKHR swapchain,
+          uint32_t swapchain_index, VkFormatFeatureFlags2KHR features);
+    Image(Image const &rh_obj) = delete;
+    std::shared_ptr<const Image> shared_from_this() const { return SharedFromThisImpl(this); }
+    std::shared_ptr<Image> shared_from_this() { return SharedFromThisImpl(this); }
 
-    VkImage image() const { return handle_.Cast<VkImage>(); }
+    VkImage VkHandle() const { return handle_.Cast<VkImage>(); }
 
     bool HasAHBFormat() const { return ahb_format != 0; }
-    bool IsCompatibleAliasing(const IMAGE_STATE *other_image_state) const;
+    bool IsCompatibleAliasing(const Image *other_image_state) const;
 
     // returns true if this image could be using the same memory as another image
-    bool HasAliasFlag() const { return 0 != (createInfo.flags & VK_IMAGE_CREATE_ALIAS_BIT); }
+    bool HasAliasFlag() const { return 0 != (create_info.flags & VK_IMAGE_CREATE_ALIAS_BIT); }
     bool CanAlias() const { return HasAliasFlag() || bind_swapchain; }
 
-    bool IsCreateInfoEqual(const VkImageCreateInfo &other_createInfo) const;
-    bool IsCreateInfoDedicatedAllocationImageAliasingCompatible(const VkImageCreateInfo &other_createInfo) const;
+    bool IsCreateInfoEqual(const VkImageCreateInfo &other_create_info) const;
+    bool IsCreateInfoDedicatedAllocationImageAliasingCompatible(const VkImageCreateInfo &other_create_info) const;
 
     bool IsSwapchainImage() const { return create_from_swapchain != VK_NULL_HANDLE; }
 
-    inline bool IsImageTypeEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.imageType == other_createInfo.imageType;
+    // TODO - need to understand if VkBindImageMemorySwapchainInfoKHR counts as "bound"
+    bool HasBeenBound() const { return (MemState() != nullptr) || (bind_swapchain); }
+
+    inline bool IsImageTypeEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.imageType == other_create_info.imageType;
     }
-    inline bool IsFormatEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.format == other_createInfo.format;
+    inline bool IsFormatEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.format == other_create_info.format;
     }
-    inline bool IsMipLevelsEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.mipLevels == other_createInfo.mipLevels;
+    inline bool IsMipLevelsEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.mipLevels == other_create_info.mipLevels;
     }
-    inline bool IsUsageEqual(const VkImageCreateInfo &other_createInfo) const { return createInfo.usage == other_createInfo.usage; }
-    inline bool IsSamplesEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.samples == other_createInfo.samples;
+    inline bool IsUsageEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.usage == other_create_info.usage;
     }
-    inline bool IsTilingEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.tiling == other_createInfo.tiling;
+    inline bool IsSamplesEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.samples == other_create_info.samples;
     }
-    inline bool IsArrayLayersEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.arrayLayers == other_createInfo.arrayLayers;
+    inline bool IsTilingEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.tiling == other_create_info.tiling;
     }
-    inline bool IsInitialLayoutEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.initialLayout == other_createInfo.initialLayout;
+    inline bool IsArrayLayersEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.arrayLayers == other_create_info.arrayLayers;
     }
-    inline bool IsSharingModeEqual(const VkImageCreateInfo &other_createInfo) const {
-        return createInfo.sharingMode == other_createInfo.sharingMode;
+    inline bool IsInitialLayoutEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.initialLayout == other_create_info.initialLayout;
     }
-    inline bool IsExtentEqual(const VkImageCreateInfo &other_createInfo) const {
-        return (createInfo.extent.width == other_createInfo.extent.width) &&
-               (createInfo.extent.height == other_createInfo.extent.height) &&
-               (createInfo.extent.depth == other_createInfo.extent.depth);
+    inline bool IsSharingModeEqual(const VkImageCreateInfo &other_create_info) const {
+        return create_info.sharingMode == other_create_info.sharingMode;
     }
-    inline bool IsQueueFamilyIndicesEqual(const VkImageCreateInfo &other_createInfo) const {
-        return (createInfo.queueFamilyIndexCount == other_createInfo.queueFamilyIndexCount) &&
-               (createInfo.queueFamilyIndexCount == 0 ||
-                memcmp(createInfo.pQueueFamilyIndices, other_createInfo.pQueueFamilyIndices,
-                       createInfo.queueFamilyIndexCount * sizeof(createInfo.pQueueFamilyIndices[0])) == 0);
+    inline bool IsExtentEqual(const VkImageCreateInfo &other_create_info) const {
+        return (create_info.extent.width == other_create_info.extent.width) &&
+               (create_info.extent.height == other_create_info.extent.height) &&
+               (create_info.extent.depth == other_create_info.extent.depth);
+    }
+    inline bool IsQueueFamilyIndicesEqual(const VkImageCreateInfo &other_create_info) const {
+        return (create_info.queueFamilyIndexCount == other_create_info.queueFamilyIndexCount) &&
+               (create_info.queueFamilyIndexCount == 0 ||
+                memcmp(create_info.pQueueFamilyIndices, other_create_info.pQueueFamilyIndices,
+                       create_info.queueFamilyIndexCount * sizeof(create_info.pQueueFamilyIndices[0])) == 0);
     }
 
-    ~IMAGE_STATE() {
+    ~Image() {
         if (!Destroyed()) {
             Destroy();
         }
     }
 
-    void SetSwapchain(std::shared_ptr<SWAPCHAIN_NODE> &swapchain, uint32_t swapchain_index);
+    void SetSwapchain(std::shared_ptr<vvl::Swapchain> &swapchain, uint32_t swapchain_index);
 
     void Destroy() override;
 
     // Returns the effective extent of the provided subresource, adjusted for mip level and array depth.
     VkExtent3D GetEffectiveSubresourceExtent(const VkImageSubresourceLayers &sub) const {
-        return ::GetEffectiveExtent(createInfo, sub.aspectMask, sub.mipLevel);
+        return GetEffectiveExtent(create_info, sub.aspectMask, sub.mipLevel);
     }
 
     // Returns the effective extent of the provided subresource, adjusted for mip level and array depth.
     VkExtent3D GetEffectiveSubresourceExtent(const VkImageSubresource &sub) const {
-        return ::GetEffectiveExtent(createInfo, sub.aspectMask, sub.mipLevel);
+        return GetEffectiveExtent(create_info, sub.aspectMask, sub.mipLevel);
     }
 
     // Returns the effective extent of the provided subresource, adjusted for mip level and array depth.
     VkExtent3D GetEffectiveSubresourceExtent(const VkImageSubresourceRange &range) const {
-        return ::GetEffectiveExtent(createInfo, range);
+        return GetEffectiveExtent(create_info, range.aspectMask, range.baseMipLevel);
     }
 
     VkImageSubresourceRange NormalizeSubresourceRange(const VkImageSubresourceRange &range) const {
-        return ::NormalizeSubresourceRange(createInfo, range);
+        return ::NormalizeSubresourceRange(create_info, range);
     }
 
     void SetInitialLayoutMap();
     void SetImageLayout(const VkImageSubresourceRange &range, VkImageLayout layout);
 
+    // This function is only used for comparing Imported External Dedicated Memory
+    bool CompareCreateInfo(const Image &other) const;
+
   protected:
-    void NotifyInvalidate(const BASE_NODE::NodeList &invalid_nodes, bool unlink) override;
+    void NotifyInvalidate(const StateObject::NodeList &invalid_nodes, bool unlink) override;
 
     template <typename UnaryPredicate>
-    bool AnyAliasBindingOf(const BASE_NODE::NodeMap &bindings, const UnaryPredicate &pred) const {
+    bool AnyAliasBindingOf(const StateObject::NodeMap &bindings, const UnaryPredicate &pred) const {
         for (auto &entry : bindings) {
             if (entry.first.type == kVulkanObjectTypeImage) {
-                auto base_node = entry.second.lock();
-                if (base_node) {
-                    auto other_image = static_cast<IMAGE_STATE *>(base_node.get());
+                auto state_object = entry.second.lock();
+                if (state_object) {
+                    auto other_image = static_cast<Image *>(state_object.get());
                     if ((other_image != this) && other_image->IsCompatibleAliasing(this)) {
                         if (pred(*other_image)) return true;
                     }
@@ -259,24 +257,23 @@ class IMAGE_STATE : public BINDABLE {
     }
 
   private:
-    std::variant<std::monostate,
-                 BindableNoMemoryTracker,
-                 BindableLinearMemoryTracker,
-                 BindableSparseMemoryTracker,
-                 BindableMultiplanarMemoryTracker> tracker_;
+    std::variant<std::monostate, BindableNoMemoryTracker, BindableLinearMemoryTracker, BindableSparseMemoryTracker,
+                 BindableMultiplanarMemoryTracker>
+        tracker_;
 };
 
 // State for VkImageView objects.
 // Parent -> child relationships in the object usage tree:
-//    IMAGE_VIEW_STATE [N] -> [1] IMAGE_STATE
-class IMAGE_VIEW_STATE : public BASE_NODE {
+//    ImageView [N] -> [1] vv::Image
+class ImageView : public StateObject {
   public:
-    const safe_VkImageViewCreateInfo safe_create_info;
+    const vku::safe_VkImageViewCreateInfo safe_create_info;
     const VkImageViewCreateInfo &create_info;
+
     const VkImageSubresourceRange normalized_subresource_range;
     const image_layout_map::RangeGenerator range_generator;
     const VkSampleCountFlagBits samples;
-    const unsigned descriptor_format_bits;
+    const uint32_t descriptor_format_bits;
     const VkSamplerYcbcrConversion samplerConversion;  // Handle of the ycbcr sampler conversion the image was created with, if any
     const VkFilterCubicImageViewImageFormatPropertiesEXT filter_cubic_props;
     const float min_lod;
@@ -285,26 +282,26 @@ class IMAGE_VIEW_STATE : public BASE_NODE {
 #ifdef VK_USE_PLATFORM_METAL_EXT
     const bool metal_imageview_export;
 #endif  // VK_USE_PLATFORM_METAL_EXT
-    std::shared_ptr<IMAGE_STATE> image_state;
+    std::shared_ptr<vvl::Image> image_state;
     const bool is_depth_sliced;
 
-    IMAGE_VIEW_STATE(const std::shared_ptr<IMAGE_STATE> &image_state, VkImageView iv, const VkImageViewCreateInfo *ci,
-                     VkFormatFeatureFlags2KHR ff, const VkFilterCubicImageViewImageFormatPropertiesEXT &cubic_props);
-    IMAGE_VIEW_STATE(const IMAGE_VIEW_STATE &rh_obj) = delete;
-    VkImageView image_view() const { return handle_.Cast<VkImageView>(); }
+    ImageView(const std::shared_ptr<vvl::Image> &image_state, VkImageView handle, const VkImageViewCreateInfo *ci,
+              VkFormatFeatureFlags2KHR ff, const VkFilterCubicImageViewImageFormatPropertiesEXT &cubic_props);
+    ImageView(const ImageView &rh_obj) = delete;
+    VkImageView VkHandle() const { return handle_.Cast<VkImageView>(); }
 
     void LinkChildNodes() override {
         // Connect child node(s), which cannot safely be done in the constructor.
         image_state->AddParent(this);
     }
 
-    virtual ~IMAGE_VIEW_STATE() {
+    virtual ~ImageView() {
         if (!Destroyed()) {
             Destroy();
         }
     }
 
-    bool OverlapSubresource(const IMAGE_VIEW_STATE &compare_view) const;
+    bool OverlapSubresource(const ImageView &compare_view) const;
 
     void Destroy() override;
 
@@ -315,54 +312,67 @@ class IMAGE_VIEW_STATE : public BASE_NODE {
     bool Invalid() const override { return Destroyed() || !image_state || image_state->Invalid(); }
 };
 
-struct SWAPCHAIN_IMAGE {
-    IMAGE_STATE *image_state = nullptr;
+struct SwapchainImage {
+    vvl::Image *image_state = nullptr;
     bool acquired = false;
+    std::shared_ptr<vvl::Semaphore> acquire_semaphore;
+    std::shared_ptr<vvl::Fence> acquire_fence;
+
+    // Each swapchain image keeps information about submissions associated with current present.
+    // When the image is re-acquired later this information can be used to synchronize with
+    // these submissions by using acquire fence.
+    AcquireFenceSync acquire_fence_sync;
 };
 
 // State for VkSwapchainKHR objects.
 // Parent -> child relationships in the object usage tree:
-//    SWAPCHAIN_NODE [N] -> [1] SURFACE_STATE
+//    vvl::Swapchain [N] -> [1] vvl::Surface
 //    However, only 1 swapchain for each surface can be !retired.
-class SWAPCHAIN_NODE : public BASE_NODE {
+class Swapchain : public StateObject {
   public:
-    const safe_VkSwapchainCreateInfoKHR createInfo;
+    const vku::safe_VkSwapchainCreateInfoKHR safe_create_info;
+    const VkSwapchainCreateInfoKHR &create_info;
+
     std::vector<VkPresentModeKHR> present_modes;
-    std::vector<SWAPCHAIN_IMAGE> images;
+    std::vector<SwapchainImage> images;
     bool retired = false;
     bool exclusive_full_screen_access;
     const bool shared_presentable;
-    uint32_t get_swapchain_image_count = 0;
     uint64_t max_present_id = 0;
-    const safe_VkImageCreateInfo image_create_info;
+    const vku::safe_VkImageCreateInfo image_create_info;
 
-    std::shared_ptr<SURFACE_STATE> surface;
-    ValidationStateTracker *dev_data;
+    std::shared_ptr<vvl::Surface> surface;
+    ValidationStateTracker &dev_data;
     uint32_t acquired_images = 0;
 
-    SWAPCHAIN_NODE(ValidationStateTracker *dev_data, const VkSwapchainCreateInfoKHR *pCreateInfo, VkSwapchainKHR swapchain);
+    Swapchain(ValidationStateTracker &dev_data, const VkSwapchainCreateInfoKHR *pCreateInfo, VkSwapchainKHR handle);
 
-    ~SWAPCHAIN_NODE() {
+    ~Swapchain() {
         if (!Destroyed()) {
             Destroy();
         }
     }
 
-    VkSwapchainKHR swapchain() const { return handle_.Cast<VkSwapchainKHR>(); }
+    VkSwapchainKHR VkHandle() const { return handle_.Cast<VkSwapchainKHR>(); }
 
-    void PresentImage(uint32_t image_index, uint64_t present_id);
+    void PresentImage(uint32_t image_index, uint64_t present_id, const AcquireFenceSync &acquire_fence_sync);
 
-    void AcquireImage(uint32_t image_index);
+    void ReleaseImage(uint32_t image_index);
+
+    void AcquireImage(uint32_t image_index, const std::shared_ptr<vvl::Semaphore> &semaphore_state,
+                      const std::shared_ptr<vvl::Fence> &fence_state);
 
     void Destroy() override;
 
-    SWAPCHAIN_IMAGE GetSwapChainImage(uint32_t index) const;
+    SwapchainImage GetSwapChainImage(uint32_t index) const;
 
-    std::shared_ptr<const IMAGE_STATE> GetSwapChainImageShared(uint32_t index) const;
+    std::shared_ptr<const vvl::Image> GetSwapChainImageShared(uint32_t index) const;
 
   protected:
-    void NotifyInvalidate(const BASE_NODE::NodeList &invalid_nodes, bool unlink) override;
+    void NotifyInvalidate(const StateObject::NodeList &invalid_nodes, bool unlink) override;
 };
+
+}  // namespace vvl
 
 struct GpuQueue {
     VkPhysicalDevice gpu;
@@ -384,71 +394,91 @@ struct hash<GpuQueue> {
 
 class ValidationObject;
 
-// State for VkSurfaceKHR objects.
-struct PresentModeState {
-    VkSurfaceCapabilitiesKHR surface_capabilities_;
-    VkSurfacePresentScalingCapabilitiesEXT scaling_capabilities_;
-    std::vector<VkPresentModeKHR> compatible_present_modes_;
-};
+namespace vvl {
 
 // Parent -> child relationships in the object usage tree:
-//    SURFACE_STATE -> nothing
-class SURFACE_STATE : public BASE_NODE {
+//    vvl::Surface -> nothing
+class Surface : public StateObject {
   public:
-    SURFACE_STATE(VkSurfaceKHR s) : BASE_NODE(s, kVulkanObjectTypeSurfaceKHR) {}
+    Surface(VkSurfaceKHR handle) : StateObject(handle, kVulkanObjectTypeSurfaceKHR) {}
 
-    ~SURFACE_STATE() {
+    ~Surface() {
         if (!Destroyed()) {
             Destroy();
         }
     }
 
-    VkSurfaceKHR surface() const { return handle_.Cast<VkSurfaceKHR>(); }
-    VkPhysicalDeviceSurfaceInfo2KHR GetSurfaceInfo2(const void *surface_info2_pnext = nullptr) const {
-        VkPhysicalDeviceSurfaceInfo2KHR surface_info2 = vku::InitStructHelper();
-        surface_info2.pNext = surface_info2_pnext;
-        surface_info2.surface = surface();
-        return surface_info2;
-    }
+    VkSurfaceKHR VkHandle() const { return handle_.Cast<VkSurfaceKHR>(); }
 
     void Destroy() override;
 
-    void RemoveParent(BASE_NODE *parent_node) override;
+    void RemoveParent(StateObject *parent_node) override;
 
     void SetQueueSupport(VkPhysicalDevice phys_dev, uint32_t qfi, bool supported);
     bool GetQueueSupport(VkPhysicalDevice phys_dev, uint32_t qfi) const;
 
     void SetPresentModes(VkPhysicalDevice phys_dev, vvl::span<const VkPresentModeKHR> modes);
-    std::vector<VkPresentModeKHR> GetPresentModes(VkPhysicalDevice phys_dev, const ValidationObject *validation_obj) const;
+    std::vector<VkPresentModeKHR> GetPresentModes(VkPhysicalDevice phys_dev, const Location &loc,
+                                                  const ValidationObject *validation_obj) const;
 
-    void SetFormats(VkPhysicalDevice phys_dev, std::vector<safe_VkSurfaceFormat2KHR> &&fmts);
-    vvl::span<const safe_VkSurfaceFormat2KHR> GetFormats(bool get_surface_capabilities2, VkPhysicalDevice phys_dev,
-                                                         const void *surface_info2_pnext,
-                                                         const ValidationObject *validation_obj) const;
+    void SetFormats(VkPhysicalDevice phys_dev, std::vector<vku::safe_VkSurfaceFormat2KHR> &&fmts);
+    vvl::span<const vku::safe_VkSurfaceFormat2KHR> GetFormats(bool get_surface_capabilities2, VkPhysicalDevice phys_dev,
+                                                              const void *surface_info2_pnext, const Location &loc,
+                                                              const ValidationObject *validation_obj) const;
 
-    void SetCapabilities(VkPhysicalDevice phys_dev, const safe_VkSurfaceCapabilities2KHR &caps);
-    safe_VkSurfaceCapabilities2KHR GetCapabilities(bool get_surface_capabilities2, VkPhysicalDevice phys_dev,
-                                                   const void *surface_info2_pnext, const ValidationObject *validation_obj) const;
+    // Cache capabilities that do not depend on the present mode
+    void UpdateCapabilitiesCache(VkPhysicalDevice phys_dev, const VkSurfaceCapabilitiesKHR &surface_caps);
+    // Cache per present mode capabilities
+    void UpdateCapabilitiesCache(VkPhysicalDevice phys_dev, const VkSurfaceCapabilities2KHR &surface_caps,
+                                 VkPresentModeKHR present_mode);
 
-    void SetCompatibleModes(VkPhysicalDevice phys_dev, const VkPresentModeKHR present_mode,
-                            vvl::span<const VkPresentModeKHR> compatible_modes);
-    std::vector<VkPresentModeKHR> GetCompatibleModes(VkPhysicalDevice phys_dev, const VkPresentModeKHR present_mode) const;
-    void SetPresentModeCapabilities(VkPhysicalDevice phys_dev, const VkPresentModeKHR present_mode,
-                                    const VkSurfaceCapabilitiesKHR &caps,
-                                    const VkSurfacePresentScalingCapabilitiesEXT &scaling_caps);
-    VkSurfaceCapabilitiesKHR GetPresentModeSurfaceCapabilities(VkPhysicalDevice phys_dev,
-                                                               const VkPresentModeKHR present_mode) const;
+    bool IsLastCapabilityQueryUsedPresentMode(VkPhysicalDevice phys_dev) const;
+    VkSurfaceCapabilitiesKHR GetSurfaceCapabilities(VkPhysicalDevice phys_dev, const void *surface_info_pnext) const;
+    VkSurfaceCapabilitiesKHR GetPresentModeSurfaceCapabilities(VkPhysicalDevice phys_dev, VkPresentModeKHR present_mode) const;
     VkSurfacePresentScalingCapabilitiesEXT GetPresentModeScalingCapabilities(VkPhysicalDevice phys_dev,
-                                                                             const VkPresentModeKHR present_mode) const;
-    SWAPCHAIN_NODE *swapchain{nullptr};
+                                                                             VkPresentModeKHR present_mode) const;
+    std::vector<VkPresentModeKHR> GetCompatibleModes(VkPhysicalDevice phys_dev, VkPresentModeKHR present_mode) const;
+
+    vvl::Swapchain *swapchain{nullptr};
+
+  private:
+    // Contains per present mode capabilities
+    struct PresentModeInfo {
+        VkPresentModeKHR present_mode;
+        VkSurfaceCapabilitiesKHR surface_capabilities;
+        std::optional<VkSurfacePresentScalingCapabilitiesEXT> scaling_capabilities;
+        std::optional<std::vector<VkPresentModeKHR>> compatible_present_modes;
+    };
+    // Cached information per physical device. Optional indicates if element is in the cache.
+    //
+    // NOTE: One of the reasons to cache surface caps is to prevent a false-positive
+    // when the surface change happens (e.g. resize) after the surface caps are queried
+    // and before the swapchain is created. The assumption is that with the current API,
+    // the app can't do better than this (no atomicity between query and swapchain creation).
+    // The caching ensures that validation sees the same surface state as the application.
+    //
+    // The priority is to avoid false-positives for correctly written application.
+    // When the application behaves incorrectly (e.g. forgets to query surface caps after
+    // it processed the resize event), then the caching can hide a problem, since validation
+    // will think that application respects surface caps values.
+    struct PhysDevCache {
+        std::optional<std::vector<VkPresentModeKHR>> present_modes;
+        std::optional<VkSurfaceCapabilitiesKHR> capabilities;
+        std::vector<PresentModeInfo> present_mode_infos;
+        bool last_capability_query_used_present_mode = false;
+
+        const PresentModeInfo *GetPresentModeInfo(VkPresentModeKHR present_mode) const;
+    };
+    const PhysDevCache *GetPhysDevCache(VkPhysicalDevice phys_dev) const;
 
   private:
     std::unique_lock<std::mutex> Lock() const { return std::unique_lock<std::mutex>(lock_); }
+    // TODO: make mutex shared, so multiple Validate can read simultaneously. Remove remaining mutations in Validate first
     mutable std::mutex lock_;
     mutable vvl::unordered_map<GpuQueue, bool> gpu_queue_support_;
-    mutable vvl::unordered_map<VkPhysicalDevice, std::vector<safe_VkSurfaceFormat2KHR>> formats_;
-    mutable vvl::unordered_map<VkPhysicalDevice, safe_VkSurfaceCapabilities2KHR> capabilities_;
-    mutable vvl::unordered_map<VkPhysicalDevice,
-                                      vvl::unordered_map<VkPresentModeKHR, std::optional<std::shared_ptr<PresentModeState>>>>
-        present_modes_data_;
+    mutable vvl::unordered_map<VkPhysicalDevice, std::vector<vku::safe_VkSurfaceFormat2KHR>> formats_;
+
+    vvl::unordered_map<VkPhysicalDevice, PhysDevCache> cache_;
 };
+
+}  // namespace vvl

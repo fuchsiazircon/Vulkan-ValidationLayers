@@ -1,7 +1,7 @@
-/* Copyright (c) 2015-2021 The Khronos Group Inc.
- * Copyright (c) 2015-2023 Valve Corporation
- * Copyright (c) 2015-2023 LunarG, Inc.
- * Copyright (C) 2015-2021 Google Inc.
+/* Copyright (c) 2015-2024 The Khronos Group Inc.
+ * Copyright (c) 2015-2024 Valve Corporation
+ * Copyright (c) 2015-2024 LunarG, Inc.
+ * Copyright (C) 2015-2024 Google Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,9 +20,9 @@
 
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 #include "containers/custom_containers.h"
@@ -32,7 +32,7 @@ namespace hash_util {
 
 // True iff both pointers are null or both are non-null
 template <typename T>
-bool similar_for_nullity(const T *const lhs, const T *const rhs) {
+bool SimilarForNullity(const T *const lhs, const T *const rhs) {
     return ((lhs != nullptr) && (rhs != nullptr)) || ((lhs == nullptr) && (rhs == nullptr));
 }
 
@@ -133,7 +133,7 @@ class Dictionary {
     // Find the unique entry match the provided value, adding if needed
     // TODO: segregate lookup from insert, using reader/write locks to reduce contention -- if needed
     template <typename U = T>
-    Id look_up(U &&value) {
+    Id LookUp(U &&value) {
         // We create an Id from the value, which will either be retained by dict (if new) or deleted on return (if extant)
         Id from_input = std::make_shared<T>(std::forward<U>(value));
 
@@ -157,4 +157,11 @@ class Dictionary {
     Lock lock;
     Dict dict;
 };
+
+uint32_t VuidHash(std::string_view vuid);
+
+uint32_t ShaderHash(const void *pCode, const size_t codeSize);
+
+uint64_t DescriptorVariableHash(const void *info, const size_t info_size);
+
 }  // namespace hash_util
